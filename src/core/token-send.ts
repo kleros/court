@@ -19,8 +19,8 @@ import { callWallet, chainCheck, walletAccount, type WalletError } from "./vote.
 /**
  * The Gnosis token sends: the deposit (xPNK to stPNK, D-49) and Convert (stPNK to xPNK, P18), each a plan (no wallet)
  * then a send, every outcome a value (P2, C14). The session, the lock and the receipt watch are core/staking-send.ts's
- * (one StakeSession per page serves stake and token sends; every send, staking or token, holds the one lock of its
- * chain and account, so a second send there is `in-flight` and sends nothing until the first ends); the wallet
+ * (one StakeSession per page serves stake, token and period sends; every send, staking, token or period, holds the one
+ * lock of its chain and account, so a second send there is `in-flight` and sends nothing until the first ends); the wallet
  * interface, the bounded wallet call and the chain check are core/vote.ts's.
  *
  * - Deposit (C13): the plan's amount is the whole xPNK balance as read. The send, in order: the wallet's account is the

@@ -49,6 +49,16 @@ export * from "./chains.ts";
 export * from "./config.ts";
 export * from "./client.ts";
 export * from "./courts.ts";
+export {
+  decisionFacts,
+  readRoundCause,
+  type DecisionExecution,
+  type DecisionFacts,
+  type DecisionFactsInput,
+  type RoundCause,
+  type RoundCauseInput,
+  type RoundCauseResult,
+} from "./decision.ts";
 export * from "./dispute.ts";
 export * from "./evidence.ts";
 export * from "./ipfs.ts";
@@ -78,6 +88,19 @@ export {
   type LookAlikeResult,
   type LookAlikeSettings,
 } from "./look-alike.ts";
+export {
+  periodActionInFlight,
+  planPeriodAction,
+  sendPeriodAction,
+  type DisputeReadResult,
+  type PeriodAction,
+  type PeriodOutcome,
+  type PeriodPlan,
+  type PeriodPlanRequest,
+  type PeriodPlanResult,
+  type PeriodSendError,
+  type PeriodSendResult,
+} from "./period-send.ts";
 export * from "./policy.ts";
 export type { InvalidReason, UnavailableReason } from "./reality-question.ts";
 export type { RealityQuestionInfo, RealityQuestionSource } from "./reality-ruling-options.ts";
