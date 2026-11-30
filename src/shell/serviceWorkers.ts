@@ -10,9 +10,9 @@ const COURT_WORKERS: ReadonlySet<string> = new Set(["/service-worker.js", "/sw.j
  * public/service-worker.js retire the same workers from their side when the browser checks them for an update.
  */
 export function retireServiceWorkers(win: Window): void {
-  // NOSONAR: the try catches a synchronous throw from the serviceWorker getter (storage blocked); the .catch calls
-  // handle only rejections.
-  try {
+  // The try catches a synchronous throw from the serviceWorker getter (storage blocked); the .catch calls handle only
+  // rejections.
+  try /* NOSONAR */ {
     const container = win.navigator.serviceWorker as ServiceWorkerContainer | undefined;
     if (container === undefined) return;
     container

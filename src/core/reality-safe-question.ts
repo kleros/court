@@ -239,9 +239,10 @@ function parseJson(
 
 function makeSentinel(templateText: string) {
   let nonce = "";
-  // NOSONAR: the nonce needs no secrecy, only absence from the template, which the loop checks.
-  do nonce += Math.random().toString(36).slice(2);
-  while (templateText.includes(nonce));
+  // The nonce needs no secrecy, only absence from the template, which the loop checks.
+  do {
+    nonce += Math.random().toString(36).slice(2); // NOSONAR
+  } while (templateText.includes(nonce));
   return { token: (index: number) => `@@${nonce}#${index}@@`, pattern: String.raw`@@${nonce}#(\d+)@@` };
 }
 
