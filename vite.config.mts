@@ -1,14 +1,17 @@
 /// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { moduleIds } from "./vite-plugins/moduleIds.ts";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), moduleIds()],
   // Same variable names as the current app, read from .env at the repository root.
   envPrefix: "REACT_APP_",
   build: { sourcemap: true },
   test: {
     environment: "jsdom",
-    include: ["src/**/*.test.{ts,tsx}"],
+    // Tests under scripts/ and vite-plugins/ run in Node: each starts with a `@vitest-environment node` comment.
+    include: ["src/**/*.test.{ts,tsx}", "vite-plugins/**/*.test.ts", "scripts/**/*.test.mjs"],
+    setupFiles: ["src/test/setup.ts"],
   },
 });

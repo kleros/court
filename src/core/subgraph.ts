@@ -3,12 +3,13 @@ import type { CourtChainId } from "./chains.ts";
 import type { CourtConfig } from "./config.ts";
 
 /**
- * The queries master sends to the display subgraph (REACT_APP_SUBGRAPH_<CHAIN>_DISPLAY, CourtConfig
- * displaySubgraphUrls): a juror's draws, a juror's token and ETH shifts, a dispute's evidence list. Same fields and
- * pagination as master (pages of 1000 by `id_gt`, until a page holds fewer than 1000 rows; no `orderBy`, so rows come
- * in the subgraph's default order). Rows are returned as the subgraph gives them: string fields, in returned order,
- * nothing sorted, merged or converted. The address and dispute id (both checked before sending) and the page cursor
- * travel as GraphQL variables, never in the query text; nothing on screen depends on it.
+ * The queries master sends to the display subgraph (one URL per chain, CourtConfig displaySubgraphUrls, from the
+ * REACT_APP_SUBGRAPH_MAINNET_DISPLAY, REACT_APP_SUBGRAPH_GNOSIS_DISPLAY, REACT_APP_SUBGRAPH_CHIADO_DISPLAY and
+ * REACT_APP_SUBGRAPH_SEPOLIA_DISPLAY variables): a juror's draws, a juror's token and ETH shifts, a dispute's evidence
+ * list. Same fields and pagination as master (pages of 1000 by `id_gt`, until a page holds fewer than 1000 rows; no
+ * `orderBy`, so rows come in the subgraph's default order). Rows are returned as the subgraph gives them: string
+ * fields, in returned order, nothing sorted, merged or converted. The address and dispute id (both checked before
+ * sending) and the page cursor travel as GraphQL variables, never in the query text; nothing on screen depends on it.
  * Every failure throws: no subgraph URL for the chain, an HTTP error, an answer without `data` (GraphQL errors), an
  * answer without the list; GraphQL errors next to the list are ignored, as on master. What a screen shows on a throw
  * is the page's decision (spec 02.6, 04.3-04.6, 06.1.2).

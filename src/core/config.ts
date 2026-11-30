@@ -74,8 +74,9 @@ export interface CourtConfig {
    * Optional: without it each of their functions answers `not-configured` (core/atlas.ts), and the rest of the app
    * runs. */
   readonly atlasUrl?: string;
-  /** KlerosLiquid's deploy block per Court V1 chain (master's REACT_APP_KLEROS_LIQUID*_BLOCK_NUMBER): the earliest
-   * block the notification scan reads (core/notifications.ts). Missing = 0, from the first block, as on master. */
+  /** KlerosLiquid's deploy block per Court V1 chain (master's REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER and its XDAI,
+   * CHIADO and SEPOLIA forms): the earliest block the notification scan reads (core/notifications.ts). Missing = 0,
+   * from the first block, as on master. */
   readonly klerosLiquidBlockNumbers?: Readonly<Partial<Record<CourtChainId, number>>>;
   /** klerosboard's subgraph per chain (KLEROSBOARD_URLS in the app). Optional: without one the APY uses the snapshot
    * files' figure for that chain, as master does when klerosboard fails (core/apy.ts). */

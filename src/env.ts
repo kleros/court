@@ -43,10 +43,10 @@ export const env = {
  * API is REACT_APP_ATLAS_URI, used as is; a missing one makes the email notification settings and the email
  * confirmation answer `not-configured`, and the rest of the app runs (core/atlas.ts). The reward
  * claims' MerkleRedeem is master's constant per chain (src/components/claim-modal.js:103, :109): no setting, as on
- * master; Ethereum and Gnosis only. KlerosLiquid's deploy blocks are master's REACT_APP_KLEROS_LIQUID*_BLOCK_NUMBER
- * (src/bootstrap/use-notifications.js:11-40): the notification scan's earliest block, from the first block when
- * missing (core/notifications.ts). klerosboard's subgraphs are master's constants (src/bootstrap/subgraph.js:8-11): no
- * setting, as on master (core/apy.ts).
+ * master; Ethereum and Gnosis only. KlerosLiquid's deploy blocks are master's REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER
+ * and its XDAI, CHIADO and SEPOLIA forms (src/bootstrap/use-notifications.js:11-40): the notification scan's earliest
+ * block, from the first block when missing (core/notifications.ts). klerosboard's subgraphs are master's constants
+ * (src/bootstrap/subgraph.js:8-11): no setting, as on master (core/apy.ts).
  */
 export const courtConfig: CourtConfig = {
   rpcUrls: env.rpcUrls,

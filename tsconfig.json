@@ -27,6 +27,7 @@
   },
   "include": [
     "src",
-    "vite.config.mts"
+    "vite.config.mts",
+    "vite-plugins"
   ]
 }
