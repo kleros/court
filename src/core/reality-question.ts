@@ -10,7 +10,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
-import { classifyLogError, logClient, type CaseFileClock, type CaseFileSession } from "./binding.ts";
+import { classifyLogError, isHexData, logClient, type CaseFileClock, type CaseFileSession } from "./binding.ts";
 import type { CourtChainId } from "./chains.ts";
 import type { CourtConfig } from "./config.ts";
 import { knownQuestion } from "./reality-known-questions.ts";
@@ -258,8 +258,9 @@ interface Log {
 
 /**
  * The logs of one eth_getLogs answer that pass the local check: emitted by the filter's address, with the filter's
- * topics, in [from, to], mined, not removed, data in hex, and not repeated (transaction hash and log index). A null
- * answer is no logs (`result: null` is an answer); any other shape is an error.
+ * topics, in [from, to], mined, not removed, data in hex (isHexData: any length, one loop, the same answer in every
+ * engine), and not repeated (transaction hash and log index). A null answer is no logs (`result: null` is an
+ * answer); any other shape is an error.
  */
 function checkLogs(raw: unknown, filter: LogFilter, from: number, to: number): Log[] {
   if (raw === null) return [];
@@ -273,7 +274,7 @@ function checkLogs(raw: unknown, filter: LogFilter, from: number, to: number): L
     if (!Array.isArray(topics) || !topics.every((topic) => typeof topic === "string")) continue;
     if (filter.topics.some((topic, i) => topic !== null && String(topics[i]).toLowerCase() !== topic.toLowerCase()))
       continue;
-    if (typeof data !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(data)) continue;
+    if (!isHexData(data)) continue;
     if (typeof blockNumber !== "string" || !/^0x[0-9a-fA-F]+$/.test(blockNumber)) continue;
     if (typeof logIndex !== "string" || !/^0x[0-9a-fA-F]+$/.test(logIndex)) continue;
     if (typeof transactionHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(transactionHash)) continue;

@@ -409,6 +409,47 @@ describe("fetchFile", () => {
     await expect(fetchFile("u")).rejects.toThrow(new Error("Network Error"));
   });
 
+  describe("per-file byte cap (T22#2)", () => {
+    // 24 MiB: at least 10x the largest file the lab's real-data case-file runs fetched (2,097,849 bytes as a CAR).
+    const CAP = 24 * 1024 * 1024;
+    const MiB = new Uint8Array(1024 * 1024).fill(0x61);
+
+    /** A lazy body of `total` bytes of "a" in 1 MiB chunks; counts what the reader pulled and whether it cancelled. */
+    function lazyBody(total: number) {
+      const seen = { pulled: 0, cancelled: false };
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (seen.pulled >= total) return controller.close();
+          const chunk = MiB.subarray(0, Math.min(MiB.length, total - seen.pulled));
+          seen.pulled += chunk.length;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          seen.cancelled = true;
+        },
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof globalThis.fetch>(async () => new Response(body)),
+      );
+      return seen;
+    }
+
+    it("stops reading a body past 24 MiB and rejects with the size error", async () => {
+      const seen = lazyBody(CAP + 16 * MiB.length);
+      await expect(fetchFile("u")).rejects.toThrow(new Error(`File larger than ${CAP} bytes`));
+      expect(seen.cancelled).toBe(true);
+      expect(seen.pulled).toBeLessThanOrEqual(CAP + 2 * MiB.length);
+    });
+
+    it("loads a body of exactly 24 MiB", async () => {
+      lazyBody(CAP);
+      const file = await fetchFile("u");
+      expect(file.status).toBe(200);
+      expect((file.data as string).length).toBe(CAP);
+    });
+  });
+
   it("resolves any 2xx, so the caller can refuse what is not 200 as master does", async () => {
     answer("{}", 206);
     expect(await fetchFile("u")).toEqual({ status: 206, data: {} });

@@ -44,10 +44,18 @@ const MAX_REALITY_OUTCOMES = 128;
 /** M-A3: 10^77 < 2^256 < 10^78. */
 const MAX_PRECISION = 77;
 
+/**
+ * Deepest nesting of objects and arrays the safe parser reads and sameJson compares, the same in every engine: a
+ * deeper text does not parse, a deeper value is never the same as another. No outcome depends on where an engine's
+ * stack runs out. The deepest real template seen is 2 (12 distinct template texts of 44 registry Reality disputes on
+ * chains 1 and 100).
+ */
+const MAX_JSON_NESTING = 64;
+
 class JsonSyntaxError extends Error {}
 
-/** A syntax error, or nesting too deep for the parser's recursion (a RangeError): the text does not parse. */
-const isParseFailure = (error: unknown) => error instanceof JsonSyntaxError || error instanceof RangeError;
+/** A syntax error, nesting past MAX_JSON_NESTING included: the text does not parse. */
+const isParseFailure = (error: unknown) => error instanceof JsonSyntaxError;
 
 type JsonValue = unknown;
 
@@ -66,6 +74,7 @@ function parseJson(
   sentinel?: string,
 ): { value: JsonValue; duplicateKeys: string[]; placeholders: Placeholder[] } {
   let pos = 0;
+  let depth = 0;
   const duplicateKeys: string[] = [];
   const placeholders: Placeholder[] = [];
   const sentinelAt = sentinel ? new RegExp(sentinel, "y") : null;
@@ -131,11 +140,18 @@ function parseJson(
     return fail("Unexpected token");
   };
 
+  const nested = <T>(parse: () => T): T => {
+    if (++depth > MAX_JSON_NESTING) fail("Nesting too deep");
+    const value = parse();
+    depth--;
+    return value;
+  };
+
   const parseValue = (): JsonValue => {
     skipWhitespace();
     const char = text[pos];
-    if (char === "{") return parseObject();
-    if (char === "[") return parseArray();
+    if (char === "{") return nested(parseObject);
+    if (char === "[") return nested(parseArray);
     if (char === '"') return parseString(false);
     if (char === "t") return parseLiteral("true", true);
     if (char === "f") return parseLiteral("false", false);
@@ -233,16 +249,24 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
- * Whether two parsed JSON values are the same (same JSON.stringify text). A value nested deeper than JSON.stringify can
- * go (a RangeError) is never the same as anything: the comparison is total.
+ * Whether two parsed JSON values are the same (same JSON.stringify text). A value nested deeper than
+ * MAX_JSON_NESTING is never the same as anything and is never serialised, so no engine's stack limit decides it.
  */
 export function sameJson(a: unknown, b: unknown): boolean {
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch (error) {
-    if (error instanceof RangeError) return false;
-    throw error;
+  if (nestedTooDeep(a) || nestedTooDeep(b)) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Whether objects and arrays inside `value` nest deeper than MAX_JSON_NESTING (walked without recursion). */
+function nestedTooDeep(value: unknown): boolean {
+  const stack: [unknown, number][] = [[value, 1]];
+  while (stack.length > 0) {
+    const [current, depth] = stack.pop() as [unknown, number];
+    if (current === null || typeof current !== "object") continue;
+    if (depth > MAX_JSON_NESTING) return true;
+    for (const child of Object.values(current)) stack.push([child, depth + 1]);
   }
+  return false;
 }
 
 type Analysis =

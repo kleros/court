@@ -20,7 +20,8 @@ import {
  * parameter count) or from the template alone, or text that was not valid UTF-8 (options intact, S-B2);
  * `unresolvable` = no trustworthy options: a single-select with no titles and no reserved answer, so only Refuse.
  * `reason` = the first cause: the safe render's, else why the rendered question gave no options, else
- * `invalid-text-encoding`. `divergent` = the comparison render (unsafePopulate below) gives other options than ours, or
+ * `invalid-text-encoding`; `derivation-error` = an error was thrown inside the derivation (any class, an engine's own
+ * included): unresolvable, so the derivation never throws. `divergent` = the comparison render (unsafePopulate below) gives other options than ours, or
  * options too deeply nested to compare; never for unresolvable.
  *
  * Exports and the screens that use them (spec 03.3, 03.7):
@@ -33,7 +34,7 @@ export type RealityQuestionSource = "question" | "best-effort" | "template";
 /** The derivation's notice inputs, stored in the case file as `realityQuestion`. */
 export interface RealityQuestionInfo {
   readonly status: "verified" | "malformed" | "unresolvable";
-  readonly reason?: RenderProblem | OptionsProblem | "invalid-text-encoding";
+  readonly reason?: RenderProblem | OptionsProblem | "invalid-text-encoding" | "derivation-error";
   readonly divergent: boolean;
   readonly questionId?: string;
   readonly templateId?: string;
@@ -97,8 +98,25 @@ function questionOverride(question: unknown, override: "title" | "title-descript
   return question.title;
 }
 
-/** Derive the ruling options of a Reality.eth dispute from its on-chain template and question. */
+/** Derive the ruling options of a Reality.eth dispute from its on-chain template and question. Never throws. */
 export function deriveRealityRulingOptions(input: DerivationInput, entry: DerivationEntry = {}): RealityDerivation {
+  try {
+    return derive(input, entry);
+  } catch {
+    return {
+      rulingOptions: { type: "single-select", titles: [] },
+      realityQuestion: {
+        status: "unresolvable",
+        reason: "derivation-error",
+        divergent: false,
+        ...(input.questionId === undefined ? {} : { questionId: input.questionId }),
+        ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
+      },
+    };
+  }
+}
+
+function derive(input: DerivationInput, entry: DerivationEntry): RealityDerivation {
   const { templateText, questionText, questionId, templateId } = input;
   const options = { answeredTooSoon: entry.answeredTooSoon ?? true, localizedLang: entry.localizedLang ?? null };
   const safe = safePopulatedJSONForTemplate(templateText, questionText);

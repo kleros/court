@@ -570,6 +570,26 @@ describe("fetchRealityQuestion: text (S-B2)", () => {
   });
 });
 
+describe("fetchRealityQuestion: log data check, the same in every engine", () => {
+  it("reads a long question log by a length check and one loop, never one pattern match over the whole data", async () => {
+    // Our code checks the log data with a length check and one loop, so the result does not depend on pattern matching
+    // over long text: the stub below answers "no match" for any text over 100,000 characters; the question still loads.
+    const exec = RegExp.prototype.exec;
+    vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (this: RegExp, text: string) {
+      return typeof text === "string" && text.length > 100_000 ? null : exec.call(this, text);
+    });
+    const text = "a".repeat(60_000);
+    (chains[1] as FakeChain).logs[0] = questionLog({
+      reality: REALITY_1,
+      block: 400000,
+      questionId: Q_KNOWN_SINGLE,
+      templateId: 2,
+      question: text,
+    });
+    expect(await question(ENTRIES.single, 7n)).toMatchObject({ questionText: text, invalidText: false });
+  });
+});
+
 describe("fetchRealityQuestion: locator (T10#1)", () => {
   const LOCATOR = `@@kleros/court/reality-locator/v1/1/${SINGLE}/9`;
 

@@ -1,5 +1,6 @@
 import {
   cachedEntry,
+  rangeLimitSeen,
   readBinding,
   readEvidenceLogs,
   type CaseFileSession,
@@ -18,18 +19,23 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * A dispute's evidence files: master's evidenceFetcher (src/bootstrap/dataloader.js:412-483, spec 02.6, 06.8) over the
  * display subgraph's list (readEvidenceList, core/subgraph.ts). Same per-item results as master: a URI that is not
  * content-addressed (core/ipfs.ts, T33#1 included) is dropped with a console error, not listed and not counted
- * [quirk:DATA-Q16]; a failed GET is an error item; otherwise the file's JSON, PoH-normalised. Files are fetched all at
- * once and the list keeps the subgraph's order; no sort (the timeline sorts, 06.8.3), no timeout, retry or cache: SWR's
- * retries and focus refetch on master are the page hook's. The evidence JSON is not schema-checked (outside C3).
+ * [quirk:DATA-Q16]; a failed GET is an error item; otherwise the file's JSON, PoH-normalised. Files are fetched at
+ * most FILE_GETS_IN_FLIGHT at a time (master fetches its whole list at once, the subgraph's first page of
+ * SUBGRAPH_FIRST_PAGE rows; so does this for any list of up to 100) and the list keeps the subgraph's order; no sort
+ * (the timeline sorts, 06.8.3), no timeout, retry or cache: SWR's retries and focus refetch on master are the page
+ * hook's. The evidence JSON is not schema-checked (outside C3).
  *
  * loadBoundEvidence (C3 evidence binding, same binding as S-B-bind, core/binding.ts rule 7): the Evidence logs of
  * the dispute's own arbitrable for the evidence group its Dispute log binds, each file loaded as loadEvidence loads a
  * row; the subgraph rows only add their time (creationTime) and sender text to the logs they match (same URI, same
  * sender in any letter case). Chain items no row matches are kept and marked (`hasSubgraphRow: false`, no time; the
  * page decides how to show them); rows no log matches are dropped and reported. Items come in chain order (block, log
- * index). The group is the binding Dispute log's, also when no MetaEvidence binds the case file (rule 4: the case
- * file stays unverifiable, the evidence list is bound). When the Dispute log or the evidence logs cannot be read, the
- * list is loadEvidence's (master's) with status unverifiable. A ruled dispute with a case-file cache entry takes its
+ * index), fetched FILE_GETS_IN_FLIGHT at a time as well. The group is the binding Dispute log's, also when no
+ * MetaEvidence binds the case file (rule 4: the case file stays unverifiable, the evidence list is bound). When the
+ * Dispute log or the evidence logs cannot be read, the list is loadEvidence's (master's) with status unverifiable,
+ * marked `possiblyIncomplete` when a binding or evidence read
+ * of the dispute hit the provider's range limit in this page session (later loads keep the mark) or the subgraph
+ * answered a full first page (SUBGRAPH_FIRST_PAGE rows). A ruled dispute with a case-file cache entry takes its
  * facts from the entry (core/binding.ts).
  *
  * Exports and the screens that use them (spec):
@@ -60,8 +66,32 @@ export async function loadEvidence(
 }
 
 async function loadListedFiles(config: CourtConfig, list: readonly EvidenceListItem[]): Promise<EvidenceFile[]> {
-  const files = await Promise.all(list.map((item) => loadEvidenceFile(config, item)));
+  const files = await mapInFlight(list, (item) => loadEvidenceFile(config, item));
   return files.filter((file) => file !== null);
+}
+
+/**
+ * The most evidence file GETs in flight at once: master's list (the subgraph's first page, no `first`) holds at most
+ * SUBGRAPH_FIRST_PAGE rows (graph-node's default; the production value is not verified), all fetched together; a bound
+ * list of Evidence logs has no such limit.
+ */
+const FILE_GETS_IN_FLIGHT = 100;
+
+/**
+ * `load` over `items` with at most FILE_GETS_IN_FLIGHT calls pending, started in list order (the first ones together);
+ * results in list order. Rejects as Promise.all does, when a call rejects.
+ */
+async function mapInFlight<T, R>(items: readonly T[], load: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await load(items[i] as T, i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FILE_GETS_IN_FLIGHT, items.length) }, worker));
+  return results;
 }
 
 async function loadEvidenceFile(config: CourtConfig, item: EvidenceListItem): Promise<EvidenceFile | null> {
@@ -107,6 +137,12 @@ export type EvidenceItem = ({ readonly evidenceJSON: unknown } | { readonly erro
   readonly log?: LogPosition;
 };
 
+/**
+ * Rows of a full first page of the display subgraph's evidence list (graph-node's default page size; the production
+ * value is not verified): an unverifiable list of this many rows is marked possibly incomplete.
+ */
+const SUBGRAPH_FIRST_PAGE = 100;
+
 export interface BoundEvidenceLoad {
   /** bound: Evidence logs of the bound group; unverifiable: master's subgraph list (loadEvidence). */
   readonly status: "bound" | "unverifiable";
@@ -122,6 +158,11 @@ export interface BoundEvidenceLoad {
   readonly ignoredLogs: number;
   /** The subgraph read's error, when it failed under a bound list (the list does not need it). */
   readonly subgraphError?: string;
+  /**
+   * Unverifiable only: the list may lack items, because a chain read of the dispute hit the provider's range limit in
+   * this page session or the subgraph answered a full first page. Absent otherwise.
+   */
+  readonly possiblyIncomplete?: true;
 }
 
 /**
@@ -153,7 +194,11 @@ export async function loadBoundEvidence(
     else if (binding.reason === "no-metaevidence-before") facts = binding.disputeLogFacts;
     else reason = binding.reason;
   }
-  if (facts === undefined) return unverifiableList(reason, ignoredLogs, await loadEvidence(config, chainId, disputeId));
+  const rangeLimited = () => rangeLimitSeen(session, chainId, arbitrator, disputeId, dispute.arbitrated);
+  if (facts === undefined) {
+    const list = await readEvidenceList(config, chainId, disputeId);
+    return unverifiableList(reason, rangeLimited(), ignoredLogs, list.length, await loadListedFiles(config, list));
+  }
 
   const [read, rows] = await Promise.all([
     readEvidenceLogs(config, session, chainId, disputeId, facts),
@@ -164,11 +209,18 @@ export async function loadBoundEvidence(
   ]);
   if (!read.ok) {
     if ("error" in rows) throw rows.error;
-    return unverifiableList(read.reason, ignoredLogs, await loadListedFiles(config, rows.list), facts);
+    return unverifiableList(
+      read.reason,
+      rangeLimited(),
+      ignoredLogs,
+      rows.list.length,
+      await loadListedFiles(config, rows.list),
+      facts,
+    );
   }
   const list = "list" in rows ? rows.list : [];
   const { matches, rowsWithoutLog } = matchRows(read.logs, list);
-  const items = await Promise.all(read.logs.map((log, i) => loadLoggedFile(config, log, matches[i])));
+  const items = await mapInFlight(read.logs, (log, i) => loadLoggedFile(config, log, matches[i]));
   return {
     status: "bound",
     items: items.filter((item) => item !== null),
@@ -180,9 +232,15 @@ export async function loadBoundEvidence(
   };
 }
 
+/**
+ * `rows`: the subgraph rows the list came from, counted before URIs that are not content-addressed are dropped.
+ * `rangeLimited`: a read of the dispute hit the provider's range limit earlier in this page session.
+ */
 function unverifiableList(
   reason: UnverifiableReason | undefined,
+  rangeLimited: boolean,
   ignoredLogs: number,
+  rows: number,
   files: readonly EvidenceFile[],
   facts?: DisputeLogFacts,
 ): BoundEvidenceLoad {
@@ -194,6 +252,9 @@ function unverifiableList(
     rowsWithoutLog: [],
     logsWithoutRow: 0,
     ignoredLogs,
+    ...(reason === "range-error" || rangeLimited || rows >= SUBGRAPH_FIRST_PAGE
+      ? { possiblyIncomplete: true as const }
+      : {}),
   };
 }
 

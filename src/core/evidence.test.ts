@@ -132,6 +132,58 @@ describe("loadEvidence", () => {
     ]);
   });
 
+  it("turns a file above the 24 MiB per-file cap into an error item and loads the others", async () => {
+    const CAP = 24 * 1024 * 1024;
+    const big = `${GATEWAY}/ipfs/${CID_A}/big.json`;
+    const small = `${GATEWAY}/ipfs/${CID_B}`;
+    serve([row(`/ipfs/${CID_A}/big.json`), row(`/ipfs/${CID_B}`, BOB)], { [small]: { body: '{"title":"small"}' } });
+    const inner = globalThis.fetch;
+    const bigBody = new Uint8Array(CAP + 1).fill(0x20);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>(async (input, init) =>
+        String(input) === big ? new Response(bigBody) : inner(input, init),
+      ),
+    );
+    // Compared by summary: a failing comparison must never print a 24 MiB value.
+    const items = await loadEvidence(config, 1, 7n);
+    expect(items.map((item) => ("error" in item ? item : { ...item, evidenceJSON: typeof item.evidenceJSON }))).toEqual(
+      [
+        {
+          error: `File larger than ${CAP} bytes. Requested URI: ${big}`,
+          submittedAt: "1700000000",
+          submittedBy: ALICE,
+        },
+        { evidenceJSON: "object", submittedAt: "1700000000", submittedBy: BOB },
+      ],
+    );
+    expect("evidenceJSON" in (items[1] as object) && (items[1] as { evidenceJSON: unknown }).evidenceJSON).toEqual({
+      title: "small",
+    });
+  });
+
+  it("keeps at most 100 file GETs in flight, starts the first 100 together and keeps the subgraph's order", async () => {
+    const uris = Array.from({ length: 150 }, (_, n) => `/ipfs/${CID_A}/${n}.json`);
+    const rows = uris.map((uri) => row(uri));
+    const inflight = { open: 0, peak: 0, gets: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>(async (input, init) => {
+        if (init?.method === "POST") return Response.json({ data: { dispute: { evidenceGroup: { evidence: rows } } } });
+        inflight.gets++;
+        inflight.peak = Math.max(inflight.peak, ++inflight.open);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        inflight.open--;
+        return Response.json({ n: Number(/\/(\d+)\.json$/.exec(String(input))?.[1]) });
+      }),
+    );
+    const items = await loadEvidence(config, 1, 7n);
+    expect(inflight).toEqual({ open: 0, peak: 100, gets: 150 });
+    expect(items.map((item) => ("evidenceJSON" in item ? item.evidenceJSON : item))).toEqual(
+      uris.map((_, n) => ({ n })),
+    );
+  });
+
   it("copies a PoH `evidence` field into `fileURI` only when fileURI is not truthy (normalizeEvidenceJSON)", async () => {
     const bodies = [
       { name: "PoH", evidence: "/ipfs/QmPoH/video.mp4" },

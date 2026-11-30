@@ -228,6 +228,19 @@ describe("safePopulatedJSONForTemplate", () => {
   });
 });
 
+describe("safePopulatedJSONForTemplate: nesting cap of 64, the same in every engine", () => {
+  const template = (depth: number) =>
+    `{"title": "%s", "type": "bool", "x": ${"[".repeat(depth - 1)}0${"]".repeat(depth - 1)}}`;
+
+  it("parses a template nested 64 deep", () => {
+    expect(safePopulatedJSONForTemplate(template(64), "Q")).toMatchObject({ ok: true, question: { type: "bool" } });
+  });
+
+  it("does not parse a template nested one level deeper (invalid-template)", () => {
+    expect(safePopulatedJSONForTemplate(template(65), "Q")).toEqual({ ok: false, reason: "invalid-template" });
+  });
+});
+
 describe("rulingOptionsFromRealityQuestion", () => {
   it("maps bool, datetime, uint and selects; Spanish labels where the entry asks for them", () => {
     expect(rulingOptionsFromRealityQuestion({ type: "datetime" })).toEqual({

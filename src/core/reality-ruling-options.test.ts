@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
 import { ANSWERED_TOO_SOON } from "./reality-safe-question.ts";
 
@@ -216,6 +216,76 @@ describe("deriveRealityRulingOptions", () => {
     const derived = deriveRealityRulingOptions({ templateText: TEMPLATE_BOOL, questionText });
     expect(derived.rulingOptions).toEqual({ type: "single-select", titles: ["No", "Yes"], reserved: RESERVED });
     expect(derived.realityQuestion).toEqual({ status: "verified", divergent: true, title: "Q", source: "question" });
+  });
+
+  it("a template nested one level past the cap of 64 is unresolvable (invalid-template); 64 deep is verified", () => {
+    const template = (depth: number) =>
+      `{"title": "%s", "type": "bool", "category": "%s", "lang": "%s", "x": ${"[".repeat(depth - 1)}0${"]".repeat(depth - 1)}}`;
+    const questionText = ["Q", "m", "en"].join(D);
+    expect(deriveRealityRulingOptions({ templateText: template(64), questionText }).realityQuestion).toMatchObject({
+      status: "verified",
+    });
+    expect(deriveRealityRulingOptions({ templateText: template(65), questionText })).toMatchObject({
+      rulingOptions: NONE,
+      realityQuestion: { status: "unresolvable", reason: "invalid-template" },
+    });
+  });
+
+  /** An engine whose JSON.stringify gives up on deep values with its own error class (as SpiderMonkey's InternalError). */
+  class InternalError extends Error {}
+  const depthOf = (value: unknown) => {
+    let deepest = 0;
+    const stack: [unknown, number][] = [[value, 1]];
+    while (stack.length > 0) {
+      const [current, depth] = stack.pop() as [unknown, number];
+      if (current === null || typeof current !== "object") continue;
+      deepest = Math.max(deepest, depth);
+      for (const child of Object.values(current)) stack.push([child, depth + 1]);
+    }
+    return deepest;
+  };
+
+  it("compares a comparison render nested past the cap without serialising it: divergent, never a throw", () => {
+    const deep = `${"[".repeat(5000)}${"]".repeat(5000)}`;
+    const questionText = ["Q", `m","type":"single-select","outcomes":["a",${deep}],"z":"`, "en"].join(D);
+    const stringify = JSON.stringify;
+    const spy = vi.spyOn(JSON, "stringify").mockImplementation((...args: Parameters<typeof JSON.stringify>) => {
+      if (depthOf(args[0]) > 1000) throw new InternalError("too much recursion");
+      return stringify(...args);
+    });
+    let derived: ReturnType<typeof deriveRealityRulingOptions> | Error;
+    try {
+      derived = deriveRealityRulingOptions({ templateText: TEMPLATE_BOOL, questionText });
+    } catch (error) {
+      derived = error as Error;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(derived).not.toBeInstanceOf(Error);
+    expect((derived as ReturnType<typeof deriveRealityRulingOptions>).realityQuestion).toEqual({
+      status: "verified",
+      divergent: true,
+      title: "Q",
+      source: "question",
+    });
+  });
+
+  it("an error of any class inside the derivation gives an unresolvable result (derivation-error), never a throw", () => {
+    const spy = vi.spyOn(JSON, "stringify").mockImplementation(() => {
+      throw new InternalError("too much recursion");
+    });
+    let derived: ReturnType<typeof deriveRealityRulingOptions> | Error;
+    try {
+      derived = deriveRealityRulingOptions({ templateText: TEMPLATE_BOOL, questionText: ["Q", "m", "en"].join(D) });
+    } catch (error) {
+      derived = error as Error;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(derived).toEqual({
+      rulingOptions: NONE,
+      realityQuestion: { status: "unresolvable", reason: "derivation-error", divergent: false },
+    });
   });
 
   it("carries the question and template ids it was given", () => {

@@ -11,6 +11,7 @@ import {
 } from "viem";
 import type { CourtChainId } from "./chains.ts";
 import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
+import { MAX_FILE_BYTES } from "./ipfs.ts";
 
 /**
  * S-B-bind: the on-chain facts that bind a dispute to its case file and evidence group, read from the ERC-1497 events
@@ -26,9 +27,16 @@ import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
  * Rules:
  * 1. The binding Dispute log is the one Dispute log emitted by `arbitrated` with topics [Dispute, KlerosLiquid, id];
  *    any other count is unverifiable.
- * 2. Every filter names `arbitrated` as the address; every returned log is checked again here (address, each filtered
- *    topic, topic count, data that decodes); a log that fails is ignored and counted. Ids and groups are written out
- *    as 32-byte topics, 0 included.
+ * 2. Every filter names `arbitrated` as the address; every returned log is checked again here. A log that is not
+ *    the requested log (another address or other filtered topics, removed, pending, or a repeat of a log already
+ *    returned: same transaction hash and log index) is ignored and counted. A requested log whose shape fails the
+ *    check (topic count, data that decodes) ends a Dispute or MetaEvidence read unverifiable (`invalid-log`); the
+ *    Evidence read ignores and counts it (rule 7). Ids and groups are written out as 32-byte topics, 0 included. Log
+ *    data is checked by length first (at most LOG_DATA_MAX_BYTES), then character by character, never by one regular
+ *    expression over the whole text, so every engine gives the same answer; string data is offset 0x20, the length
+ *    word and the string's bytes, with no byte past the string padded to a whole word (unpadded data is accepted: 34
+ *    of the 1,221 real MetaEvidence logs on chains 1 and 100 are unpadded). A check that throws is not caught here:
+ *    the read ends with no facts (unverifiable), the log is never silently ignored.
  * 3. The creation-time MetaEvidence is the last MetaEvidence(metaEvidenceID) log of `arbitrated` at or before the
  *    Dispute log, by (block, log index).
  * 4. None at or before is unverifiable. The read still returns the binding Dispute log (`disputeLogFacts`): no case
@@ -57,7 +65,9 @@ import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
  * - BindingFacts, LogPosition, UnverifiableReason, ReadContext: their results.
  * - readBinding, readEvidenceLogs, cachedEntry, writeCachedEntry, BindingRead, DisputeLogFacts, EvidenceRead,
  *   EvidenceLog: used by core/casefile.ts and core/evidence.ts only (not re-exported by core/index.ts).
- * - logClient, classifyLogError: also the Reality question lookup's reads (core/reality-question.ts; not re-exported).
+ * - rangeLimitSeen: core/evidence.ts only (the list's "possibly incomplete" mark; not re-exported).
+ * - logClient, classifyLogError, isHexData: also the Reality question lookup's reads (core/reality-question.ts; not
+ *   re-exported).
  */
 
 const DISPUTE_TOPIC: Hex = "0x74baab670a4015ab2f1b467c5252a96141a2573f2908e58a92081e80d3cfde3d";
@@ -65,6 +75,11 @@ const META_EVIDENCE_TOPIC: Hex = "0x61606860eb6c87306811e2695215385101daab53bd6a
 const EVIDENCE_TOPIC: Hex = "0xdccf2f8b2cc26eafcd61905cba744cff4b81d14740725f6376390dc6298a6a3c";
 
 const MAX_ATTEMPTS = 2;
+/**
+ * Longest log data rule 2 accepts (64 KiB), far above the longest real MetaEvidence data on chains 1 and 100: 224
+ * bytes, over the 1,221 MetaEvidence logs of every arbitrable with a dispute there.
+ */
+const LOG_DATA_MAX_BYTES = 64 * 1024;
 /** Wait before a second attempt: the first retry delay of master's chain log reads (src/temp/reality-question.js:44). */
 const RETRY_DELAY_MS = 500;
 /** Per-request timeout of master's chain log reads (src/temp/reality-question.js:41). */
@@ -77,12 +92,19 @@ export type ReadContext = "page" | "card";
 
 /**
  * Why a binding or evidence read gives no facts: `dispute-log-count` (rule 1), `no-metaevidence-before` (rule 4),
- * `range-error` (the provider refused the range or timed out, as master's classifier reads it), `throttled`, `failed`
- * (any other error, after the second attempt), `cap-reached` (the caller's attempts for this dispute are spent in this
- * session: the case page's own, or every attempt for a card load).
+ * `invalid-log` (a requested Dispute or MetaEvidence log fails rule 2's check), `range-error` (the provider refused the
+ * range or timed out, as master's classifier reads it), `throttled`, `failed` (any other error, after the second
+ * attempt), `cap-reached` (the caller's attempts for this dispute are spent in this session: the case page's own, or
+ * every attempt for a card load).
  */
 export type UnverifiableReason =
-  "dispute-log-count" | "no-metaevidence-before" | "range-error" | "throttled" | "failed" | "cap-reached";
+  | "dispute-log-count"
+  | "no-metaevidence-before"
+  | "invalid-log"
+  | "range-error"
+  | "throttled"
+  | "failed"
+  | "cap-reached";
 
 /** Where a log sits on chain. */
 export interface LogPosition {
@@ -181,6 +203,8 @@ interface Ledger {
   readonly evidence: Map<string, EvidenceRead>;
   readonly evidenceInFlight: Map<string, Promise<EvidenceRead>>;
   readonly evidenceBudgets: Map<string, Budget>;
+  /** Disputes whose binding or evidence read ended with `range-error` in this session. */
+  readonly rangeLimited: Set<string>;
   readonly cardSlot: <T>(task: () => Promise<T>) => Promise<T>;
 }
 
@@ -204,6 +228,7 @@ export function createCaseFileSession(
       evidence: new Map(),
       evidenceInFlight: new Map(),
       evidenceBudgets: new Map(),
+      rangeLimited: new Set(),
       cardSlot: limiter(cardConcurrency),
     },
   };
@@ -261,8 +286,8 @@ function attemptsLeft(spent: BindingBudget, context: ReadContext): boolean {
 const capReached = (): BindingRead => ({ ok: false, reason: "cap-reached", ignoredLogs: 0 });
 
 /**
- * The binding facts of a dispute (rules 1-4) under the caps above. Facts and rule 1 / rule 4 outcomes are kept for
- * the session; a load while a read is in progress shares it; a load whose budget is spent gets `cap-reached` with no
+ * The binding facts of a dispute (rules 1-4) under the caps above. Facts and rule 1 / rule 2 (`invalid-log`) / rule 4
+ * outcomes are kept for the session; a load while a read is in progress shares it; a load whose budget is spent gets `cap-reached` with no
  * request. Card loads take every kept outcome. A case page load takes facts and its own reads' outcomes; after a card
  * read it shared ends unverifiable, it checks again and reads itself. A card read waits for a card slot only when it
  * would send requests, and checks again once it has one, so a queued card whose dispute was read meanwhile sends
@@ -284,8 +309,14 @@ export async function readBinding(
     const client = logClient(config, chainId);
     const read = bindingAttempts(client, session.clock, spent, by, arbitrated, arbitrator, disputeId)
       .then((result) => {
-        if (result.ok || result.reason === "dispute-log-count" || result.reason === "no-metaevidence-before")
+        if (
+          result.ok ||
+          result.reason === "dispute-log-count" ||
+          result.reason === "invalid-log" ||
+          result.reason === "no-metaevidence-before"
+        )
           ledger.bindings.set(key, { by, read: result });
+        else if (result.reason === "range-error") ledger.rangeLimited.add(key);
         return result;
       })
       .finally(() => ledger.bindingsInFlight.delete(key));
@@ -333,6 +364,7 @@ async function bindingAttempts(
         const raw = await getLogs(client, { address: arbitrated, topics, fromBlock: "0x0", toBlock: "latest" });
         const checked = checkLogs(raw, arbitrated, topics, 3, decodeDisputeData);
         ignoredLogs += checked.ignored;
+        if (checked.invalid > 0) return { ok: false, reason: "invalid-log", ignoredLogs };
         const [only] = checked.logs;
         if (checked.logs.length !== 1 || only === undefined)
           return { ok: false, reason: "dispute-log-count", disputeLogs: checked.logs.length, ignoredLogs };
@@ -349,6 +381,7 @@ async function bindingAttempts(
       });
       const checked = checkLogs(raw, arbitrated, topics, 2, decodeStringData);
       ignoredLogs += checked.ignored;
+      if (checked.invalid > 0) return { ok: false, reason: "invalid-log", ignoredLogs };
       const anchor = disputeLog;
       const candidates = checked.logs.filter((log) => comparePositions(log, anchor) <= 0);
       const last = candidates.reduce<(typeof candidates)[number] | undefined>(
@@ -410,6 +443,7 @@ export async function readEvidenceLogs(
   if (spent.attempts >= MAX_ATTEMPTS) return { ok: false, reason: "cap-reached", ignoredLogs: 0 };
   const read = evidenceAttempts(logClient(config, chainId), session.clock, spent, facts).then((result) => {
     if (result.ok) ledger.evidence.set(key, result);
+    else if (result.reason === "range-error") ledger.rangeLimited.add(key);
     return result;
   });
   ledger.evidenceInFlight.set(key, read);
@@ -435,6 +469,7 @@ async function evidenceAttempts(
       // Full range: evidence can predate the dispute.
       const raw = await getLogs(client, { address: facts.arbitrated, topics, fromBlock: "0x0", toBlock: "latest" });
       const checked = checkLogs(raw, facts.arbitrated, topics, 4, decodeStringData);
+      // Rule 7: a requested Evidence log that fails the check is ignored and counted; the list stays bound.
       const logs = checked.logs
         .map(({ blockNumber, logIndex, transactionHash, topics: logTopics, text }) => ({
           blockNumber,
@@ -444,7 +479,7 @@ async function evidenceAttempts(
           uri: text,
         }))
         .sort(comparePositions);
-      return { ok: true, logs, ignoredLogs: checked.ignored };
+      return { ok: true, logs, ignoredLogs: checked.ignored + checked.invalid };
     } catch (error) {
       const kind = classifyLogError(error);
       if (kind === "range") return { ok: false, reason: "range-error", ignoredLogs: 0 };
@@ -452,6 +487,20 @@ async function evidenceAttempts(
     }
   }
   return { ok: false, reason: failure, ignoredLogs: 0 };
+}
+
+/**
+ * Whether a binding or evidence read of this dispute ended with `range-error` earlier in this session, so a later
+ * unverifiable list (a spent budget, another failure) keeps the "possibly incomplete" mark.
+ */
+export function rangeLimitSeen(
+  session: CaseFileSession,
+  chainId: CourtChainId,
+  arbitrator: Address,
+  disputeId: bigint,
+  arbitrated: Address,
+): boolean {
+  return session.ledger.rangeLimited.has(disputeKey(chainId, arbitrator, disputeId, arbitrated));
 }
 
 /** A uint256 topic: 32 bytes, big-endian, 0 written out as 32 zero bytes. */
@@ -511,54 +560,80 @@ interface CheckedLog<Data> extends LogPosition {
 }
 
 /**
- * Rule 2's local check: keeps the logs whose address is `address`, whose topic count is `topicCount`, whose first
- * topics equal `topics` (any letter case), that are mined (block number and log index present), not removed, not
- * repeated (same transaction hash and log index) and whose data decodes; counts the others.
+ * Rule 2's local check. `ignored`: logs that are not the requested log (another address, other filtered topics (any
+ * letter case), removed, pending, or a repeat of a log already returned: same transaction hash and log index).
+ * `invalid`: requested logs whose topic count is not `topicCount` or whose data does not decode. `logs`: the others.
  */
 function checkLogs<Data>(
   raw: readonly unknown[],
   address: Address,
   topics: readonly Hex[],
   topicCount: number,
-  decode: (data: Hex) => Data,
-): { logs: (CheckedLog<Data> & Data)[]; ignored: number } {
+  decode: (data: Hex) => Data | undefined,
+): { logs: (CheckedLog<Data> & Data)[]; ignored: number; invalid: number } {
   const logs: (CheckedLog<Data> & Data)[] = [];
   const seen = new Set<string>();
   let ignored = 0;
+  let invalid = 0;
   for (const log of raw) {
-    const checked = checkLog(log, address, topics, topicCount, decode);
-    const id = checked && `${checked.transactionHash.toLowerCase()}:${checked.logIndex}`;
-    if (checked === undefined || id === undefined || seen.has(id)) {
+    const position = requestedPosition(log, address, topics);
+    const id = position && `${position.transactionHash.toLowerCase()}:${position.logIndex}`;
+    if (position === undefined || id === undefined || seen.has(id)) {
       ignored++;
       continue;
     }
     seen.add(id);
-    logs.push({ ...checked, ...checked.data });
+    const checked = checkShape(log as Record<string, unknown>, position, topicCount, decode);
+    if (checked === undefined) invalid++;
+    else logs.push({ ...checked, ...checked.data });
   }
-  return { logs, ignored };
+  return { logs, ignored, invalid };
 }
 
-function checkLog<Data>(
-  log: unknown,
-  address: Address,
-  topics: readonly Hex[],
-  topicCount: number,
-  decode: (data: Hex) => Data,
-): CheckedLog<Data> | undefined {
+/** The position of a requested log: `address`, the filtered `topics` first, mined and not removed; else undefined. */
+function requestedPosition(log: unknown, address: Address, topics: readonly Hex[]): LogPosition | undefined {
   if (!isRecord(log) || log.removed === true) return undefined;
   if (typeof log.address !== "string" || log.address.toLowerCase() !== address.toLowerCase()) return undefined;
   const logTopics = log.topics;
-  if (!Array.isArray(logTopics) || logTopics.length !== topicCount) return undefined;
-  if (!logTopics.every((topic: unknown) => typeof topic === "string")) return undefined;
-  if (topics.some((topic, i) => String(logTopics[i]).toLowerCase() !== topic.toLowerCase())) return undefined;
-  const position = logPosition(log);
-  if (position === undefined || typeof log.data !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(log.data))
+  if (!Array.isArray(logTopics) || logTopics.length < topics.length) return undefined;
+  if (topics.some((topic, i) => typeof logTopics[i] !== "string" || logTopics[i].toLowerCase() !== topic.toLowerCase()))
     return undefined;
-  try {
-    return { ...position, topics: logTopics as string[], data: decode(log.data as Hex) };
-  } catch {
-    return undefined;
+  return logPosition(log);
+}
+
+/** A requested log's topic count and data; undefined when either fails. */
+function checkShape<Data>(
+  log: Record<string, unknown>,
+  position: LogPosition,
+  topicCount: number,
+  decode: (data: Hex) => Data | undefined,
+): CheckedLog<Data> | undefined {
+  const logTopics = log.topics as unknown[];
+  if (logTopics.length !== topicCount || !logTopics.every((topic) => typeof topic === "string")) return undefined;
+  if (!isLogData(log.data)) return undefined;
+  const data = decode(log.data);
+  return data === undefined ? undefined : { ...position, topics: logTopics as string[], data };
+}
+
+/** Rule 2's data check: at most LOG_DATA_MAX_BYTES bytes, then isHexData. */
+function isLogData(data: unknown): data is Hex {
+  if (typeof data !== "string" || data.length > 2 + 2 * LOG_DATA_MAX_BYTES) return false;
+  return isHexData(data);
+}
+
+/**
+ * `0x` and an even number of hex digits, at any length: the length first, then one loop, never one regular expression
+ * over the whole text, so every engine gives the same answer.
+ */
+export function isHexData(data: unknown): data is Hex {
+  if (typeof data !== "string" || data.length % 2 !== 0) return false;
+  if (!data.startsWith("0x")) return false;
+  for (let i = 2; i < data.length; i++) {
+    const code = data.charCodeAt(i);
+    const hex = (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+    if (!hex) return false;
   }
+  return true;
 }
 
 function logPosition(log: Record<string, unknown>): LogPosition | undefined {
@@ -573,15 +648,22 @@ function logPosition(log: Record<string, unknown>): LogPosition | undefined {
   };
 }
 
-/** Dispute data: _metaEvidenceID and _evidenceGroupID, two words exactly. */
-function decodeDisputeData(data: Hex): { metaEvidenceId: bigint; evidenceGroupId: bigint } {
-  if (size(data) !== 64) throw new Error("Dispute data is not two words");
+/** Dispute data: _metaEvidenceID and _evidenceGroupID, two words exactly; undefined (rejected) otherwise. */
+function decodeDisputeData(data: Hex): { metaEvidenceId: bigint; evidenceGroupId: bigint } | undefined {
+  if (size(data) !== 64) return undefined;
   const [metaEvidenceId, evidenceGroupId] = decodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], data);
   return { metaEvidenceId, evidenceGroupId };
 }
 
-/** MetaEvidence and Evidence data: one ABI-encoded string. */
-function decodeStringData(data: Hex): { text: string } {
+/**
+ * MetaEvidence and Evidence data: one ABI-encoded string (offset word 0x20, length word, the string's bytes, padding
+ * to a whole word or none, nothing after); undefined (rejected) otherwise.
+ */
+function decodeStringData(data: Hex): { text: string } | undefined {
+  const bytes = size(data);
+  if (bytes < 64 || BigInt(`0x${data.slice(2, 66)}`) !== 32n) return undefined;
+  const length = BigInt(`0x${data.slice(66, 130)}`);
+  if (length > BigInt(bytes - 64) || bytes > 64 + Math.ceil(Number(length) / 32) * 32) return undefined;
   const [text] = decodeAbiParameters([{ type: "string" }], data);
   return { text };
 }
@@ -714,10 +796,23 @@ export function writeCachedEntry(
     file: entry.file,
   };
   try {
-    session.storage?.setItem(cacheKey(chainId, facts.arbitrator, disputeId), JSON.stringify(stored));
+    const text = JSON.stringify(stored);
+    // T22#2: an entry is never longer than the per-file cap of fetchFile (UTF-8 bytes).
+    if (utf8Length(text) > MAX_FILE_BYTES) return;
+    session.storage?.setItem(cacheKey(chainId, facts.arbitrator, disputeId), text);
   } catch {
     // Caching is best-effort, as on master.
   }
+}
+
+/** UTF-8 byte length of JSON text (JSON.stringify output has no lone surrogates: a pair counts 2 + 2). */
+function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    bytes += code < 0x80 ? 1 : code < 0x800 || (code >= 0xd800 && code <= 0xdfff) ? 2 : 3;
+  }
+  return bytes;
 }
 
 function positionText(position: LogPosition) {

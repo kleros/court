@@ -13,7 +13,7 @@ import {
 import type { CourtChainId } from "./chains.ts";
 import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
 import type { Dispute } from "./dispute.ts";
-import { fetchFile, isContentAddressed, toHttpUrl, toIpfsPath } from "./ipfs.ts";
+import { fetchFile, isContentAddressed, isFileTooLarge, toHttpUrl, toIpfsPath } from "./ipfs.ts";
 import { getRealityProxy } from "./reality-proxies.ts";
 import {
   createLookupBudget,
@@ -41,7 +41,8 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  *   5 s / 120 s loop, the tamper notice.
  * The service GET is master's request (D-14), sent once per load in every status; the loop repeats it only while
  * unverifiable (SERVICE_GET_IN_EVERY_STATUS below). The loop repeats a failed file GET in every status and never
- * repeats a binding read. The window starts once the binding read and the first service answer are in.
+ * repeats a binding read. The window starts once the binding read and the first service answer are in. A 2xx file
+ * above the per-file byte cap (T22#2, core/ipfs.ts isFileTooLarge) is never repeated: the tamper notice at once.
  *
  * Load steps (02.3.3, 02.3.4 row 1), as master: the content-address check (core/ipfs.ts, T33#1 included; not
  * content-addressed = the tamper notice at once), the gateway GET (any 2xx body), the legacy key moves, the
@@ -109,11 +110,14 @@ const LEGACY_KEYS = [
 export type CaseFileStatus = BoundStatus | "unverifiable";
 
 /**
- * Why `caseFile` is the tamper notice: `schema` (T01#0, the flagged fallback), `uri-not-content-addressed` and
- * `script-uri-not-content-addressed` (master's immediate stop), `retry-window` (master's 120 s window ran out).
+ * Why `caseFile` is the tamper notice: `schema` (T01#0, the flagged fallback; a `rulingOptions` that is truthy and
+ * not an object gives it at once, before any later step), `uri-not-content-addressed` and
+ * `script-uri-not-content-addressed` (master's immediate stop), `file-too-large` (the gateway sent a 2xx body above
+ * the per-file byte cap, T22#2; stopped at once, as the same address gives the same bytes), `retry-window` (master's
+ * 120 s window ran out).
  */
 export type CaseFileFallback =
-  "schema" | "uri-not-content-addressed" | "script-uri-not-content-addressed" | "retry-window";
+  "schema" | "uri-not-content-addressed" | "script-uri-not-content-addressed" | "file-too-large" | "retry-window";
 
 /**
  * What happened to a registry Reality dispute's options (absent for other disputes):
@@ -250,10 +254,22 @@ export async function loadCaseFile(
       const text = typeof uri === "string" ? uri : undefined;
       if (!isContentAddressed(uri) || text === undefined)
         return result({ caseFile: tamperNotice(), fallback: "uri-not-content-addressed", uri: text });
-      const { data } = await fetchFile(toHttpUrl(config, text) as string);
+      let data: unknown;
+      try {
+        ({ data } = await fetchFile(toHttpUrl(config, text) as string));
+      } catch (error) {
+        // Only the file GET: an over-cap service answer is a failed service GET and stays in the loop.
+        if (isFileTooLarge(error)) return result({ caseFile: tamperNotice(), fallback: "file-too-large", uri: text });
+        throw error;
+      }
       const prepared = prepareCaseFile(data, chainId, disputeId, entry !== undefined);
       if (prepared.fallback !== undefined)
-        return result({ caseFile: tamperNotice(), fallback: prepared.fallback, uri: text });
+        return result({
+          caseFile: tamperNotice(),
+          fallback: prepared.fallback,
+          uri: text,
+          ...(prepared.problems ? { problems: prepared.problems } : {}),
+        });
       if (prepared.script !== undefined) return result({ caseFile: prepared.file, script: prepared.script, uri: text });
       if (entry !== undefined && context === "card") {
         const finished = finishCaseFile(withoutRealityQuestion(prepared.file));
@@ -484,15 +500,21 @@ function pointerUri(answer: PointerAnswer, chainId: CourtChainId, disputeId: big
  * Master's steps after the gateway GET (dataloader.js:219-239): the legacy key moves, the rulingOptions.type default
  * and the dynamicScriptURI check (not for a registry Reality dispute, P12), on the parsed body in place; for any other
  * dispute the file's own `realityQuestion` is removed first (T15#2). loadCaseFile's
- * loop retries a body that is null or undefined, or whose `rulingOptions` is truthy and not an object, as it retries a
- * failed GET.
+ * loop retries a body that is null or undefined, as it retries a failed GET. A `rulingOptions` that is truthy, has no
+ * `type` and is not an object cannot take the type default: `fallback: "schema"` with the schema's problems at once
+ * (the same file gives the same result on every try), before the script step.
  */
 function prepareCaseFile(
   data: unknown,
   chainId: CourtChainId,
   disputeId: bigint,
   registry: boolean,
-): { file: unknown; fallback?: "script-uri-not-content-addressed"; script?: ScriptStep } {
+): {
+  file: unknown;
+  fallback?: "schema" | "script-uri-not-content-addressed";
+  problems?: CaseFileProblem[];
+  script?: ScriptStep;
+} {
   if (data === null || data === undefined)
     throw new TypeError(`Cannot read properties of ${data} (reading '${LEGACY_KEYS[0][0]}')`);
   // A string, number or boolean body has no keys to move: it passes these steps unchanged (finishCaseFile checks it).
@@ -509,8 +531,7 @@ function prepareCaseFile(
   if (!registry) delete file.realityQuestion;
   const rulingOptions = file.rulingOptions;
   if (rulingOptions && !(rulingOptions as { type?: unknown }).type) {
-    if (typeof rulingOptions !== "object")
-      throw new TypeError(`Cannot create property 'type' on ${typeof rulingOptions} '${String(rulingOptions)}'`);
+    if (typeof rulingOptions !== "object") return { file, fallback: "schema", problems: caseFileProblems(file) };
     (rulingOptions as Record<string, unknown>).type = "single-select";
   }
   if (file.dynamicScriptURI && !registry) {

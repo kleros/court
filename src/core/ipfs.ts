@@ -15,8 +15,9 @@ import type { CourtConfig } from "./config.ts";
  * - isContentAddressed: the attachment enable rule (06.7, with isSafeNavigationUrl); loadPolicy (05.6) and
  *   loadEvidence (06.8) here; later the case file and dynamic script URI checks (02.3.3, 02.3.4).
  * - isSafeNavigationUrl: the attachment enable rule (06.7); the evidence display iframe and arbitrable link (06.6, 02.2).
- * - fetchFile, GatewayFile: loadPolicy and loadEvidence here; the case file service and gateway GETs (core/casefile.ts,
+ * - fetchFile, GatewayFile, MAX_FILE_BYTES: loadPolicy and loadEvidence here; the case file service and gateway GETs (core/casefile.ts,
  *   02.3.3); later the dynamic script GET (02.3.4).
+ * - isFileTooLarge: the case file GET's stop on a file above the cap (core/casefile.ts).
  * - toIpfsPath: the pointer comparison of core/casefile.ts (S-B-bind, 02.3.3).
  */
 
@@ -99,6 +100,13 @@ export interface GatewayFile {
   readonly data: unknown;
 }
 
+/**
+ * T22#2: the most bytes fetchFile reads of one body (24 MiB). At least 10x the largest real file a case-file load
+ * fetched (2,097,849 bytes as a CAR, a dynamic script bundle; the case files, policies and evidence files were
+ * smaller); the largest real IPFS object of any kind seen is 12,049,342 bytes.
+ */
+export const MAX_FILE_BYTES = 24 * 1024 * 1024;
+
 /** axios's default Accept header (axios 1.5.1 lib/defaults/index.js:149), which master's axios.get sends. */
 const AXIOS_ACCEPT = "application/json, text/plain, */*";
 
@@ -109,22 +117,67 @@ const AXIOS_ACCEPT = "application/json, text/plain, */*";
  * when the request or the body download fails (lib/adapters/xhr.js:163); no timeout (axios's default 0). The body is
  * decoded as XHR's responseText decodes it (see decodeLikeXhr) and parsed as JSON whatever its content type; a body
  * that is not JSON comes back as the string itself, an empty body as "" (lib/defaults/index.js:102-121, transitional
- * silentJSONParsing and forcedJSONParsing).
+ * silentJSONParsing and forcedJSONParsing). T22#2: a body longer than MAX_FILE_BYTES is not read past the cap (the
+ * download is cancelled) and rejects with `File larger than <cap> bytes`, so memory stays bounded whatever the size;
+ * for a 2xx status that error is final (isFileTooLarge), since the same address gives the same bytes again.
  */
 export async function fetchFile(url: string): Promise<GatewayFile> {
   let status: number;
   let contentType: string | null;
-  let bytes: Uint8Array;
+  let bytes: Uint8Array | undefined;
   try {
     const response = await fetch(url, { headers: { Accept: AXIOS_ACCEPT } });
     status = response.status;
     contentType = response.headers.get("Content-Type");
-    bytes = new Uint8Array(await response.arrayBuffer());
+    bytes = await readCapped(response);
   } catch {
     throw new Error("Network Error");
   }
-  if (status < 200 || status >= 300) throw new Error(`Request failed with status code ${status}`);
+  const ok = status >= 200 && status < 300;
+  if (bytes === undefined) {
+    const error = new Error(`File larger than ${MAX_FILE_BYTES} bytes`);
+    if (ok) tooLarge.add(error);
+    throw error;
+  }
+  if (!ok) throw new Error(`Request failed with status code ${status}`);
   return { status, data: parseLikeAxios(decodeLikeXhr(bytes, contentType)) };
+}
+
+/** The size errors of 2xx bodies (a plain Error, same message as the others; the set only marks it). */
+const tooLarge = new WeakSet<Error>();
+
+/**
+ * Whether fetchFile rejected with the size error of a 2xx body: a final outcome, which a caller that repeats failed
+ * GETs does not repeat. A size error with another status is a failed request like any other (false).
+ */
+export function isFileTooLarge(error: unknown): boolean {
+  return error instanceof Error && tooLarge.has(error);
+}
+
+/** The body's bytes, or undefined (download cancelled) once it holds more than MAX_FILE_BYTES. */
+async function readCapped(response: Response): Promise<Uint8Array | undefined> {
+  if (response.body === null) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_FILE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  if (chunks.length === 1) return chunks[0];
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 /**

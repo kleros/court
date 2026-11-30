@@ -242,6 +242,162 @@ describe("loadBoundEvidence (rule 7)", () => {
     expect(getLogs()).toBe(4);
   });
 
+  it("keeps at most 100 evidence file GETs in flight, starts the first 100 together and keeps chain order", async () => {
+    const uris = Array.from({ length: 150 }, (_, n) => `/ipfs/${CID_C}/${n}.json`);
+    const logs = [
+      ...binding(),
+      ...uris.map((uri, n) =>
+        evidenceLog({
+          emitter: ARBITRABLE,
+          arbitrator: KL,
+          evidenceGroupId: 9n,
+          party: ALICE,
+          uri,
+          block: 300 + n,
+          logIndex: 0,
+        }),
+      ),
+    ];
+    const { config, session } = world({ logs });
+    const inner = globalThis.fetch;
+    const inflight = { open: 0, peak: 0, gets: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>(async (input, init) => {
+        const n = /\/(\d+)\.json$/.exec(String(input))?.[1];
+        if (init?.method === "POST" || n === undefined) return inner(input, init);
+        inflight.gets++;
+        inflight.peak = Math.max(inflight.peak, ++inflight.open);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        inflight.open--;
+        return Response.json({ n: Number(n) });
+      }),
+    );
+    const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+    expect(result.status).toBe("bound");
+    expect(inflight).toEqual({ open: 0, peak: 100, gets: 150 });
+    expect(result.items.map((item) => ("evidenceJSON" in item ? item.evidenceJSON : item))).toEqual(
+      uris.map((_, n) => ({ n })),
+    );
+  });
+
+  describe("unbound list marked possibly incomplete: a range error, or a full first page of 100 subgraph rows", () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => row(E1, ALICE, String(i)));
+    const failOn = (topic: string, error: () => Error) => ({
+      fail: (_i: number, filter: { topics?: readonly (string | null)[] }) =>
+        filter.topics?.[0] === topic ? error() : undefined,
+    });
+
+    it("marks the list when the evidence read hits the provider's range limit", async () => {
+      const { config, session } = world({ rows: rows(1), chain: failOn(topic0.Evidence, providerErrors.range) });
+      const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+      expect(result).toMatchObject({
+        status: "unverifiable",
+        reason: "range-error",
+        possiblyIncomplete: true,
+        items: [{ submittedAt: "0" }],
+      });
+    });
+
+    it("marks the list when the binding read hits the provider's range limit", async () => {
+      const { config, session } = world({ rows: rows(1), chain: failOn(topic0.Dispute, providerErrors.range) });
+      const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+      expect(result).toMatchObject({ status: "unverifiable", reason: "range-error", possiblyIncomplete: true });
+    });
+
+    it("marks a list of 100 rows, counted before URIs that are not content-addressed are dropped", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { config, session } = world({
+        rows: [...rows(99), row("https://example.com/e.json", BOB, "99")],
+        chain: failOn(topic0.Evidence, providerErrors.throttled),
+      });
+      const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+      expect(result).toMatchObject({ status: "unverifiable", reason: "throttled", possiblyIncomplete: true });
+      expect(result.items).toHaveLength(99);
+    });
+
+    it("leaves a list of 99 rows unmarked when the read failed for another reason", async () => {
+      const { config, session } = world({ rows: rows(99), chain: failOn(topic0.Evidence, providerErrors.throttled) });
+      const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+      expect(result).toMatchObject({ status: "unverifiable", reason: "throttled" });
+      expect(result).not.toHaveProperty("possiblyIncomplete");
+      expect(result.items).toHaveLength(99);
+    });
+
+    it("keeps the mark on every later load of the session once the evidence read hit the range limit", async () => {
+      const { config, getLogs, session } = world({
+        rows: rows(1),
+        chain: failOn(topic0.Evidence, providerErrors.range),
+      });
+      const loads = [];
+      for (let i = 0; i < 3; i++) loads.push(await loadBoundEvidence(config, session, 1, 7n, dispute()));
+      expect(loads.map((load) => [load.reason, load.possiblyIncomplete])).toEqual([
+        ["range-error", true],
+        ["range-error", true],
+        ["cap-reached", true],
+      ]);
+      expect(getLogs()).toBe(4);
+    });
+
+    it("keeps the mark on every later load of the session once the binding read hit the range limit", async () => {
+      const { config, getLogs, session } = world({
+        rows: rows(1),
+        chain: failOn(topic0.Dispute, providerErrors.range),
+      });
+      const loads = [];
+      for (let i = 0; i < 3; i++) loads.push(await loadBoundEvidence(config, session, 1, 7n, dispute()));
+      expect(loads.map((load) => [load.reason, load.possiblyIncomplete])).toEqual([
+        ["range-error", true],
+        ["range-error", true],
+        ["cap-reached", true],
+      ]);
+      expect(getLogs()).toBe(2);
+    });
+
+    it("keeps the mark when a later attempt of the session fails for another reason", async () => {
+      let evidenceReads = 0;
+      const { config, session } = world({
+        rows: rows(1),
+        chain: {
+          fail: (_i, filter) => {
+            if (filter.topics?.[0] !== topic0.Evidence) return undefined;
+            evidenceReads++;
+            return evidenceReads === 1 ? providerErrors.range() : providerErrors.throttled();
+          },
+        },
+      });
+      expect(await loadBoundEvidence(config, session, 1, 7n, dispute())).toMatchObject({
+        reason: "range-error",
+        possiblyIncomplete: true,
+      });
+      expect(await loadBoundEvidence(config, session, 1, 7n, dispute())).toMatchObject({
+        reason: "throttled",
+        possiblyIncomplete: true,
+      });
+    });
+  });
+
+  it("drops and counts an Evidence log whose data fails the check; the list stays bound", async () => {
+    const good = evidence(E1, ALICE, 300);
+    const bad = { ...evidence(E3, BOB, 301), data: `${evidence(E3, BOB, 301).data}${"00".repeat(32)}` };
+    const { config, session } = world({ logs: [...binding(), good, bad], rows: [row(E1, ALICE, "1")] });
+    const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+    expect(result).toMatchObject({ status: "bound", ignoredLogs: 1, items: [{ evidenceJSON: { title: "one" } }] });
+    expect(result.items).toHaveLength(1);
+  });
+
+  it("a MetaEvidence log whose data fails the check: binding unverifiable (invalid-log), master's subgraph list", async () => {
+    const [meta, disputeLogOnly] = binding() as [RawLog, RawLog];
+    const bad = { ...meta, logIndex: "0x5", data: `${meta.data}${"00".repeat(32)}` };
+    const { config, session } = world({
+      logs: [meta, bad, disputeLogOnly, evidence(E1, ALICE, 300)],
+      rows: [row(E2, BOB, "2")],
+    });
+    const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+    expect(result).toMatchObject({ status: "unverifiable", reason: "invalid-log", items: [{ submittedAt: "2" }] });
+    expect(result.items).toHaveLength(1);
+  });
+
   it("unverifiable binding: master's subgraph list with the binding's reason", async () => {
     const { config, getLogs, session } = world({ logs: [evidence(E1, ALICE, 300)], rows: [row(E1, ALICE, "1")] });
     const result = await loadBoundEvidence(config, session, 1, 7n, dispute());

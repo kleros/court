@@ -253,6 +253,25 @@ describe("loadCaseFile: registry Reality disputes on the case page", () => {
     expect(calls()).toBe(0);
   });
 
+  it("runs no lookup for a ruling options value that is not an object: the schema fallback after one file request", async () => {
+    for (const context of ["page", "card"] as const) {
+      const { config, session, http, clock, calls, realityGetLogs } = world({
+        file: { body: { ...FILE, rulingOptions: "Yes/No" } },
+      });
+      const result = await loadCaseFile(config, session, request({ context }));
+      expect(result).toMatchObject({
+        fallback: "schema",
+        problems: [{ field: "rulingOptions", problem: "not an object" }],
+        caseFile: { title: TAMPER_NOTICE_TITLE },
+      });
+      expect(result.reality).toBeUndefined();
+      expect(http.files).toHaveLength(1);
+      expect(clock.now()).toBe(0);
+      expect(realityGetLogs()).toBe(0);
+      expect(calls()).toBe(0);
+    }
+  });
+
   it("caches a ruled, bound, derived file; a later page or card load serves it with no request", async () => {
     const storage = memoryStorage();
     const first = world({ storage });
