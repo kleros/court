@@ -27,4 +27,5 @@ interface ImportMetaEnv {
   readonly REACT_APP_SUBGRAPH_GNOSIS_DISPLAY?: string;
   readonly REACT_APP_SUBGRAPH_CHIADO_DISPLAY?: string;
   readonly REACT_APP_SUBGRAPH_SEPOLIA_DISPLAY?: string;
+  readonly REACT_APP_METAEVIDENCE_URL?: string;
 }

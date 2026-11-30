@@ -28,6 +28,7 @@ const names = {
   REACT_APP_SUBGRAPH_GNOSIS_DISPLAY: "subgraph-100",
   REACT_APP_SUBGRAPH_CHIADO_DISPLAY: "subgraph-10200",
   REACT_APP_SUBGRAPH_SEPOLIA_DISPLAY: "subgraph-11155111",
+  REACT_APP_METAEVIDENCE_URL: "metaevidence",
 };
 
 async function loadEnv(overrides: Partial<Record<keyof typeof names, string>> = {}) {
@@ -45,6 +46,7 @@ describe("courtConfig", () => {
     const { courtConfig } = await loadEnv();
     expect(courtConfig.rpcUrls).toEqual({ 1: "rpc-1", 100: "rpc-100", 10200: "rpc-10200", 11155111: "rpc-11155111" });
     expect(courtConfig.ipfsGateway).toBe("https://cdn.kleros.link");
+    expect(courtConfig.metaEvidenceUrl).toBe("metaevidence");
     expect(courtConfig.displaySubgraphUrls).toEqual({
       1: "subgraph-1",
       100: "subgraph-100",
@@ -80,9 +82,11 @@ describe("courtConfig", () => {
       REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL: "  ",
       REACT_APP_PINAKION_ADDRESS: "",
       REACT_APP_SUBGRAPH_CHIADO_DISPLAY: " ",
+      REACT_APP_METAEVIDENCE_URL: "",
     });
     expect(courtConfig.rpcUrls[100]).toBeUndefined();
     expect(courtConfig.contracts[1]?.pinakion).toBeUndefined();
     expect(courtConfig.displaySubgraphUrls?.[10200]).toBeUndefined();
+    expect(courtConfig.metaEvidenceUrl).toBeUndefined();
   });
 });

@@ -15,8 +15,9 @@ import type { CourtConfig } from "./config.ts";
  * - isContentAddressed: the attachment enable rule (06.7, with isSafeNavigationUrl); loadPolicy (05.6) and
  *   loadEvidence (06.8) here; later the case file and dynamic script URI checks (02.3.3, 02.3.4).
  * - isSafeNavigationUrl: the attachment enable rule (06.7); the evidence display iframe and arbitrable link (06.6, 02.2).
- * - fetchFile, GatewayFile: loadPolicy and loadEvidence here; later the case file and dynamic script GETs (02.3.3,
- *   02.3.4).
+ * - fetchFile, GatewayFile: loadPolicy and loadEvidence here; the case file service and gateway GETs (core/casefile.ts,
+ *   02.3.3); later the dynamic script GET (02.3.4).
+ * - toIpfsPath: the pointer comparison of core/casefile.ts (S-B-bind, 02.3.3).
  */
 
 /** Master's IPFS_GATEWAY (src/utils/ipfs.js:1): the app's CourtConfig ipfsGateway. */
@@ -26,7 +27,7 @@ export const DEFAULT_IPFS_GATEWAY = "https://cdn.kleros.link";
 const CID_REGEX = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,})([/?#]|$)/;
 
 /** Master's toIpfsPath (src/utils/ipfs.js:7-11): strips the common IPFS URI prefixes, leaving the CID or CID/path. */
-function toIpfsPath(uri: string): string {
+export function toIpfsPath(uri: string): string {
   return uri
     .trim()
     .replace(/^(?:ipfs:|fs:)\/*/, "")

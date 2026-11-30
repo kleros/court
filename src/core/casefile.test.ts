@@ -1,0 +1,1027 @@
+// @vitest-environment node
+import { getAddress } from "viem";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createCaseFileSession, type CaseFileSession } from "./binding.ts";
+import {
+  TAMPER_NOTICE_TITLE,
+  finishCaseFile,
+  isWithinTextCap,
+  loadCaseFile,
+  type CaseFileProblem,
+  type CaseFileRequest,
+} from "./casefile.ts";
+import type { CourtConfig } from "./config.ts";
+import { fakeClock, memoryStorage, serveHttp, type HttpAnswer } from "./testing/http-fixture.ts";
+import {
+  ZERO_TOPIC,
+  disputeLog,
+  logChain,
+  metaEvidenceLog,
+  providerErrors,
+  topic0,
+  type ChainOptions,
+  type RawLog,
+} from "./testing/log-fixture.ts";
+import { addresses, word } from "./testing/rpc-fixture.ts";
+
+// Expected values are written from master's getMetaEvidence (src/bootstrap/dataloader.js:200-347), its
+// sanitizeRulingOptions tests (src/temp/reality-ruling-options.test.js:83-101) and the binding
+// rules. Real logs and master's loader on real data are the lab stage's
+// oracle, not this file's.
+
+const KL = addresses[1].klerosLiquid;
+const ARBITRABLE = getAddress("0x00000000000000000000000000000000000ab1e0");
+const OTHER = getAddress("0x00000000000000000000000000000000000000ff");
+const RPC = "http://rpc.invalid/1";
+const SERVICE = "http://service.invalid/get-dispute-metaevidence";
+const GATEWAY = "http://gateway.invalid";
+const SUBGRAPH = "http://subgraph.invalid/1";
+const CID_A = "Qmd1TMEbtic3TSonu5dfqa5k3aSrjxRGY8oJH3ruGgazRB";
+const CID_B = "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
+const CID_C = "QmVkcsYWd22JkG2rq29wQzNeXP5WEZ9vyVrrnhzry5vdHa";
+const SCRIPT_CID = "QmZZHwVaXWtvChdFPG4UeXStKaC9aHamwQkNTEAfRmT2Fj";
+const CREATION_URI = `/ipfs/${CID_A}/case.json`;
+const CASE = { title: "Case", description: "What happened", rulingOptions: { titles: ["Yes", "No"] } };
+const CASE_LOADED = { ...CASE, rulingOptions: { titles: ["Yes", "No"], type: "single-select" } };
+
+const topic = (value: bigint | `0x${string}`) => `0x${word(value)}`;
+const gateway = (uri: string) => `${GATEWAY}/ipfs/${uri.replace(/^\/ipfs\/|^ipfs:\/\//, "")}`;
+
+/** The creation-time MetaEvidence at block 100 and the Dispute log at block 200 of dispute `id`. */
+function boundLogs(id = 7n, metaEvidenceId = 3n, uri = CREATION_URI, emitter: string = ARBITRABLE): RawLog[] {
+  return [
+    metaEvidenceLog({ emitter, metaEvidenceId, uri, block: 100, logIndex: 0 }),
+    disputeLog({
+      emitter,
+      arbitrator: KL,
+      disputeId: id,
+      metaEvidenceId,
+      evidenceGroupId: 9n,
+      block: 200,
+      logIndex: 1,
+    }),
+  ];
+}
+
+interface WorldOptions {
+  readonly logs?: readonly RawLog[];
+  readonly chain?: ChainOptions;
+  readonly pointer?: (n: number) => HttpAnswer;
+  readonly files?: Readonly<Record<string, HttpAnswer | ((n: number) => HttpAnswer)>>;
+  readonly session?: CaseFileSession;
+  readonly storage?: ReturnType<typeof memoryStorage>;
+}
+
+function world(options: WorldOptions = {}) {
+  const chain = logChain(options.logs ?? boundLogs(), options.chain);
+  const config: CourtConfig = {
+    rpcUrls: { 1: RPC },
+    contracts: addresses,
+    ipfsGateway: GATEWAY,
+    metaEvidenceUrl: SERVICE,
+    displaySubgraphUrls: { 1: SUBGRAPH },
+    transport: chain.transport,
+  };
+  const http = serveHttp({
+    service: { url: SERVICE, answer: options.pointer ?? (() => ({ body: { metaEvidenceUri: CREATION_URI } })) },
+    files: options.files ?? { [gateway(CREATION_URI)]: { body: CASE } },
+  });
+  const clock = fakeClock();
+  const session = options.session ?? createCaseFileSession({ clock, storage: options.storage });
+  return { chain, config, http, session, clock, getLogs: () => chain.count("eth_getLogs") };
+}
+
+const request = ({
+  ruled = false,
+  ...overrides
+}: Partial<CaseFileRequest> & { ruled?: boolean } = {}): CaseFileRequest => ({
+  chainId: 1,
+  disputeId: 7n,
+  dispute: { arbitrated: ARBITRABLE, ruled },
+  context: "page",
+  ...overrides,
+});
+
+const filters = (chain: ReturnType<typeof logChain>) =>
+  chain.requests.filter((r) => r.method === "eth_getLogs").map((r) => r.filter);
+
+beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("loadCaseFile: binding statuses (S-B-bind)", () => {
+  it("verified: loads the creation-time file the pointer names, with master's steps and the binding facts", async () => {
+    const { chain, config, http, session } = world();
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({
+      status: "verified",
+      caseFile: CASE_LOADED,
+      problems: [],
+      pointer: CREATION_URI,
+      uri: CREATION_URI,
+      fromCache: false,
+      ignoredLogs: 0,
+      disputeLogs: 1,
+    });
+    expect(result.reason).toBeUndefined();
+    expect(result.fallback).toBeUndefined();
+    expect(result.binding).toEqual({
+      arbitrated: ARBITRABLE,
+      arbitrator: KL,
+      disputeLog: {
+        blockNumber: 200n,
+        logIndex: 1,
+        transactionHash: topic(200001n),
+        metaEvidenceId: 3n,
+        evidenceGroupId: 9n,
+      },
+      metaEvidence: { blockNumber: 100n, logIndex: 0, transactionHash: topic(100000n), uri: CREATION_URI },
+      metaEvidenceCandidates: 1,
+    });
+    expect(filters(chain)).toEqual([
+      { address: ARBITRABLE, topics: [topic0.Dispute, topic(KL), topic(7n)], fromBlock: "0x0", toBlock: "latest" },
+      { address: ARBITRABLE, topics: [topic0.MetaEvidence, topic(3n)], fromBlock: "0x0", toBlock: "0xc8" },
+    ]);
+    expect(http.service).toEqual([`${SERVICE}?chainId=1&disputeId=7`]);
+    expect(http.files).toEqual([gateway(CREATION_URI)]);
+  });
+
+  it("verified: an http(s) gateway URL of the creation-time CID counts as the same file", async () => {
+    const { config, http, session } = world({
+      logs: boundLogs(7n, 3n, `ipfs://${CID_B}`),
+      pointer: () => ({ body: { metaEvidenceUri: `https://cdn.kleros.link/ipfs/${CID_B}` } }),
+      files: { [`${GATEWAY}/ipfs/${CID_B}`]: { body: CASE } },
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "verified", caseFile: CASE_LOADED, uri: `ipfs://${CID_B}` });
+    expect(http.files).toEqual([`${GATEWAY}/ipfs/${CID_B}`]);
+  });
+
+  it("mismatch: loads the creation-time file, returns both URIs and never fetches the pointer's file", async () => {
+    const { config, http, session } = world({ pointer: () => ({ body: { metaEvidenceUri: `/ipfs/${CID_C}` } }) });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({
+      status: "mismatch",
+      caseFile: CASE_LOADED,
+      pointer: `/ipfs/${CID_C}`,
+      uri: CREATION_URI,
+    });
+    expect(result.binding?.metaEvidence.uri).toBe(CREATION_URI);
+    expect(http.files).toEqual([gateway(CREATION_URI)]);
+  });
+
+  it("mismatch: an https URL of another file or whose written path is not its parsed path, or a pointer that is not text", async () => {
+    for (const metaEvidenceUri of [
+      `https://cdn.kleros.link/ipfs/${CID_C}`,
+      `https://example.com/${CID_A}/case.json`,
+      `https://example.invalid\\other/ipfs/${CID_A}/case.json`,
+      `https:///ipfs/${CID_A}/case.json`,
+      `https://example.invalid/ipfs/${CID_A}/case.json?format=car`,
+      5,
+    ]) {
+      const { config, session } = world({ pointer: () => ({ body: { metaEvidenceUri } }) });
+      expect((await loadCaseFile(config, session, request())).status).toBe("mismatch");
+    }
+  });
+
+  it("no-pointer: the service answers without a pointer or fails; the creation-time file loads at once", async () => {
+    for (const answer of [
+      { body: {} },
+      { body: { metaEvidenceUri: "" } },
+      { status: 500, body: "" },
+      "network error",
+    ] as const) {
+      const { config, http, session, clock } = world({ pointer: () => answer });
+      const result = await loadCaseFile(config, session, request());
+      expect(result).toMatchObject({ status: "no-pointer", caseFile: CASE_LOADED, uri: CREATION_URI });
+      expect(result.pointer).toBeUndefined();
+      expect(http.service).toHaveLength(1);
+      expect(clock.now()).toBe(0);
+    }
+  });
+
+  it("unverifiable (dispute-log-count): no Dispute log from the dispute's arbitrable; another contract's log is never read", async () => {
+    const { chain, config, http, session } = world({
+      logs: boundLogs(7n, 3n, `/ipfs/${CID_C}`, OTHER),
+      pointer: () => ({ body: { metaEvidenceUri: `/ipfs/${CID_B}` } }),
+      files: { [`${GATEWAY}/ipfs/${CID_B}`]: { body: CASE } },
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({
+      status: "unverifiable",
+      reason: "dispute-log-count",
+      disputeLogs: 0,
+      caseFile: CASE_LOADED,
+      pointer: `/ipfs/${CID_B}`,
+      uri: `/ipfs/${CID_B}`,
+    });
+    expect(result.binding).toBeUndefined();
+    expect(filters(chain).every((filter) => filter?.address === ARBITRABLE)).toBe(true);
+    expect(http.files).toEqual([`${GATEWAY}/ipfs/${CID_B}`]);
+  });
+
+  it("unverifiable (dispute-log-count) when the arbitrable emitted two Dispute logs for the id", async () => {
+    const second = disputeLog({
+      emitter: ARBITRABLE,
+      arbitrator: KL,
+      disputeId: 7n,
+      metaEvidenceId: 4n,
+      evidenceGroupId: 9n,
+      block: 300,
+      logIndex: 0,
+    });
+    const { config, getLogs, session } = world({ logs: [...boundLogs(), second] });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", reason: "dispute-log-count", disputeLogs: 2 });
+    expect(result.caseFile).toEqual(CASE_LOADED);
+    expect(getLogs()).toBe(1);
+  });
+
+  it("binds the last MetaEvidence at or before the Dispute log; later ones never bind", async () => {
+    const at = (uri: string, block: number, logIndex: number) =>
+      metaEvidenceLog({ emitter: ARBITRABLE, metaEvidenceId: 3n, uri, block, logIndex });
+    const logs = [
+      at(`/ipfs/${CID_C}`, 50, 0),
+      at(CREATION_URI, 200, 0),
+      disputeLog({
+        emitter: ARBITRABLE,
+        arbitrator: KL,
+        disputeId: 7n,
+        metaEvidenceId: 3n,
+        evidenceGroupId: 9n,
+        block: 200,
+        logIndex: 1,
+      }),
+      at(`/ipfs/${CID_B}`, 200, 2),
+      at(`/ipfs/${CID_B}/later.json`, 300, 0),
+    ];
+    const { config, session } = world({ logs });
+    const result = await loadCaseFile(config, session, request());
+    expect(result.status).toBe("verified");
+    expect(result.binding?.metaEvidence).toEqual({
+      blockNumber: 200n,
+      logIndex: 0,
+      transactionHash: topic(200000n),
+      uri: CREATION_URI,
+    });
+    expect(result.binding?.metaEvidenceCandidates).toBe(2);
+  });
+
+  it("unverifiable (no-metaevidence-before) when the MetaEvidence comes only after the Dispute log", async () => {
+    const logs = [
+      disputeLog({
+        emitter: ARBITRABLE,
+        arbitrator: KL,
+        disputeId: 7n,
+        metaEvidenceId: 3n,
+        evidenceGroupId: 9n,
+        block: 200,
+        logIndex: 1,
+      }),
+      metaEvidenceLog({ emitter: ARBITRABLE, metaEvidenceId: 3n, uri: CREATION_URI, block: 200, logIndex: 2 }),
+      metaEvidenceLog({ emitter: ARBITRABLE, metaEvidenceId: 3n, uri: CREATION_URI, block: 250, logIndex: 0 }),
+    ];
+    const { config, session } = world({ logs });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({
+      status: "unverifiable",
+      reason: "no-metaevidence-before",
+      disputeLogs: 1,
+      caseFile: CASE_LOADED,
+      uri: CREATION_URI,
+    });
+  });
+
+  it("binds the case file of id 0", async () => {
+    const logs = [
+      metaEvidenceLog({ emitter: ARBITRABLE, metaEvidenceId: 0n, uri: CREATION_URI, block: 100, logIndex: 0 }),
+      metaEvidenceLog({ emitter: ARBITRABLE, metaEvidenceId: 1n, uri: `/ipfs/${CID_C}`, block: 150, logIndex: 0 }),
+      disputeLog({
+        emitter: ARBITRABLE,
+        arbitrator: KL,
+        disputeId: 0n,
+        metaEvidenceId: 0n,
+        evidenceGroupId: 0n,
+        block: 200,
+        logIndex: 0,
+      }),
+    ];
+    const { chain, config, session } = world({ logs });
+    const result = await loadCaseFile(config, session, request({ disputeId: 0n }));
+    expect(result).toMatchObject({ status: "verified", uri: CREATION_URI, caseFile: CASE_LOADED });
+    const [disputeFilter, metaFilter] = filters(chain);
+    expect(disputeFilter?.topics).toEqual([topic0.Dispute, topic(KL), ZERO_TOPIC]);
+    expect(metaFilter?.topics).toEqual([topic0.MetaEvidence, ZERO_TOPIC]);
+  });
+
+  it("ignores and counts returned logs that fail the local check (rule 2)", async () => {
+    const [meta, good] = boundLogs() as [RawLog, RawLog];
+    const disputeExtras = [
+      disputeLog({
+        emitter: OTHER,
+        arbitrator: KL,
+        disputeId: 7n,
+        metaEvidenceId: 3n,
+        evidenceGroupId: 9n,
+        block: 10,
+        logIndex: 0,
+      }),
+      disputeLog({
+        emitter: ARBITRABLE,
+        arbitrator: OTHER,
+        disputeId: 7n,
+        metaEvidenceId: 3n,
+        evidenceGroupId: 9n,
+        block: 11,
+        logIndex: 0,
+      }),
+      disputeLog({
+        emitter: ARBITRABLE,
+        arbitrator: KL,
+        disputeId: 8n,
+        metaEvidenceId: 3n,
+        evidenceGroupId: 9n,
+        block: 12,
+        logIndex: 0,
+      }),
+      { ...good, removed: true },
+      { ...good, blockNumber: null, logIndex: null },
+      good,
+      { ...good, topics: [...good.topics, topic(1n)] },
+      { ...good, data: "0x1234" },
+      { ...good, topics: [topic0.MetaEvidence, ...good.topics.slice(1)] },
+      null,
+      "not a log",
+    ];
+    const metaExtras = [
+      metaEvidenceLog({ emitter: ARBITRABLE, metaEvidenceId: 4n, uri: `/ipfs/${CID_C}`, block: 150, logIndex: 0 }),
+      metaEvidenceLog({ emitter: OTHER, metaEvidenceId: 3n, uri: `/ipfs/${CID_C}`, block: 150, logIndex: 1 }),
+      { ...meta, data: `0x${word(0x20n)}${word(1000n)}` },
+    ];
+    const { config, session } = world({
+      chain: { extra: (filter) => (filter.topics?.[0] === topic0.Dispute ? disputeExtras : metaExtras) },
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "verified", uri: CREATION_URI, ignoredLogs: 14 });
+  });
+});
+
+describe("loadCaseFile: read caps (requests counted at the transport)", () => {
+  it("an always-throttling provider: 2 attempts, 2 eth_getLogs, then unverifiable (throttled) and master's flow", async () => {
+    const { config, getLogs, http, session } = world({
+      chain: { fail: () => providerErrors.throttled() },
+      pointer: () => ({ body: { metaEvidenceUri: CREATION_URI } }),
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", reason: "throttled", caseFile: CASE_LOADED });
+    expect(getLogs()).toBe(2);
+    expect(http.service).toHaveLength(1);
+    expect(
+      JSON.stringify(result, (_key, value: unknown) => (typeof value === "bigint" ? `${value}` : value)),
+    ).not.toContain("rpc.invalid");
+  });
+
+  it("a MetaEvidence read that fails twice: the Dispute read is not sent again; 3 eth_getLogs, then failed", async () => {
+    const { chain, config, getLogs, session } = world({
+      chain: {
+        fail: (_i, filter) => (filter.topics?.[0] === topic0.MetaEvidence ? providerErrors.failed() : undefined),
+      },
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", reason: "failed" });
+    expect(getLogs()).toBe(3);
+    expect(filters(chain).map((filter) => filter?.topics?.[0])).toEqual([
+      topic0.Dispute,
+      topic0.MetaEvidence,
+      topic0.MetaEvidence,
+    ]);
+  });
+
+  it("a range error ends the read at once: 1 eth_getLogs, unverifiable (range-error), no windowed scan", async () => {
+    const { config, getLogs, session } = world({ chain: { fail: () => providerErrors.range() } });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", reason: "range-error" });
+    expect(getLogs()).toBe(1);
+  });
+
+  it("a throttled first request, then answers: verified on the second attempt", async () => {
+    const { config, getLogs, session } = world({
+      chain: { fail: (i) => (i === 0 ? providerErrors.throttled() : undefined) },
+    });
+    expect((await loadCaseFile(config, session, request())).status).toBe("verified");
+    expect(getLogs()).toBe(3);
+  });
+
+  it("cap-reached: a later load of the same dispute in the same session sends no eth_getLogs", async () => {
+    const { config, getLogs, session } = world({ chain: { fail: () => providerErrors.throttled() } });
+    await loadCaseFile(config, session, request());
+    const again = await loadCaseFile(config, session, request());
+    expect(again).toMatchObject({ status: "unverifiable", reason: "cap-reached" });
+    expect(getLogs()).toBe(2);
+  });
+
+  it("the case page reads itself after a card's throttled read: its own attempts, then verified for both", async () => {
+    let throttle = true;
+    const { config, getLogs, session } = world({
+      chain: { fail: () => (throttle ? providerErrors.throttled() : undefined) },
+    });
+    expect((await loadCaseFile(config, session, request({ context: "card" }))).reason).toBe("throttled");
+    expect(getLogs()).toBe(2);
+    throttle = false;
+    expect(await loadCaseFile(config, session, request({ context: "page" }))).toMatchObject({
+      status: "verified",
+      caseFile: CASE_LOADED,
+    });
+    expect(getLogs()).toBe(4);
+    expect((await loadCaseFile(config, session, request({ context: "card" }))).status).toBe("verified");
+    expect(getLogs()).toBe(4);
+  });
+
+  it("MetaEvidence reads failing on a card, then the case page: the page's own read, 3 + 3 eth_getLogs", async () => {
+    const { config, getLogs, session } = world({
+      chain: {
+        fail: (_i, filter) => (filter.topics?.[0] === topic0.MetaEvidence ? providerErrors.failed() : undefined),
+      },
+    });
+    expect((await loadCaseFile(config, session, request({ context: "card" }))).reason).toBe("failed");
+    expect(getLogs()).toBe(3);
+    expect((await loadCaseFile(config, session, request({ context: "page" }))).reason).toBe("failed");
+    expect(getLogs()).toBe(6);
+  });
+
+  it("an always-throttling provider: cards 2 eth_getLogs, the case page its own 2, then cap-reached for both", async () => {
+    const { config, getLogs, session } = world({ chain: { fail: () => providerErrors.throttled() } });
+    expect((await loadCaseFile(config, session, request({ context: "card" }))).reason).toBe("throttled");
+    expect((await loadCaseFile(config, session, request({ context: "card" }))).reason).toBe("cap-reached");
+    expect(getLogs()).toBe(2);
+    expect(await loadCaseFile(config, session, request({ context: "page" }))).toMatchObject({
+      status: "unverifiable",
+      reason: "throttled",
+      caseFile: CASE_LOADED,
+    });
+    expect(getLogs()).toBe(4);
+    for (const context of ["page", "card"] as const)
+      expect((await loadCaseFile(config, session, request({ context }))).reason).toBe("cap-reached");
+    expect(getLogs()).toBe(4);
+  });
+
+  it("a card's dispute-log-count or no-metaevidence-before outcome leaves the case page its own read", async () => {
+    const [meta, bound] = boundLogs() as [RawLog, RawLog];
+    const cases: { readonly first: RawLog[]; readonly reason: string; readonly cardLogs: number }[] = [
+      { first: [], reason: "dispute-log-count", cardLogs: 1 },
+      { first: [bound], reason: "no-metaevidence-before", cardLogs: 2 },
+    ];
+    for (const { first, reason, cardLogs } of cases) {
+      const logs = [...first];
+      const { config, getLogs, session } = world({ logs });
+      expect((await loadCaseFile(config, session, request({ context: "card" }))).reason).toBe(reason);
+      expect((await loadCaseFile(config, session, request({ context: "card" }))).reason).toBe(reason);
+      expect(getLogs()).toBe(cardLogs);
+      logs.splice(0, logs.length, meta, bound);
+      expect((await loadCaseFile(config, session, request({ context: "page" }))).status).toBe("verified");
+      expect(getLogs()).toBe(cardLogs + 2);
+      expect((await loadCaseFile(config, session, request({ context: "card" }))).status).toBe("verified");
+      expect(getLogs()).toBe(cardLogs + 2);
+    }
+  });
+
+  it("case page loads wait for a card's read in flight, then share one read of their own after its range error", async () => {
+    let release = () => undefined as void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const { chain, config, getLogs, session } = world({
+      chain: { hold: () => held, fail: () => providerErrors.range() },
+    });
+    const card = loadCaseFile(config, session, request({ context: "card" }));
+    const pages = [loadCaseFile(config, session, request()), loadCaseFile(config, session, request())];
+    release();
+    expect((await card).reason).toBe("range-error");
+    expect((await Promise.all(pages)).map((result) => result.reason)).toEqual(["range-error", "range-error"]);
+    expect(getLogs()).toBe(2);
+    expect(chain.maxInFlight()).toBe(1);
+    // Card loads count the case page's attempts too: 1 + 1 spends theirs.
+    expect((await loadCaseFile(config, session, request({ context: "card" }))).reason).toBe("cap-reached");
+    expect(getLogs()).toBe(2);
+  });
+
+  it("concurrent card and case page loads of one dispute share one binding read", async () => {
+    const { config, getLogs, session } = world();
+    const loaded = await Promise.all([
+      loadCaseFile(config, session, request({ context: "card" })),
+      loadCaseFile(config, session, request({ context: "page" })),
+    ]);
+    expect(loaded.map((result) => result.status)).toEqual(["verified", "verified"]);
+    expect(getLogs()).toBe(2);
+  });
+
+  it("a case page load does not wait for queued card reads; the queued card then uses the page's read", async () => {
+    let release = () => undefined as void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const session = createCaseFileSession({ clock: fakeClock(), cardConcurrency: 1 });
+    const { config, getLogs } = world({
+      logs: [...boundLogs(1n, 1n), ...boundLogs(7n)],
+      session,
+      // Dispute 1's card read holds the only card slot until released.
+      chain: { hold: (filter) => (filter.topics?.[2] === topic(1n) ? held : Promise.resolve()) },
+    });
+    const card1 = loadCaseFile(config, session, request({ disputeId: 1n, context: "card" }));
+    const card7 = loadCaseFile(config, session, request({ context: "card" }));
+    expect((await loadCaseFile(config, session, request({ context: "page" }))).status).toBe("verified");
+    expect(getLogs()).toBe(3);
+    release();
+    expect((await card7).status).toBe("verified");
+    expect((await card1).status).toBe("verified");
+    expect(getLogs()).toBe(4);
+  });
+
+  it("facts a card read are reused by the case page with no eth_getLogs", async () => {
+    const { config, getLogs, session } = world();
+    await loadCaseFile(config, session, request({ context: "card" }));
+    expect((await loadCaseFile(config, session, request({ context: "page" }))).status).toBe("verified");
+    expect(getLogs()).toBe(2);
+  });
+
+  it("card binding reads run at most 4 at a time per session; case page reads are not queued", async () => {
+    const ids = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n, 10n];
+    const logs = ids.flatMap((id) => boundLogs(id, id, `/ipfs/${CID_A}/${id}.json`));
+    const files = Object.fromEntries(ids.map((id) => [gateway(`/ipfs/${CID_A}/${id}.json`), { body: CASE }]));
+    const hold = () => new Promise<void>((resolve) => setTimeout(resolve, 2));
+    const cards = world({ logs, files, chain: { hold }, pointer: () => ({ body: {} }) });
+    const loaded = await Promise.all(
+      ids.map((disputeId) => loadCaseFile(cards.config, cards.session, request({ disputeId, context: "card" }))),
+    );
+    expect(loaded.map((result) => result.status)).toEqual(ids.map(() => "no-pointer"));
+    expect(cards.chain.maxInFlight()).toBe(4);
+    expect(cards.getLogs()).toBe(20);
+
+    const pages = world({ logs, files, chain: { hold }, pointer: () => ({ body: {} }) });
+    await Promise.all(ids.map((disputeId) => loadCaseFile(pages.config, pages.session, request({ disputeId }))));
+    expect(pages.chain.maxInFlight()).toBe(10);
+  });
+
+  it("concurrent loads of one dispute in one context share one binding read", async () => {
+    const { config, getLogs, session } = world();
+    await Promise.all([loadCaseFile(config, session, request()), loadCaseFile(config, session, request())]);
+    expect(getLogs()).toBe(2);
+  });
+});
+
+describe("loadCaseFile on the app's own http transport (no configured transport)", () => {
+  const KEYED_RPC = "http://rpc.invalid/v2/key-not-to-print";
+
+  /** Stubs fetch: JSON-RPC POSTs to KEYED_RPC get `rpc(n)`; the service and gateway answer as in world(). */
+  function serveRpc(rpc: (n: number) => Response) {
+    const methods: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>(async (input, init) => {
+        const url = String(input);
+        if (url === KEYED_RPC) {
+          methods.push((JSON.parse(String(init?.body)) as { method: string }).method);
+          return rpc(methods.length - 1);
+        }
+        if (url.startsWith(SERVICE)) return Response.json({ metaEvidenceUri: CREATION_URI });
+        if (url === gateway(CREATION_URI)) return Response.json(CASE);
+        throw new Error(`unexpected request ${url}`);
+      }),
+    );
+    return methods;
+  }
+
+  const config: CourtConfig = {
+    rpcUrls: { 1: KEYED_RPC },
+    contracts: addresses,
+    ipfsGateway: GATEWAY,
+    metaEvidenceUrl: SERVICE,
+  };
+
+  it("HTTP 429 on every request: 2 eth_getLogs on the wire, unverifiable (throttled), no RPC URL in the result", async () => {
+    const methods = serveRpc(() => new Response("Too Many Requests", { status: 429 }));
+    const session = createCaseFileSession({ clock: fakeClock() });
+    const result = await loadCaseFile({ ...config }, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", reason: "throttled", caseFile: CASE_LOADED });
+    expect(methods).toEqual(["eth_getLogs", "eth_getLogs"]);
+    expect(JSON.stringify(result)).not.toContain("key-not-to-print");
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain("key-not-to-print");
+  });
+
+  it("a JSON-RPC range error (-32005): 1 eth_getLogs on the wire, unverifiable (range-error)", async () => {
+    const methods = serveRpc(() =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32005, message: "query returned more than 10000 results" },
+      }),
+    );
+    const session = createCaseFileSession({ clock: fakeClock() });
+    const result = await loadCaseFile({ ...config }, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", reason: "range-error" });
+    expect(methods).toEqual(["eth_getLogs"]);
+  });
+});
+
+describe("loadCaseFile: master's 5 s / 120 s loop", () => {
+  it("unverifiable: repeats the service request every 5 s until a pointer comes, never the binding read", async () => {
+    const { clock, config, getLogs, http, session } = world({
+      logs: [],
+      pointer: (n) => ({ body: n < 3 ? {} : { metaEvidenceUri: CREATION_URI } }),
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", reason: "dispute-log-count", caseFile: CASE_LOADED });
+    expect(http.service).toHaveLength(4);
+    expect(getLogs()).toBe(1);
+    expect(clock.now()).toBe(15000);
+    expect(console.warn).toHaveBeenCalledWith("Failed to get the evidence:", expect.any(Error));
+  });
+
+  it("bound: repeats a failed file request every 5 s, never the service request or the binding read", async () => {
+    const { clock, config, getLogs, http, session } = world({
+      files: { [gateway(CREATION_URI)]: (n) => (n < 2 ? { status: 500, body: "" } : { body: CASE }) },
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "verified", caseFile: CASE_LOADED });
+    expect(http.files).toHaveLength(3);
+    expect(http.service).toHaveLength(1);
+    expect(getLogs()).toBe(2);
+    expect(clock.now()).toBe(10000);
+  });
+
+  it("ends on master's tamper notice after the 120 s window, after 24 service requests", async () => {
+    const { clock, config, http, session } = world({ logs: [], pointer: () => ({ body: {} }) });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", fallback: "retry-window" });
+    expect(result.caseFile).toEqual({
+      description:
+        "In case you have an AdBlock enabled, please disable it and refresh the page. It may be preventing the correct working of the page. If that's not the case, the data for this case is not formatted correctly or has been tampered since the time of its submission. Please refresh the page and refuse to arbitrate if the problem persists.",
+      title: "Invalid or tampered case data, refuse to arbitrate.",
+      rulingOptions: { type: "single-select", titles: [] },
+    });
+    expect(TAMPER_NOTICE_TITLE).toBe("Invalid or tampered case data, refuse to arbitrate.");
+    expect(http.service).toHaveLength(24);
+    expect(clock.now()).toBe(120000);
+  });
+
+  it("a URI that is not content-addressed gives the tamper notice at once, unverifiable or bound", async () => {
+    const unverifiable = world({
+      logs: [],
+      pointer: () => ({ body: { metaEvidenceUri: "https://example.com/case.json" } }),
+    });
+    expect(await loadCaseFile(unverifiable.config, unverifiable.session, request())).toMatchObject({
+      status: "unverifiable",
+      fallback: "uri-not-content-addressed",
+      caseFile: { title: TAMPER_NOTICE_TITLE },
+      uri: "https://example.com/case.json",
+    });
+    expect(unverifiable.http.files).toEqual([]);
+
+    const dotted = `/ipfs/${CID_A}/../${CID_B}`;
+    const bound = world({ logs: boundLogs(7n, 3n, dotted), pointer: () => ({ body: { metaEvidenceUri: dotted } }) });
+    expect(await loadCaseFile(bound.config, bound.session, request())).toMatchObject({
+      status: "verified",
+      fallback: "uri-not-content-addressed",
+      uri: dotted,
+    });
+    expect(bound.http.files).toEqual([]);
+    expect(bound.clock.now()).toBe(0);
+  });
+});
+
+describe("loadCaseFile: master's load steps", () => {
+  it("moves the legacy display keys over any value there and defaults the ruling options type", async () => {
+    const body = {
+      title: "T",
+      evidenceDisplayInterfaceURL: "/ipfs/display/index.html",
+      evidenceDisplayInterfaceURI: "replaced",
+      evidenceDisplayInterfaceURLHash: "0xhash",
+      rulingOptions: { titles: [1, "b"], type: "" },
+    };
+    const { config, session } = world({ files: { [gateway(CREATION_URI)]: { body } } });
+    expect((await loadCaseFile(config, session, request())).caseFile).toEqual({
+      title: "T",
+      evidenceDisplayInterfaceURI: "/ipfs/display/index.html",
+      evidenceDisplayInterfaceHash: "0xhash",
+      rulingOptions: { titles: ["1", "b"], type: "single-select" },
+    });
+  });
+
+  it("retries a null body or a ruling options value that is not an object, then gives the tamper notice", async () => {
+    for (const body of [null, { title: "T", rulingOptions: "Yes,No" }, { title: "T", rulingOptions: 2 }]) {
+      const { config, http, session } = world({ files: { [gateway(CREATION_URI)]: { body } } });
+      const result = await loadCaseFile(config, session, request());
+      expect(result).toMatchObject({ status: "verified", fallback: "retry-window" });
+      expect(http.files).toHaveLength(24);
+    }
+  });
+
+  it("returns a file with a content-addressed dynamic script as it is, with the script step, and does not cache it", async () => {
+    const storage = memoryStorage();
+    const body = {
+      title: "T",
+      dynamicScriptURI: `/ipfs/${SCRIPT_CID}`,
+      arbitrableChainID: 100,
+      rulingOptions: { titles: [1] },
+    };
+    const { config, session } = world({ storage, files: { [gateway(CREATION_URI)]: { body } } });
+    const result = await loadCaseFile(config, session, request({ ruled: true }));
+    expect(result).toMatchObject({
+      status: "verified",
+      caseFile: { ...body, rulingOptions: { titles: [1], type: "single-select" } },
+      script: {
+        dynamicScriptURI: `/ipfs/${SCRIPT_CID}`,
+        fetchURI: `/ipfs/${SCRIPT_CID}`,
+        arbitratorChainID: 1,
+        arbitrableChainID: 100,
+      },
+    });
+    expect(result.fallback).toBeUndefined();
+    expect(storage.items.size).toBe(0);
+  });
+
+  it("records master's dispute 1621 script for Mainnet dispute 1621", async () => {
+    const body = { title: "T", dynamicScriptURI: `/ipfs/${SCRIPT_CID}` };
+    const { config, session } = world({ logs: boundLogs(1621n), files: { [gateway(CREATION_URI)]: { body } } });
+    const result = await loadCaseFile(config, session, request({ disputeId: 1621n }));
+    expect(result.script).toMatchObject({
+      dynamicScriptURI: `/ipfs/${SCRIPT_CID}`,
+      fetchURI: "/ipfs/Qmf1k727vP7qZv21MDB8vwL6tfVEKPCUQAiw8CTfHStkjf",
+    });
+  });
+
+  it("a dynamic script URI that is not content-addressed gives the tamper notice at once", async () => {
+    const body = { title: "T", dynamicScriptURI: "https://example.com/script.js" };
+    const { config, session } = world({ files: { [gateway(CREATION_URI)]: { body } } });
+    expect(await loadCaseFile(config, session, request())).toMatchObject({
+      fallback: "script-uri-not-content-addressed",
+      caseFile: { title: TAMPER_NOTICE_TITLE },
+    });
+  });
+});
+
+describe("loadCaseFile and finishCaseFile: boundary schema (T01#0)", () => {
+  it("gives the flagged fallback for a body that fails the schema", async () => {
+    const cases: [HttpAnswer, unknown][] = [
+      [{ body: "<html>gateway error</html>", text: true }, [{ problem: "not an object" }]],
+      [{ status: 204, body: "" }, [{ problem: "not an object" }]],
+      [{ body: {} }, [{ problem: "no title or ruling options" }]],
+      [{ body: { title: { text: "T" } } }, [{ field: "title", problem: "not a string" }]],
+      [{ body: { title: "T", fileURI: 5 } }, [{ field: "fileURI", problem: "not a string" }]],
+    ];
+    for (const [answer, problems] of cases) {
+      const { config, session } = world({ files: { [gateway(CREATION_URI)]: answer } });
+      const result = await loadCaseFile(config, session, request());
+      expect(result).toMatchObject({
+        status: "verified",
+        fallback: "schema",
+        problems,
+        caseFile: { title: TAMPER_NOTICE_TITLE },
+      });
+    }
+  });
+
+  it("passes fields no consumer reads and absent or null fields", () => {
+    const file = {
+      title: "T",
+      question: null,
+      aliases: { "0xabc": "Alice", "0xdef": null },
+      arbitrableChainID: "100",
+      arbitratorChainID: 1,
+      _v: 1,
+      extra: { anything: [1, 2] },
+      realityQuestion: { status: "verified", title: "Q?" },
+    };
+    expect(finishCaseFile(file)).toEqual({
+      caseFile: { ...file, rulingOptions: { type: "single-select", titles: [] } },
+      problems: [],
+    });
+  });
+
+  it("reports each field consumers read with the wrong type, on a merged result", () => {
+    const merged = {
+      title: "T",
+      category: 1,
+      description: ["d"],
+      arbitrableChainID: "0x64",
+      arbitratorChainID: -1,
+      aliases: { "0xabc": { name: "Alice" } },
+      realityQuestion: { title: 5 },
+    };
+    expect(finishCaseFile(merged)).toEqual({
+      caseFile: expect.objectContaining({ title: TAMPER_NOTICE_TITLE }),
+      fallback: "schema",
+      problems: [
+        { field: "category", problem: "not a string" },
+        { field: "description", problem: "not a string" },
+        { field: "arbitratorChainID", problem: "not a chain id" },
+        { field: "arbitrableChainID", problem: "not a chain id" },
+        { field: "aliases", problem: "not a string" },
+        { field: "realityQuestion.title", problem: "not a string" },
+      ],
+    });
+    expect(finishCaseFile({ title: "T", aliases: "x", realityQuestion: [] }).problems).toEqual([
+      { field: "aliases", problem: "not an object" },
+      { field: "realityQuestion", problem: "not an object" },
+    ]);
+  });
+
+  it("applies master's sanitizeRulingOptions to a valid file (master's own vectors)", () => {
+    const options = (rulingOptions: unknown) =>
+      (finishCaseFile({ title: "T", rulingOptions }).caseFile as { rulingOptions: unknown }).rulingOptions;
+    expect(options(undefined)).toEqual({ type: "single-select", titles: [] });
+    expect(options("x")).toEqual({ type: "single-select", titles: [] });
+    expect(options({ titles: ["a"] })).toEqual({ type: "single-select", titles: ["a"] });
+    expect((options({ type: "single-select", titles: "a,b" }) as { titles: unknown }).titles).toEqual([]);
+    expect((options({ type: "single-select", titles: [1, { a: 1 }] }) as { titles: unknown }).titles).toEqual([
+      "1",
+      "[object Object]",
+    ]);
+    expect(options({ type: "single-select", reserved: [1] })).not.toHaveProperty("reserved");
+    expect((options({ type: "single-select", reserved: { "0x1": 2 } }) as { reserved: unknown }).reserved).toEqual({
+      "0x1": "2",
+    });
+    expect(options({ type: "uint", precision: "x" })).not.toHaveProperty("precision");
+    expect((options({ type: "uint", precision: 18 }) as { precision: unknown }).precision).toBe(18);
+  });
+
+  it("an invalid file is not sanitized and gives the flagged fallback; never throws", () => {
+    for (const file of [undefined, null, 0, "", "text", [], [{ title: "T" }], { title: "" }, { rulingOptions: 0 }])
+      expect(finishCaseFile(file)).toMatchObject({ fallback: "schema", caseFile: { title: TAMPER_NOTICE_TITLE } });
+  });
+
+  it("gives the flagged fallback for ruling options holding a value with no text or number form; never throws", () => {
+    const cases: [Record<string, unknown>, CaseFileProblem][] = [
+      [{ titles: ["Yes", { toString: 1 }] }, { field: "rulingOptions.titles", problem: "not a list of strings" }],
+      [{ reserved: { "0x1": { toString: 1 } } }, { field: "rulingOptions.reserved", problem: "not a string" }],
+      [{ precision: { valueOf: 1, toString: 1 } }, { field: "rulingOptions.precision", problem: "not a number" }],
+    ];
+    for (const [options, problem] of cases) {
+      const file: unknown = JSON.parse(JSON.stringify({ title: "T", rulingOptions: { type: "uint", ...options } }));
+      expect(finishCaseFile(file)).toEqual({
+        caseFile: expect.objectContaining({ title: TAMPER_NOTICE_TITLE }),
+        fallback: "schema",
+        problems: [problem],
+      });
+    }
+  });
+
+  it("never throws on structured-clone data: a Map, a Date or a BigInt among the ruling options", () => {
+    const file: unknown = structuredClone({
+      title: "T",
+      rulingOptions: { type: "uint", titles: [new Map(), 1n], reserved: { "0x1": new Date(0) }, precision: 2n },
+    });
+    const finished = finishCaseFile(file);
+    expect(finished.problems).toEqual([]);
+    expect(finished.caseFile).toMatchObject({ rulingOptions: { titles: ["[object Map]", "1"], precision: 2n } });
+    const cloned: unknown = structuredClone({ title: "T", rulingOptions: { titles: [{ toString: 1 }] } });
+    expect(finishCaseFile(cloned)).toMatchObject({ fallback: "schema", caseFile: { title: TAMPER_NOTICE_TITLE } });
+  });
+
+  it("loads a file whose ruling options hold such a value as the flagged fallback at once: one file request", async () => {
+    const body = { title: "T", rulingOptions: { titles: [{ toString: 1 }] } };
+    const { clock, config, http, session } = world({ files: { [gateway(CREATION_URI)]: { body } } });
+    expect(await loadCaseFile(config, session, request())).toMatchObject({
+      status: "verified",
+      fallback: "schema",
+      problems: [{ field: "rulingOptions.titles", problem: "not a list of strings" }],
+      caseFile: { title: TAMPER_NOTICE_TITLE },
+    });
+    expect(http.files).toHaveLength(1);
+    expect(clock.now()).toBe(0);
+  });
+});
+
+describe("loadCaseFile: cache (T10#0, T16#5)", () => {
+  const KEY = `@@kleros/court/case-file/v1/1/${KL.toLowerCase()}/7`;
+
+  async function cachedOnce(options: WorldOptions = {}) {
+    const storage = options.storage ?? memoryStorage();
+    const first = world({ ...options, storage });
+    const result = await loadCaseFile(first.config, first.session, request({ ruled: true }));
+    return { storage, result };
+  }
+
+  it("caches a ruled verified file with its status and facts, and serves it with no request", async () => {
+    const { storage, result } = await cachedOnce();
+    expect([...storage.items.keys()]).toEqual([KEY]);
+    const second = world({ storage });
+    const cached = await loadCaseFile(second.config, second.session, request({ ruled: true }));
+    expect(cached).toEqual({ ...result, fromCache: true });
+    expect(second.getLogs()).toBe(0);
+    expect(second.http.service).toEqual([]);
+    expect(second.http.files).toEqual([]);
+  });
+
+  it("caches mismatch and no-pointer files with their status", async () => {
+    for (const [pointer, status] of [
+      [() => ({ body: { metaEvidenceUri: `/ipfs/${CID_C}` } }), "mismatch"],
+      [() => ({ body: {} }), "no-pointer"],
+    ] as const) {
+      const { storage } = await cachedOnce({ pointer });
+      const second = world({ storage });
+      expect(await loadCaseFile(second.config, second.session, request({ ruled: true }))).toMatchObject({
+        status,
+        fromCache: true,
+        caseFile: CASE_LOADED,
+      });
+    }
+  });
+
+  it("never caches an unruled dispute, an unverifiable, throttled or fallback result", async () => {
+    const storage = memoryStorage();
+    const unruled = world({ storage });
+    await loadCaseFile(unruled.config, unruled.session, request({ ruled: false }));
+    await cachedOnce({ storage, logs: [] });
+    await cachedOnce({ storage, chain: { fail: () => providerErrors.throttled() } });
+    await cachedOnce({ storage, files: { [gateway(CREATION_URI)]: { body: {} } } });
+    await cachedOnce({ storage, files: { [gateway(CREATION_URI)]: { status: 500, body: "" } } });
+    expect(storage.items.size).toBe(0);
+  });
+
+  it("reads the cache only for ruled disputes and never the old app's entries", async () => {
+    const OLD = `@@kleros/court/metaevidence/v2/1/${KL}/7`;
+    const { storage } = await cachedOnce({ storage: memoryStorage({ [OLD]: JSON.stringify({ title: "Old" }) }) });
+    const unruled = world({ storage });
+    const result = await loadCaseFile(unruled.config, unruled.session, request({ ruled: false }));
+    expect(result.fromCache).toBe(false);
+    expect(unruled.getLogs()).toBe(2);
+    expect(storage.reads.every((key) => key === KEY)).toBe(true);
+    expect(storage.items.get(OLD)).toBe(JSON.stringify({ title: "Old" }));
+  });
+
+  it("removes an entry whose facts name another arbitrable, or that fails a check, and loads fresh", async () => {
+    const { storage } = await cachedOnce();
+    const entry = JSON.parse(storage.items.get(KEY) as string) as Record<string, unknown>;
+    const variants = [
+      { ...entry, arbitrated: OTHER },
+      { ...entry, file: { title: { text: "T" } } },
+      { ...entry, file: { title: "T", dynamicScriptURI: `/ipfs/${SCRIPT_CID}` } },
+      { ...entry, status: "mismatch" },
+      { ...entry, metaEvidence: { ...(entry.metaEvidence as object), blockNumber: "999" } },
+      { ...entry, v: 2 },
+      "not json",
+    ];
+    for (const variant of variants) {
+      storage.items.set(KEY, typeof variant === "string" ? variant : JSON.stringify(variant));
+      const next = world({ storage: memoryStorage(Object.fromEntries(storage.items)) });
+      const result = await loadCaseFile(next.config, next.session, request({ ruled: true }));
+      expect(result).toMatchObject({ status: "verified", fromCache: false, caseFile: CASE_LOADED });
+      expect(next.getLogs()).toBe(2);
+    }
+  });
+
+  it("ignores storage that throws", async () => {
+    const throwing = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+      removeItem: () => {
+        throw new Error("denied");
+      },
+    };
+    const { config, http } = world();
+    const session = createCaseFileSession({ storage: throwing, clock: fakeClock() });
+    expect((await loadCaseFile(config, session, request({ ruled: true }))).status).toBe("verified");
+    expect(http.files).toHaveLength(1);
+  });
+});
+
+describe("loadCaseFile: configuration", () => {
+  it("rejects without a service URL, a gateway or the KlerosLiquid address, before any request", async () => {
+    const { chain, config, http, session } = world();
+    await expect(loadCaseFile({ ...config, metaEvidenceUrl: undefined }, session, request())).rejects.toThrow(
+      "No case file service configured",
+    );
+    await expect(loadCaseFile({ ...config, ipfsGateway: undefined }, session, request())).rejects.toThrow(
+      "No IPFS gateway configured",
+    );
+    await expect(loadCaseFile({ ...config, contracts: {} }, session, request())).rejects.toThrow(
+      "No klerosLiquid address configured for chain 1",
+    );
+    await expect(loadCaseFile({ ...config, rpcUrls: {} }, session, request())).rejects.toThrow(
+      "Unsupported chain ID: 1",
+    );
+    expect(chain.requests).toEqual([]);
+    expect(http.service).toEqual([]);
+  });
+});
+
+describe("isWithinTextCap (S-A6)", () => {
+  it("compares the length with the limit it is given", () => {
+    expect(isWithinTextCap("", 0)).toBe(true);
+    expect(isWithinTextCap("abc", 3)).toBe(true);
+    expect(isWithinTextCap("abcd", 3)).toBe(false);
+    expect(isWithinTextCap("*a* ".repeat(2500), 10000)).toBe(true);
+    expect(isWithinTextCap("*a* ".repeat(2501), 10000)).toBe(false);
+  });
+
+  it("refuses a limit that is not a non-negative integer", () => {
+    for (const limit of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => isWithinTextCap("a", limit)).toThrow(RangeError);
+  });
+});

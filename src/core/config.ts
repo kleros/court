@@ -9,7 +9,8 @@ import type { CourtChainId } from "./chains.ts";
  * Exports and the screens that use them (spec):
  * - CourtConfig, CourtContracts, ContractName: every core read (this piece) and the later pieces; its
  *   displaySubgraphUrls: the display subgraph queries (core/subgraph.ts); its ipfsGateway: IPFS URLs and gateway
- *   files (core/ipfs.ts, policy.ts, evidence.ts; later case files, scripts and reward snapshots).
+ *   files (core/ipfs.ts, policy.ts, evidence.ts, casefile.ts; later scripts and reward snapshots); its
+ *   metaEvidenceUrl: the case file service GET (core/casefile.ts, 02.3.3).
  * - readRpcUrl: readClient below; later the dynamic-script runner's per-chain RPC (02.1, 02.3.4).
  * - contractAddress: every core read; later the wallet actions (setStake 05.4, votes 07, deposit 05.9).
  */
@@ -33,6 +34,10 @@ export interface CourtConfig {
    * DEFAULT_IPFS_GATEWAY in src/env.ts). Optional: a config that never resolves an IPFS URI leaves it out; resolving
    * one without it throws (core/ipfs.ts), never a fallback to the production gateway. */
   readonly ipfsGateway?: string;
+  /** The case file service (master's REACT_APP_METAEVIDENCE_URL, src/bootstrap/dataloader.js:211-213), queried as
+   * `<url>?chainId=<id>&disputeId=<id>`. Optional: a config that never loads a case file leaves it out; loading one
+   * without it throws (core/casefile.ts), never a fallback. */
+  readonly metaEvidenceUrl?: string;
   /** Transport for a chain's read RPC; default viem `http(url)`. Unit tests pass a viem `custom` transport. */
   readonly transport?: (rpcUrl: string, chainId: number) => Transport;
 }

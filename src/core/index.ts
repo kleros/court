@@ -1,5 +1,16 @@
 // The UI-free core: plain TypeScript over viem, no React, no wagmi, no import.meta. Runs in Node 22 with
 // --experimental-strip-types (the lab proof imports this file directly).
+export {
+  createCaseFileSession,
+  type BindingFacts,
+  type CaseFileClock,
+  type CaseFileSession,
+  type CaseFileStorage,
+  type LogPosition,
+  type ReadContext,
+  type UnverifiableReason,
+} from "./binding.ts";
+export * from "./casefile.ts";
 export * from "./chains.ts";
 export * from "./config.ts";
 export * from "./client.ts";

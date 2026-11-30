@@ -1,5 +1,16 @@
+import {
+  cachedEntry,
+  readBinding,
+  readEvidenceLogs,
+  type CaseFileSession,
+  type DisputeLogFacts,
+  type EvidenceLog,
+  type LogPosition,
+  type UnverifiableReason,
+} from "./binding.ts";
 import type { CourtChainId } from "./chains.ts";
-import type { CourtConfig } from "./config.ts";
+import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
+import type { Dispute } from "./dispute.ts";
 import { fetchFile, isContentAddressed, toHttpUrl } from "./ipfs.ts";
 import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
 
@@ -11,10 +22,21 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * once and the list keeps the subgraph's order; no sort (the timeline sorts, 06.8.3), no timeout, retry or cache: SWR's
  * retries and focus refetch on master are the page hook's. The evidence JSON is not schema-checked (outside C3).
  *
+ * loadBoundEvidence (C3 evidence binding, same binding as S-B-bind, core/binding.ts rule 7): the Evidence logs of
+ * the dispute's own arbitrable for the evidence group its Dispute log binds, each file loaded as loadEvidence loads a
+ * row; the subgraph rows only add their time (creationTime) and sender text to the logs they match (same URI, same
+ * sender in any letter case). Chain items no row matches are kept and marked (`hasSubgraphRow: false`, no time; the
+ * page decides how to show them); rows no log matches are dropped and reported. Items come in chain order (block, log
+ * index). The group is the binding Dispute log's, also when no MetaEvidence binds the case file (rule 4: the case
+ * file stays unverifiable, the evidence list is bound). When the Dispute log or the evidence logs cannot be read, the
+ * list is loadEvidence's (master's) with status unverifiable. A ruled dispute with a case-file cache entry takes its
+ * facts from the entry (core/binding.ts).
+ *
  * Exports and the screens that use them (spec):
  * - loadEvidence: the case page Evidence card: its count, the evidence timeline, evidence cards and `Error Loading
- *   Evidence` cards (06.8).
+ *   Evidence` cards (06.8); and loadBoundEvidence's unverifiable list.
  * - EvidenceFile: its items.
+ * - loadBoundEvidence, BoundEvidenceLoad, EvidenceItem: the same Evidence card from the bound list (06.8).
  */
 
 /**
@@ -34,7 +56,10 @@ export async function loadEvidence(
   chainId: CourtChainId,
   disputeId: bigint,
 ): Promise<EvidenceFile[]> {
-  const list = await readEvidenceList(config, chainId, disputeId);
+  return loadListedFiles(config, await readEvidenceList(config, chainId, disputeId));
+}
+
+async function loadListedFiles(config: CourtConfig, list: readonly EvidenceListItem[]): Promise<EvidenceFile[]> {
   const files = await Promise.all(list.map((item) => loadEvidenceFile(config, item)));
   return files.filter((file) => file !== null);
 }
@@ -46,17 +71,176 @@ async function loadEvidenceFile(config: CourtConfig, item: EvidenceListItem): Pr
     console.error(droppedUriLine(uri));
     return null;
   }
+  return {
+    ...(await loadEvidenceContent(config, uri as string)),
+    submittedAt: item.creationTime,
+    submittedBy: item.sender,
+  };
+}
+
+/** Master's GET of one content-addressed evidence file: its PoH-normalised JSON, or the error text. */
+async function loadEvidenceContent(
+  config: CourtConfig,
+  uri: string,
+): Promise<{ evidenceJSON: unknown } | { error: string }> {
   // Outside master's catch: a config without a gateway rejects the list instead of turning every item into an error.
   const url = toHttpUrl(config, uri) as string;
-  const submitted = { submittedAt: item.creationTime, submittedBy: item.sender };
   try {
     const { status, data } = await fetchFile(url);
     if (status !== 200) throw new Error(`HTTP Error: Unable to fetch file at ${url}. Returned status code ${status}`);
-    return { evidenceJSON: normalizeEvidenceJSON(data), ...submitted };
+    return { evidenceJSON: normalizeEvidenceJSON(data) };
   } catch (error) {
     // The URI is correct, but the request failed.
-    return { error: `${(error as Error).message}. Requested URI: ${url}`, ...submitted };
+    return { error: `${(error as Error).message}. Requested URI: ${url}` };
   }
+}
+
+/** One item of loadBoundEvidence, with master's item fields (evidenceJSON or error, submittedAt, submittedBy). */
+export type EvidenceItem = ({ readonly evidenceJSON: unknown } | { readonly error: string }) & {
+  /** The matching subgraph row's creationTime as given; undefined for a chain item no row matches. */
+  readonly submittedAt: string | undefined;
+  /** The matching row's sender as given, else the log's `_party` in lowercase hex (the subgraph's form). */
+  readonly submittedBy: string;
+  /** false: a chain item no subgraph row matches (kept and marked, rule 7). */
+  readonly hasSubgraphRow: boolean;
+  /** The Evidence log (bound list only). */
+  readonly log?: LogPosition;
+};
+
+export interface BoundEvidenceLoad {
+  /** bound: Evidence logs of the bound group; unverifiable: master's subgraph list (loadEvidence). */
+  readonly status: "bound" | "unverifiable";
+  readonly reason?: UnverifiableReason;
+  readonly items: readonly EvidenceItem[];
+  /** The evidence group the Dispute log binds. */
+  readonly evidenceGroupId?: bigint;
+  /** Subgraph rows no Evidence log matches: dropped (bound list only). */
+  readonly rowsWithoutLog: readonly unknown[];
+  /** Evidence logs no subgraph row matches (bound list only). */
+  readonly logsWithoutRow: number;
+  /** Logs the provider returned that failed the local check (rule 2), binding and evidence reads. */
+  readonly ignoredLogs: number;
+  /** The subgraph read's error, when it failed under a bound list (the list does not need it). */
+  readonly subgraphError?: string;
+}
+
+/**
+ * The case page's evidence list bound on chain (C3, rule 7). One filtered eth_getLogs per attempt, at most 2 attempts
+ * per page session (core/binding.ts), plus master's one subgraph request. Rejects when the configuration cannot load
+ * one, or, unverifiable, when master's list cannot be read either (as loadEvidence rejects).
+ */
+export async function loadBoundEvidence(
+  config: CourtConfig,
+  session: CaseFileSession,
+  chainId: CourtChainId,
+  disputeId: bigint,
+  dispute: Pick<Dispute, "arbitrated" | "ruled">,
+): Promise<BoundEvidenceLoad> {
+  if (typeof disputeId !== "bigint" || disputeId < 0n) throw new Error("The dispute id is not a non-negative integer");
+  const arbitrator = contractAddress(config, chainId, "klerosLiquid");
+  readRpcUrl(config, chainId);
+  if (!config.ipfsGateway) throw new Error("No IPFS gateway configured");
+  let facts: DisputeLogFacts | undefined = dispute.ruled
+    ? cachedEntry(session, chainId, arbitrator, disputeId, dispute.arbitrated)?.facts
+    : undefined;
+  let ignoredLogs = 0;
+  let reason: UnverifiableReason | undefined;
+  if (facts === undefined) {
+    const binding = await readBinding(config, session, chainId, disputeId, dispute.arbitrated, "page");
+    ignoredLogs = binding.ignoredLogs;
+    if (binding.ok) facts = binding.facts;
+    // Rule 4: the Dispute log binds the evidence group; the case file is not bound.
+    else if (binding.reason === "no-metaevidence-before") facts = binding.disputeLogFacts;
+    else reason = binding.reason;
+  }
+  if (facts === undefined) return unverifiableList(reason, ignoredLogs, await loadEvidence(config, chainId, disputeId));
+
+  const [read, rows] = await Promise.all([
+    readEvidenceLogs(config, session, chainId, disputeId, facts),
+    readEvidenceList(config, chainId, disputeId).then(
+      (list) => ({ list }),
+      (error: unknown) => ({ error }),
+    ),
+  ]);
+  if (!read.ok) {
+    if ("error" in rows) throw rows.error;
+    return unverifiableList(read.reason, ignoredLogs, await loadListedFiles(config, rows.list), facts);
+  }
+  const list = "list" in rows ? rows.list : [];
+  const { matches, rowsWithoutLog } = matchRows(read.logs, list);
+  const items = await Promise.all(read.logs.map((log, i) => loadLoggedFile(config, log, matches[i])));
+  return {
+    status: "bound",
+    items: items.filter((item) => item !== null),
+    evidenceGroupId: facts.disputeLog.evidenceGroupId,
+    rowsWithoutLog,
+    logsWithoutRow: matches.filter((row) => row === undefined).length,
+    ignoredLogs: ignoredLogs + read.ignoredLogs,
+    ...("error" in rows ? { subgraphError: (rows.error as Error).message } : {}),
+  };
+}
+
+function unverifiableList(
+  reason: UnverifiableReason | undefined,
+  ignoredLogs: number,
+  files: readonly EvidenceFile[],
+  facts?: DisputeLogFacts,
+): BoundEvidenceLoad {
+  return {
+    status: "unverifiable",
+    reason,
+    items: files.map((file) => ({ ...file, hasSubgraphRow: true })),
+    ...(facts === undefined ? {} : { evidenceGroupId: facts.disputeLog.evidenceGroupId }),
+    rowsWithoutLog: [],
+    logsWithoutRow: 0,
+    ignoredLogs,
+  };
+}
+
+/** Pairs each log with an unused row of the same URI and sender (any letter case); the rest of the rows are left. */
+function matchRows(
+  logs: readonly EvidenceLog[],
+  rows: readonly EvidenceListItem[],
+): { matches: (EvidenceListItem | undefined)[]; rowsWithoutLog: unknown[] } {
+  const pool = new Map<string, EvidenceListItem[]>();
+  rows.forEach((row) => {
+    const key = rowKey(row);
+    if (key === undefined) return;
+    const same = pool.get(key);
+    if (same === undefined) pool.set(key, [row]);
+    else same.push(row);
+  });
+  const used = new Set<EvidenceListItem>();
+  const matches = logs.map((log) => {
+    const row = pool.get(`${log.uri}\n${log.party.toLowerCase()}`)?.shift();
+    if (row !== undefined) used.add(row);
+    return row;
+  });
+  return { matches, rowsWithoutLog: rows.filter((row) => !used.has(row)) };
+}
+
+function rowKey(row: unknown): string | undefined {
+  if (typeof row !== "object" || row === null) return undefined;
+  const { URI, sender } = row as Record<string, unknown>;
+  return typeof URI === "string" && typeof sender === "string" ? `${URI}\n${sender.toLowerCase()}` : undefined;
+}
+
+async function loadLoggedFile(
+  config: CourtConfig,
+  log: EvidenceLog,
+  row: EvidenceListItem | undefined,
+): Promise<EvidenceItem | null> {
+  if (!isContentAddressed(log.uri)) {
+    console.error(droppedUriLine(log.uri));
+    return null;
+  }
+  return {
+    ...(await loadEvidenceContent(config, log.uri)),
+    submittedAt: row?.creationTime,
+    submittedBy: row === undefined ? log.party : row.sender,
+    hasSubgraphRow: row !== undefined,
+    log: { blockNumber: log.blockNumber, logIndex: log.logIndex, transactionHash: log.transactionHash },
+  };
 }
 
 /**
