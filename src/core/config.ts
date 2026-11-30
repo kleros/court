@@ -70,6 +70,10 @@ export interface CourtConfig {
    * Optional: without it a justification is not sent and a round's justifications are not read, each an
    * `unavailable` value (core/justification.ts); the vote itself never depends on it. */
   readonly justificationsUrl?: string;
+  /** The Atlas API (REACT_APP_ATLAS_URI, the name used today), POSTed to as is by the email notification settings.
+   * Optional: without it each of their functions answers `not-configured` (core/atlas.ts), and the rest of the app
+   * runs. */
+  readonly atlasUrl?: string;
   /** KlerosLiquid's deploy block per Court V1 chain (master's REACT_APP_KLEROS_LIQUID*_BLOCK_NUMBER): the earliest
    * block the notification scan reads (core/notifications.ts). Missing = 0, from the first block, as on master. */
   readonly klerosLiquidBlockNumbers?: Readonly<Partial<Record<CourtChainId, number>>>;

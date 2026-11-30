@@ -38,4 +38,5 @@ interface ImportMetaEnv {
   readonly REACT_APP_SUBGRAPH_SEPOLIA_DISPLAY?: string;
   readonly REACT_APP_METAEVIDENCE_URL?: string;
   readonly REACT_APP_JUSTIFICATIONS_URL?: string;
+  readonly REACT_APP_ATLAS_URI?: string;
 }

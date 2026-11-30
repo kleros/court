@@ -40,6 +40,7 @@ const names = {
   REACT_APP_SUBGRAPH_SEPOLIA_DISPLAY: "subgraph-11155111",
   REACT_APP_METAEVIDENCE_URL: "metaevidence",
   REACT_APP_JUSTIFICATIONS_URL: "justifications",
+  REACT_APP_ATLAS_URI: "atlas",
 };
 
 async function loadEnv(overrides: Partial<Record<keyof typeof names, string>> = {}) {
@@ -67,6 +68,7 @@ describe("courtConfig", () => {
     expect(courtConfig.ipfsGateway).toBe("https://cdn.kleros.link");
     expect(courtConfig.metaEvidenceUrl).toBe("metaevidence");
     expect(courtConfig.justificationsUrl).toBe("justifications");
+    expect(courtConfig.atlasUrl).toBe("atlas");
     expect(courtConfig.klerosLiquidBlockNumbers).toEqual({ 1: 1001, 100: 1002, 10200: 1003, 11155111: 1004 });
     expect(courtConfig.klerosboardUrls).toEqual(KLEROSBOARD_URLS);
     expect(courtConfig.displaySubgraphUrls).toEqual({
@@ -117,6 +119,7 @@ describe("courtConfig", () => {
       REACT_APP_SUBGRAPH_CHIADO_DISPLAY: " ",
       REACT_APP_METAEVIDENCE_URL: "",
       REACT_APP_JUSTIFICATIONS_URL: "   ",
+      REACT_APP_ATLAS_URI: " ",
       REACT_APP_KLEROS_LIQUID_XDAI_BLOCK_NUMBER: " ",
     });
     expect(courtConfig.rpcUrls[100]).toBeUndefined();
@@ -126,6 +129,7 @@ describe("courtConfig", () => {
     expect(courtConfig.displaySubgraphUrls?.[10200]).toBeUndefined();
     expect(courtConfig.metaEvidenceUrl).toBeUndefined();
     expect(courtConfig.justificationsUrl).toBeUndefined();
+    expect(courtConfig.atlasUrl).toBeUndefined();
     expect(courtConfig.klerosLiquidBlockNumbers?.[100]).toBeUndefined();
   });
 

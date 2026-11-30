@@ -112,7 +112,7 @@ export interface GatewayFile {
 export const MAX_FILE_BYTES = 24 * 1024 * 1024;
 
 /** axios's default Accept header (axios 1.5.1 lib/defaults/index.js:149), which master's axios.get sends. */
-const AXIOS_ACCEPT = "application/json, text/plain, */*";
+export const AXIOS_ACCEPT = "application/json, text/plain, */*";
 
 /** Opt-in limits of one fetchFile call (core/evidence.ts); without them a call is as described at fetchFile. */
 export interface FetchFileOptions {
@@ -197,7 +197,7 @@ export function isFileTooLarge(error: unknown): boolean {
 }
 
 /** The body's bytes, or undefined (download cancelled) once it holds more than `limit` bytes. */
-async function readCapped(response: Response, limit: number): Promise<Uint8Array | undefined> {
+export async function readCapped(response: Response, limit: number): Promise<Uint8Array | undefined> {
   if (response.body === null) return new Uint8Array(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

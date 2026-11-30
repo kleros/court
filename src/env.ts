@@ -39,7 +39,9 @@ export const env = {
  * master's constant (src/utils/ipfs.js:1): no setting, as on master. The case file service is master's
  * REACT_APP_METAEVIDENCE_URL (src/bootstrap/dataloader.js:212); a missing one fails the case file load
  * (core/casefile.ts). The justification service is master's REACT_APP_JUSTIFICATIONS_URL (src/bootstrap/api.js:7); a
- * missing one makes justifications unavailable, and the vote goes on without them (core/justification.ts). The reward
+ * missing one makes justifications unavailable, and the vote goes on without them (core/justification.ts). The Atlas
+ * API is REACT_APP_ATLAS_URI, used as is; a missing one makes the email notification settings and the email
+ * confirmation answer `not-configured`, and the rest of the app runs (core/atlas.ts). The reward
  * claims' MerkleRedeem is master's constant per chain (src/components/claim-modal.js:103, :109): no setting, as on
  * master; Ethereum and Gnosis only. KlerosLiquid's deploy blocks are master's REACT_APP_KLEROS_LIQUID*_BLOCK_NUMBER
  * (src/bootstrap/use-notifications.js:11-40): the notification scan's earliest block, from the first block when
@@ -51,6 +53,7 @@ export const courtConfig: CourtConfig = {
   ipfsGateway: DEFAULT_IPFS_GATEWAY,
   metaEvidenceUrl: setting(import.meta.env.REACT_APP_METAEVIDENCE_URL),
   justificationsUrl: setting(import.meta.env.REACT_APP_JUSTIFICATIONS_URL),
+  atlasUrl: setting(import.meta.env.REACT_APP_ATLAS_URI),
   klerosLiquidBlockNumbers: {
     1: blockNumber(import.meta.env.REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER),
     100: blockNumber(import.meta.env.REACT_APP_KLEROS_LIQUID_XDAI_BLOCK_NUMBER),

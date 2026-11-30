@@ -462,7 +462,7 @@ export type VotePlanResult =
       readonly notSent?: VotePlan["notSent"];
     };
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+export const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 const ascending = (ids: readonly bigint[]) => [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -757,7 +757,7 @@ function revealGuard(planned: VotePlan, group: VotePlanGroup, numberOfChoices: b
   return group.ruling <= numberOfChoices && sameValue(decodeRuling(planned.options, group.ruling), group.decoded);
 }
 
-function chainNumber(value: unknown): number | undefined {
+export function chainNumber(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isSafeInteger(value)) return value;
   if (typeof value === "bigint" && value <= BigInt(Number.MAX_SAFE_INTEGER)) return Number(value);
   if (typeof value === "string" && /^(0x[0-9a-fA-F]{1,13}|[0-9]{1,15})$/.test(value)) return Number(value);
