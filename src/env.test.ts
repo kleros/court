@@ -7,6 +7,9 @@ const names = {
   REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL: "rpc-100",
   REACT_APP_WEB3_FALLBACK_SEPOLIA_HTTPS_URL: "rpc-11155111",
   REACT_APP_WEB3_FALLBACK_CHIADO_HTTPS_URL: "rpc-10200",
+  REACT_APP_WEB3_FALLBACK_UNICHAIN_HTTPS_URL: "rpc-130",
+  REACT_APP_WEB3_FALLBACK_POLYGON_HTTPS_URL: "rpc-137",
+  REACT_APP_WEB3_FALLBACK_BASE_HTTPS_URL: "rpc-8453",
   REACT_APP_KLEROS_LIQUID_ADDRESS: "kl-1",
   REACT_APP_KLEROS_LIQUID_EXTRA_VIEWS_ADDRESS: "ev-1",
   REACT_APP_PINAKION_ADDRESS: "pnk-1",
@@ -44,7 +47,15 @@ afterEach(() => {
 describe("courtConfig", () => {
   it("maps master's env names to each chain's read RPC and contracts, with master's IPFS gateway", async () => {
     const { courtConfig } = await loadEnv();
-    expect(courtConfig.rpcUrls).toEqual({ 1: "rpc-1", 100: "rpc-100", 10200: "rpc-10200", 11155111: "rpc-11155111" });
+    expect(courtConfig.rpcUrls).toEqual({
+      1: "rpc-1",
+      100: "rpc-100",
+      130: "rpc-130",
+      137: "rpc-137",
+      8453: "rpc-8453",
+      10200: "rpc-10200",
+      11155111: "rpc-11155111",
+    });
     expect(courtConfig.ipfsGateway).toBe("https://cdn.kleros.link");
     expect(courtConfig.metaEvidenceUrl).toBe("metaevidence");
     expect(courtConfig.displaySubgraphUrls).toEqual({
@@ -80,11 +91,13 @@ describe("courtConfig", () => {
   it("leaves a blank setting out, so the read that needs it fails", async () => {
     const { courtConfig } = await loadEnv({
       REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL: "  ",
+      REACT_APP_WEB3_FALLBACK_POLYGON_HTTPS_URL: "",
       REACT_APP_PINAKION_ADDRESS: "",
       REACT_APP_SUBGRAPH_CHIADO_DISPLAY: " ",
       REACT_APP_METAEVIDENCE_URL: "",
     });
     expect(courtConfig.rpcUrls[100]).toBeUndefined();
+    expect(courtConfig.rpcUrls[137]).toBeUndefined();
     expect(courtConfig.contracts[1]?.pinakion).toBeUndefined();
     expect(courtConfig.displaySubgraphUrls?.[10200]).toBeUndefined();
     expect(courtConfig.metaEvidenceUrl).toBeUndefined();

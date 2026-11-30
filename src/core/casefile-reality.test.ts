@@ -1,0 +1,502 @@
+// @vitest-environment node
+import { getAddress, type Hex } from "viem";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createCaseFileSession, type CaseFileSession } from "./binding.ts";
+import { TAMPER_NOTICE_TITLE, loadCaseFile, type CaseFileRequest } from "./casefile.ts";
+import type { CourtConfig } from "./config.ts";
+import { fakeClock, memoryStorage, serveHttp, type HttpAnswer } from "./testing/http-fixture.ts";
+import {
+  disputeLog,
+  logChain,
+  metaEvidenceLog,
+  providerErrors,
+  type ChainOptions,
+  type RawLog,
+} from "./testing/log-fixture.ts";
+import {
+  D,
+  callData,
+  questionLog,
+  realityTopics,
+  selectors,
+  templateLog,
+  uintResult,
+} from "./testing/reality-fixture.ts";
+import { addresses } from "./testing/rpc-fixture.ts";
+
+// The Reality step of the case file load for registry disputes (L4a): expected values are written from master's
+// getMetaEvidence Reality branch (src/bootstrap/dataloader.js:237-243, :313-333), its tests
+// (src/bootstrap/dataloader.test.js:179-232) and the Reality case-file rules.
+
+const KL = addresses[1].klerosLiquid;
+const RPC = "http://rpc.invalid/1";
+const SERVICE = "http://service.invalid/get-dispute-metaevidence";
+const GATEWAY = "http://gateway.invalid";
+const CREATION_URI = "/ipfs/Qmd1TMEbtic3TSonu5dfqa5k3aSrjxRGY8oJH3ruGgazRB/case.json";
+const SCRIPT_URI = "/ipfs/QmWWsDmvjhR9UVRgkcG75vAKzfK3vB85EkZzudnaxwfAWr/bundle.js";
+const gateway = (uri: string) => `${GATEWAY}${uri}`;
+
+// Registry entry "1:0xf72c…" (single-chain, Reality.eth v3 on chain 1, Answered Too Soon offered) and its known
+// dispute 929 (core/reality-known-questions.ts).
+const PROXY = getAddress("0xf72cfd1b34a91a64f9a98537fe63fbab7530adca");
+const REALITY = "0x5b7dd1e86623548af054a4985f7fc8ccbb554e2c";
+const DISPUTE = 929n;
+const QUESTION_ID: Hex = "0xc586f8529d1de6c1f468aef06ba992c2e4e947fb69a73da12cd2b63ad192ee29";
+const QUESTION_BLOCK = 13381702;
+const TEMPLATE_ID = 10;
+const TEMPLATE_BLOCK = 13200000;
+const TEMPLATE = '{"title": "%s", "type": "bool", "category": "%s", "lang": "%s"}';
+const QUESTION = `Did it happen?${D}misc${D}en`;
+const ATS = "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+
+// A Reality case file as real ones are: generic title, a content-addressed script link, no ruling options.
+const FILE = { title: "A reality.eth question", category: "Oracle", dynamicScriptURI: SCRIPT_URI };
+const DERIVED_OPTIONS = { type: "single-select", titles: ["No", "Yes"], reserved: { [ATS]: "Answered Too Soon" } };
+const DERIVED_QUESTION = {
+  status: "verified",
+  divergent: false,
+  questionId: QUESTION_ID,
+  templateId: "10",
+  title: "Did it happen?",
+  source: "question",
+};
+
+function realityLogs(templateId: number = TEMPLATE_ID): RawLog[] {
+  return [
+    questionLog({ reality: REALITY, block: QUESTION_BLOCK, questionId: QUESTION_ID, templateId, question: QUESTION }),
+    templateLog({ reality: REALITY, block: TEMPLATE_BLOCK, templateId: TEMPLATE_ID, template: TEMPLATE }),
+  ];
+}
+
+function boundLogs(arbitrable: string = PROXY, disputeId: bigint = DISPUTE): RawLog[] {
+  return [
+    metaEvidenceLog({ emitter: arbitrable, metaEvidenceId: 0n, uri: CREATION_URI, block: 100, logIndex: 0 }),
+    disputeLog({
+      emitter: arbitrable,
+      arbitrator: KL,
+      disputeId,
+      metaEvidenceId: 0n,
+      evidenceGroupId: 5n,
+      block: 200,
+      logIndex: 1,
+    }),
+  ];
+}
+
+const TEMPLATES_ANSWER = {
+  chainId: 1,
+  to: REALITY as Hex,
+  data: callData(selectors.templates, TEMPLATE_ID),
+  result: uintResult(TEMPLATE_BLOCK),
+};
+
+interface WorldOptions {
+  readonly logs?: readonly RawLog[];
+  readonly chain?: ChainOptions;
+  readonly file?: HttpAnswer | ((n: number) => HttpAnswer);
+  readonly storage?: ReturnType<typeof memoryStorage>;
+  readonly session?: CaseFileSession;
+  readonly rpcUrls?: CourtConfig["rpcUrls"];
+}
+
+function world(options: WorldOptions = {}) {
+  const chain = logChain(options.logs ?? [...boundLogs(), ...realityLogs()], {
+    answers: [TEMPLATES_ANSWER],
+    ...options.chain,
+  });
+  const config: CourtConfig = {
+    rpcUrls: options.rpcUrls ?? { 1: RPC },
+    contracts: addresses,
+    ipfsGateway: GATEWAY,
+    metaEvidenceUrl: SERVICE,
+    transport: chain.transport,
+  };
+  const http = serveHttp({
+    service: { url: SERVICE, answer: () => ({ body: { metaEvidenceUri: CREATION_URI } }) },
+    files: { [gateway(CREATION_URI)]: options.file ?? { body: FILE } },
+  });
+  const clock = fakeClock();
+  const session = options.session ?? createCaseFileSession({ clock, storage: options.storage });
+  const topics = () =>
+    chain.requests.filter((r) => r.method === "eth_getLogs").map((r) => String(r.filter?.topics?.[0]));
+  return {
+    chain,
+    config,
+    http,
+    session,
+    clock,
+    /** eth_getLogs sent for the Reality question and template (not the binding reads). */
+    realityGetLogs: () => topics().filter(isReality).length,
+    questionGetLogs: () => topics().filter((t) => t === realityTopics.question).length,
+    bindingGetLogs: () => topics().filter((t) => !isReality(t)).length,
+    calls: () => chain.count("eth_call"),
+  };
+}
+
+const isReality = (topic: string) =>
+  topic === realityTopics.question || topic === realityTopics.template || topic === realityTopics.mapping;
+
+const request = ({
+  ruled = false,
+  arbitrated = PROXY,
+  ...overrides
+}: Partial<CaseFileRequest> & { ruled?: boolean; arbitrated?: `0x${string}` } = {}): CaseFileRequest => ({
+  chainId: 1,
+  disputeId: DISPUTE,
+  dispute: { arbitrated, ruled },
+  context: "page",
+  ...overrides,
+});
+
+beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("loadCaseFile: registry Reality disputes on the case page", () => {
+  it("never returns a script step; the options, notice inputs and question come from the chain, then finishCaseFile", async () => {
+    const { config, session, http, calls, realityGetLogs, bindingGetLogs } = world();
+    const result = await loadCaseFile(config, session, request());
+    expect(result.script).toBeUndefined();
+    expect(result.fallback).toBeUndefined();
+    expect(result).toMatchObject({ status: "verified", fromCache: false, reality: { outcome: "derived" } });
+    expect(result.caseFile).toEqual({ ...FILE, rulingOptions: DERIVED_OPTIONS, realityQuestion: DERIVED_QUESTION });
+    // Known path: LogNewQuestion and LogNewTemplate at their blocks and templates(10): 3 requests.
+    expect(realityGetLogs()).toBe(2);
+    expect(calls()).toBe(1);
+    expect(bindingGetLogs()).toBe(2);
+    expect(http.service).toHaveLength(1);
+    expect(http.files).toEqual([gateway(CREATION_URI)]);
+  });
+
+  it("replaces the file's own ruling options and realityQuestion (T15#2)", async () => {
+    const file = {
+      ...FILE,
+      rulingOptions: { type: "single-select", titles: ["Yes", "No"], reserved: { "0": "Refuse" } },
+      realityQuestion: { status: "verified", title: "From the file" },
+    };
+    const { config, session } = world({ file: { body: file } });
+    const result = await loadCaseFile(config, session, request());
+    expect(result.caseFile).toMatchObject({ rulingOptions: DERIVED_OPTIONS, realityQuestion: DERIVED_QUESTION });
+    expect((result.caseFile as { rulingOptions: object }).rulingOptions).toEqual(DERIVED_OPTIONS);
+  });
+
+  it("derives for a file without a script link, and for one whose script link is not content-addressed (P12)", async () => {
+    for (const file of [
+      { title: "T" },
+      { title: "T", dynamicScriptURI: "https://example.com/script.js" },
+      { title: "T", dynamicScriptURI: 5 },
+    ]) {
+      const { config, session, http } = world({ file: { body: file } });
+      const result = await loadCaseFile(config, session, request());
+      expect(result).toMatchObject({ reality: { outcome: "derived" }, caseFile: { rulingOptions: DERIVED_OPTIONS } });
+      expect(result.fallback).toBeUndefined();
+      expect(http.files).toEqual([gateway(CREATION_URI)]);
+    }
+  });
+
+  it("derives in any binding status: unverifiable (the service's file) derives too, and is never cached", async () => {
+    const storage = memoryStorage();
+    const { config, session } = world({ storage, logs: realityLogs() });
+    const result = await loadCaseFile(config, session, request({ ruled: true }));
+    expect(result).toMatchObject({
+      status: "unverifiable",
+      reason: "dispute-log-count",
+      reality: { outcome: "derived" },
+      caseFile: { rulingOptions: DERIVED_OPTIONS, realityQuestion: DERIVED_QUESTION },
+    });
+    expect(storage.items.size).toBe(0);
+  });
+
+  it("runs finishCaseFile on the derived file (T13#3): outcomes that are not text become text", async () => {
+    const template = '{"title": "%s", "type": "single-select", "outcomes": [1, 2]}';
+    const { config, session } = world({
+      logs: [
+        ...boundLogs(),
+        questionLog({
+          reality: REALITY,
+          block: QUESTION_BLOCK,
+          questionId: QUESTION_ID,
+          templateId: TEMPLATE_ID,
+          question: "Pick",
+        }),
+        templateLog({ reality: REALITY, block: TEMPLATE_BLOCK, templateId: TEMPLATE_ID, template }),
+      ],
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result.caseFile).toMatchObject({
+      rulingOptions: { type: "single-select", titles: ["1", "2"], reserved: { [ATS]: "Answered Too Soon" } },
+      realityQuestion: { status: "verified", title: "Pick" },
+    });
+  });
+
+  it("runs no lookup for a file with no title and no ruling options: the tamper notice (schema), as master", async () => {
+    const { config, session, calls, realityGetLogs } = world({ file: { body: { description: "only" } } });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ fallback: "schema", caseFile: { title: TAMPER_NOTICE_TITLE } });
+    expect(realityGetLogs()).toBe(0);
+    expect(calls()).toBe(0);
+  });
+
+  it("caches a ruled, bound, derived file; a later page or card load serves it with no request", async () => {
+    const storage = memoryStorage();
+    const first = world({ storage });
+    const fresh = await loadCaseFile(first.config, first.session, request({ ruled: true }));
+    expect([...storage.items.keys()]).toEqual([`@@kleros/court/case-file/v1/1/${KL.toLowerCase()}/929`]);
+    for (const context of ["page", "card"] as const) {
+      const next = world({ storage });
+      const cached = await loadCaseFile(next.config, next.session, request({ ruled: true, context }));
+      expect(cached).toMatchObject({ fromCache: true, status: "verified", reality: { outcome: "derived" } });
+      expect(cached.caseFile).toEqual(fresh.caseFile);
+      expect(next.chain.requests).toEqual([]);
+      expect(next.http.service).toEqual([]);
+      expect(next.http.files).toEqual([]);
+    }
+  });
+
+  it("drops a cached registry entry whose file was not derived, and loads fresh", async () => {
+    const storage = memoryStorage();
+    const first = world({ storage });
+    await loadCaseFile(first.config, first.session, request({ ruled: true }));
+    const [key, text] = [...storage.items.entries()][0] as [string, string];
+    const entry = JSON.parse(text) as { file: Record<string, unknown> };
+    for (const file of [{ ...FILE }, { ...entry.file, realityQuestion: { status: "unverified" } }]) {
+      storage.items.set(key, JSON.stringify({ ...entry, file }));
+      const next = world({ storage });
+      const result = await loadCaseFile(next.config, next.session, request({ ruled: true }));
+      expect(result).toMatchObject({ fromCache: false, reality: { outcome: "derived" } });
+      expect(next.realityGetLogs()).toBe(2);
+    }
+  });
+
+  it("serves a cached registry file only from an entry the derivation wrote; any other entry loads fresh (T15#2)", async () => {
+    const storage = memoryStorage();
+    const first = world({ storage });
+    await loadCaseFile(first.config, first.session, request({ ruled: true }));
+    const [key, text] = [...storage.items.entries()][0] as [string, string];
+    const entry = JSON.parse(text) as Record<string, unknown>;
+    delete entry.realityDerived;
+    entry.file = {
+      ...FILE,
+      rulingOptions: { type: "single-select", titles: ["Yes", "No"] },
+      realityQuestion: { status: "verified", title: "From the file" },
+    };
+    storage.items.set(key, JSON.stringify(entry));
+    const next = world({ storage });
+    const result = await loadCaseFile(next.config, next.session, request({ ruled: true }));
+    expect(result).toMatchObject({ fromCache: false, reality: { outcome: "derived" } });
+    expect(result.caseFile).toMatchObject({ rulingOptions: DERIVED_OPTIONS, realityQuestion: DERIVED_QUESTION });
+    expect(next.realityGetLogs()).toBe(2);
+  });
+
+  it("drops a cached registry entry whose status is not text and loads fresh, never a rejection", async () => {
+    const storage = memoryStorage();
+    const first = world({ storage });
+    await loadCaseFile(first.config, first.session, request({ ruled: true }));
+    const [key, text] = [...storage.items.entries()][0] as [string, string];
+    const entry = JSON.parse(text) as { realityDerived?: unknown; file: { realityQuestion: object } };
+    expect(entry.realityDerived).toBe(true);
+    entry.file.realityQuestion = { ...entry.file.realityQuestion, status: { toString: null } };
+    storage.items.set(key, JSON.stringify(entry));
+    const next = world({ storage });
+    const result = await loadCaseFile(next.config, next.session, request({ ruled: true }));
+    expect(result).toMatchObject({ fromCache: false, reality: { outcome: "derived" } });
+    expect(next.realityGetLogs()).toBe(2);
+  });
+
+  it("retries only the lookup after a transport failure, every 5 s inside the window, then derives", async () => {
+    let failures = 3;
+    const { config, session, clock, http, questionGetLogs, bindingGetLogs } = world({
+      chain: {
+        answers: [TEMPLATES_ANSWER],
+        fail: (_index, filter) =>
+          filter.topics?.[0] === realityTopics.question && failures-- > 0 ? providerErrors.failed() : undefined,
+      },
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ reality: { outcome: "derived" }, caseFile: { rulingOptions: DERIVED_OPTIONS } });
+    // First attempt: 1 + 2 retries (500 ms, 2000 ms); then 5 s; second attempt answers.
+    expect(questionGetLogs()).toBe(4);
+    expect(clock.now()).toBe(7500);
+    expect(bindingGetLogs()).toBe(2);
+    expect(http.service).toHaveLength(1);
+    expect(http.files).toHaveLength(1);
+  });
+
+  it("while unverifiable, each lookup retry repeats the service GET first (as L3c), never the file GET", async () => {
+    let failures = 3;
+    const { config, session, clock, http, questionGetLogs } = world({
+      logs: realityLogs(),
+      chain: {
+        answers: [TEMPLATES_ANSWER],
+        fail: (_index, filter) =>
+          filter.topics?.[0] === realityTopics.question && failures-- > 0 ? providerErrors.failed() : undefined,
+      },
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ status: "unverifiable", reality: { outcome: "derived" } });
+    expect(questionGetLogs()).toBe(4);
+    expect(clock.now()).toBe(7500);
+    expect(http.service).toHaveLength(2);
+    expect(http.files).toHaveLength(1);
+  });
+
+  it("an attempt that spends its 90 s deadline is tried again inside the window, then derives", async () => {
+    const clock = fakeClock();
+    let slow = true;
+    const { config, session, http, questionGetLogs } = world({
+      session: createCaseFileSession({ clock }),
+      chain: {
+        answers: [TEMPLATES_ANSWER],
+        hold: async (filter) => {
+          if (filter.topics?.[0] !== realityTopics.question || !slow) return;
+          slow = false;
+          await clock.sleep(91000);
+        },
+      },
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ reality: { outcome: "derived" }, caseFile: { rulingOptions: DERIVED_OPTIONS } });
+    // The first attempt's next request comes after its deadline; 5 s later a second attempt answers.
+    expect(questionGetLogs()).toBe(2);
+    expect(clock.now()).toBe(96000);
+    expect(http.service).toHaveLength(1);
+    expect(http.files).toHaveLength(1);
+  });
+
+  it("after the 120 s window: unavailable, the file with no options, never the tamper notice, never cached", async () => {
+    const storage = memoryStorage();
+    const { config, session, clock, questionGetLogs } = world({
+      storage,
+      chain: {
+        answers: [TEMPLATES_ANSWER],
+        fail: (_index, filter) => (filter.topics?.[0] === realityTopics.question ? providerErrors.failed() : undefined),
+      },
+    });
+    const result = await loadCaseFile(config, session, request({ ruled: true }));
+    expect(result).toMatchObject({ status: "verified", reality: { outcome: "unavailable", reason: "rpc-error" } });
+    expect(result.fallback).toBeUndefined();
+    expect(result.caseFile).toEqual({
+      ...FILE,
+      rulingOptions: { type: "single-select", titles: [] },
+      realityQuestion: { status: "unavailable", reason: "rpc-error", divergent: false },
+    });
+    // Attempts end at 2.5 s + 7.5 s * (k - 1); the next starts only while less than 120 s have passed. Attempts that
+    // start after 90 s still send: each attempt has its own 90 s deadline; the load's attempts share one request budget.
+    expect(questionGetLogs()).toBe(16 * 3);
+    expect(clock.now()).toBe(120000);
+    expect(storage.items.size).toBe(0);
+  });
+
+  it("a deterministic failure flags at once: invalid, no retry, no options, not cached", async () => {
+    const storage = memoryStorage();
+    const { config, session, clock, questionGetLogs } = world({
+      storage,
+      logs: [...boundLogs(), ...realityLogs(TEMPLATE_ID + 1)],
+    });
+    const result = await loadCaseFile(config, session, request({ ruled: true }));
+    expect(result).toMatchObject({ reality: { outcome: "invalid", reason: "template-mismatch" } });
+    expect(result.caseFile).toMatchObject({
+      rulingOptions: { type: "single-select", titles: [] },
+      realityQuestion: { status: "invalid", reason: "template-mismatch", divergent: false },
+    });
+    expect(questionGetLogs()).toBe(1);
+    expect(clock.now()).toBe(0);
+    expect(storage.items.size).toBe(0);
+  });
+
+  it("derives at once when the comparison render nests deeper than the runtime can compare: options kept, divergent", async () => {
+    const deep = `${"[".repeat(100000)}${"]".repeat(100000)}`;
+    const question = `Did it happen?${D}misc","type":"single-select","outcomes":["a",${deep}],"z":"${D}en`;
+    const { config, session, clock } = world({
+      logs: [
+        ...boundLogs(),
+        questionLog({
+          reality: REALITY,
+          block: QUESTION_BLOCK,
+          questionId: QUESTION_ID,
+          templateId: TEMPLATE_ID,
+          question,
+        }),
+        templateLog({ reality: REALITY, block: TEMPLATE_BLOCK, templateId: TEMPLATE_ID, template: TEMPLATE }),
+      ],
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result.fallback).toBeUndefined();
+    expect(result).toMatchObject({
+      reality: { outcome: "derived" },
+      caseFile: {
+        rulingOptions: DERIVED_OPTIONS,
+        realityQuestion: { status: "verified", divergent: true, title: "Did it happen?" },
+      },
+    });
+    expect(clock.now()).toBe(0);
+  });
+
+  it("no read RPC for the Reality chain: unavailable at once, no lookup request, never a rejection", async () => {
+    const proxy = getAddress("0x776e5853e3d61b2dfb22bcf872a43bf9a1231e52");
+    const { config, session, clock, chain } = world({ logs: boundLogs(proxy, 1322n) });
+    const result = await loadCaseFile(config, session, request({ arbitrated: proxy, disputeId: 1322n }));
+    expect(result).toMatchObject({ reality: { outcome: "unavailable", reason: "no-rpc" } });
+    expect(result.caseFile).toMatchObject({ rulingOptions: { type: "single-select", titles: [] } });
+    expect(chain.count("eth_call")).toBe(0);
+    expect(chain.count("eth_getLogs")).toBe(2);
+    expect(clock.now()).toBe(0);
+  });
+
+  it("a second case page load in the session reuses the question with no lookup request", async () => {
+    const first = world();
+    await loadCaseFile(first.config, first.session, request());
+    const again = await loadCaseFile(first.config, first.session, request());
+    expect(again).toMatchObject({ reality: { outcome: "derived" }, caseFile: { rulingOptions: DERIVED_OPTIONS } });
+    expect(first.realityGetLogs()).toBe(2);
+    expect(first.calls()).toBe(1);
+  });
+});
+
+describe("loadCaseFile: registry Reality disputes on cards", () => {
+  it("runs no lookup, returns no script step, drops the file's own realityQuestion and never caches", async () => {
+    const storage = memoryStorage();
+    const file = { ...FILE, realityQuestion: { status: "verified", title: "From the file" } };
+    const { config, session, calls, realityGetLogs, bindingGetLogs } = world({ storage, file: { body: file } });
+    const result = await loadCaseFile(config, session, request({ ruled: true, context: "card" }));
+    expect(result.script).toBeUndefined();
+    expect(result).toMatchObject({ status: "verified", reality: { outcome: "not-looked-up" } });
+    expect(result.caseFile).toEqual({ ...FILE, rulingOptions: { type: "single-select", titles: [] } });
+    expect(realityGetLogs()).toBe(0);
+    expect(calls()).toBe(0);
+    expect(bindingGetLogs()).toBe(2);
+    expect(storage.items.size).toBe(0);
+  });
+});
+
+describe("loadCaseFile: other arbitrables keep L3c's steps", () => {
+  it("a non-registry file with a script link: the script step, no lookup, not cached", async () => {
+    const other = getAddress("0x00000000000000000000000000000000000ab1e0");
+    const storage = memoryStorage();
+    const { config, session, calls, realityGetLogs } = world({ storage, logs: boundLogs(other) });
+    const result = await loadCaseFile(config, session, request({ arbitrated: other, ruled: true }));
+    expect(result.script).toMatchObject({ dynamicScriptURI: SCRIPT_URI });
+    expect(result.reality).toBeUndefined();
+    expect(result.caseFile).toEqual({ ...FILE });
+    expect(realityGetLogs()).toBe(0);
+    expect(calls()).toBe(0);
+    expect(storage.items.size).toBe(0);
+  });
+
+  it("a registry address on another chain is not a registry dispute", async () => {
+    const { config, session, calls } = world({ logs: boundLogs() });
+    const result = await loadCaseFile(
+      { ...config, rpcUrls: { 1: RPC, 100: RPC }, contracts: { ...addresses, 100: addresses[1] } },
+      session,
+      request({ chainId: 100 }),
+    );
+    expect(result.reality).toBeUndefined();
+    expect(result.script).toMatchObject({ dynamicScriptURI: SCRIPT_URI });
+    expect(calls()).toBe(0);
+  });
+});

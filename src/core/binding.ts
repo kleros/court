@@ -57,6 +57,7 @@ import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
  * - BindingFacts, LogPosition, UnverifiableReason, ReadContext: their results.
  * - readBinding, readEvidenceLogs, cachedEntry, writeCachedEntry, BindingRead, DisputeLogFacts, EvidenceRead,
  *   EvidenceLog: used by core/casefile.ts and core/evidence.ts only (not re-exported by core/index.ts).
+ * - logClient, classifyLogError: also the Reality question lookup's reads (core/reality-question.ts; not re-exported).
  */
 
 const DISPUTE_TOPIC: Hex = "0x74baab670a4015ab2f1b467c5252a96141a2573f2908e58a92081e80d3cfde3d";
@@ -466,11 +467,11 @@ function addressTopic(address: Address): Hex {
 /**
  * Log reads use their own client on the chain's read RPC: master's per-request timeout for chain log reads and no
  * retries inside the transport, so every request on the wire is one the caps count. A configured transport (tests,
- * lab) is used as given.
+ * lab) is used as given. Throws `Unsupported chain ID` for a chain without a read RPC (core/config.ts).
  */
 const logClients = new WeakMap<CourtConfig, Map<number, PublicClient>>();
 
-function logClient(config: CourtConfig, chainId: CourtChainId): PublicClient {
+export function logClient(config: CourtConfig, chainId: number): PublicClient {
   let perChain = logClients.get(config);
   if (perChain === undefined) {
     perChain = new Map();
@@ -602,7 +603,7 @@ const RANGE_LIMIT_CODES = [-32005, -32602, -32600, -32614, 413];
  * range code or text (a timeout counts as a range limit there), else any other failure. Reads the codes, HTTP status
  * and texts along the error's cause chain; a message that carries the request URL is never read.
  */
-function classifyLogError(error: unknown): "throttled" | "range" | "failed" {
+export function classifyLogError(error: unknown): "throttled" | "range" | "failed" {
   const codes: number[] = [];
   const texts: string[] = [];
   let current: unknown = error;
@@ -639,6 +640,8 @@ export interface CachedEntry {
   readonly pointer: unknown;
   readonly facts: BindingFacts;
   readonly file: unknown;
+  /** Set only by core/casefile.ts's Reality step, on a file whose options it derived from the chain (T15#2). */
+  readonly realityDerived?: true;
 }
 
 function cacheKey(chainId: CourtChainId, arbitrator: Address, disputeId: bigint): string {
@@ -707,6 +710,7 @@ export function writeCachedEntry(
     },
     metaEvidence: { ...positionText(facts.metaEvidence), uri: facts.metaEvidence.uri },
     metaEvidenceCandidates: facts.metaEvidenceCandidates,
+    ...(entry.realityDerived ? { realityDerived: true } : {}),
     file: entry.file,
   };
   try {
@@ -757,6 +761,7 @@ function parseEntry(
     status: stored.status,
     pointer: stored.pointer,
     file: stored.file,
+    ...(stored.realityDerived === true ? { realityDerived: true as const } : {}),
     facts: {
       arbitrated,
       arbitrator,

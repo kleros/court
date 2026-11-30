@@ -20,5 +20,7 @@ export * from "./evidence.ts";
 export * from "./ipfs.ts";
 export * from "./juror.ts";
 export * from "./policy.ts";
+export type { InvalidReason, UnavailableReason } from "./reality-question.ts";
+export type { RealityQuestionInfo, RealityQuestionSource } from "./reality-ruling-options.ts";
 export * from "./staking.ts";
 export * from "./subgraph.ts";

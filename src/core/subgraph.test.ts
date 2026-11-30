@@ -134,8 +134,8 @@ describe("readDraws", () => {
 
   it("refuses a malformed account or dispute id before any request", async () => {
     const { fetch } = fakeFetch();
-    const injected = `${zero}", id_gt: "`;
-    for (const account of ["0x123", "abc", "", injected, `${zero} `])
+    const withQueryText = `${zero}", id_gt: "`;
+    for (const account of ["0x123", "abc", "", withQueryText, `${zero} `])
       await expect(readDraws(config, 1, account as never)).rejects.toThrow("The account is not an address");
     for (const disputeId of [-1n, 5, "5", 5.5, null])
       await expect(readDraws(config, 1, juror, disputeId as never)).rejects.toThrow(
@@ -234,14 +234,14 @@ describe("readEvidenceList", () => {
 
   it("sends master's query with the dispute id as its variable and returns the list in returned order", async () => {
     const { sent } = fakeFetch({ body: { data: { dispute: { evidenceGroup: { evidence } } } } });
-    expect(await readEvidenceList(config, 1, 1680n)).toEqual(evidence);
+    expect(await readEvidenceList(config, 1, 1650n)).toEqual(evidence);
     const [request] = sent;
     expect(request?.url).toBe("http://subgraph.invalid/1");
     expect(request?.headers).toEqual({ "Content-Type": "application/json" });
     expect(request?.query.replace(/\s+/g, " ")).toBe(
       "query getDispute($id: String!) { dispute(id: $id) { evidenceGroup { evidence { URI sender creationTime } } } }",
     );
-    expect(request?.variables).toEqual({ id: "1680" });
+    expect(request?.variables).toEqual({ id: "1650" });
   });
 
   it("sends one request with no pagination, as master does", async () => {
@@ -267,7 +267,7 @@ describe("readEvidenceList", () => {
   it("refuses a malformed dispute id and a chain without a display subgraph before any request", async () => {
     const { fetch } = fakeFetch();
     await expect(readEvidenceList(config, 1, -3n)).rejects.toThrow("The dispute id is not a non-negative integer");
-    await expect(readEvidenceList(config, 1, "1680" as never)).rejects.toThrow(
+    await expect(readEvidenceList(config, 1, "1650" as never)).rejects.toThrow(
       "The dispute id is not a non-negative integer",
     );
     await expect(readEvidenceList(config, 11155111, 1n)).rejects.toThrow(

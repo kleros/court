@@ -15,14 +15,19 @@ export const env = {
     100: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL),
     11155111: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_SEPOLIA_HTTPS_URL),
     10200: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_CHIADO_HTTPS_URL),
+    // Reality.eth chains of cross-chain registry proxies, read by the question lookup (core/reality-question.ts).
+    130: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_UNICHAIN_HTTPS_URL),
+    137: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_POLYGON_HTTPS_URL),
+    8453: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_BASE_HTTPS_URL),
   },
 } as const;
 
 /**
- * What the core reads with: the read RPCs above and the contract addresses master binds per chain
- * (src/bootstrap/drizzle.js, src/api/side-chain/create-side-chain-api.js). A missing setting is left out here;
- * the read that needs it fails then (core/config.ts), as master's getReadOnlyRpcUrl does for RPCs. The display
- * subgraph URLs are master's displaySubgraph (src/bootstrap/subgraph.js); a missing one fails its query
+ * What the core reads with: the read RPCs above (the court chains', and the Reality.eth chains the question lookup
+ * reads: a missing one makes that lookup unavailable, core/reality-question.ts) and the contract addresses master
+ * binds per chain (src/bootstrap/drizzle.js, src/api/side-chain/create-side-chain-api.js). A missing setting is left
+ * out here; the read that needs it fails then (core/config.ts), as master's getReadOnlyRpcUrl does for RPCs. The
+ * display subgraph URLs are master's displaySubgraph (src/bootstrap/subgraph.js); a missing one fails its query
  * (core/subgraph.ts). The IPFS gateway is master's constant (src/utils/ipfs.js:1): no setting, as on master. The case
  * file service is master's REACT_APP_METAEVIDENCE_URL (src/bootstrap/dataloader.js:212); a missing one fails the case
  * file load (core/casefile.ts).

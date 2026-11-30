@@ -14,6 +14,16 @@ import type { CourtChainId } from "./chains.ts";
 import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
 import type { Dispute } from "./dispute.ts";
 import { fetchFile, isContentAddressed, toHttpUrl, toIpfsPath } from "./ipfs.ts";
+import { getRealityProxy } from "./reality-proxies.ts";
+import {
+  createLookupBudget,
+  fetchRealityQuestion,
+  type InvalidReason,
+  type LookupBudget,
+  type RealityRequest,
+  type UnavailableReason,
+} from "./reality-question.ts";
+import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
 
 /**
  * A dispute's case file: master's getMetaEvidence (src/bootstrap/dataloader.js:200-347, spec 02.3) with the on-chain
@@ -36,14 +46,29 @@ import { fetchFile, isContentAddressed, toHttpUrl, toIpfsPath } from "./ipfs.ts"
  * Load steps (02.3.3, 02.3.4 row 1), as master: the content-address check (core/ipfs.ts, T33#1 included; not
  * content-addressed = the tamper notice at once), the gateway GET (any 2xx body), the legacy key moves, the
  * rulingOptions.type default, then a content-addressed dynamicScriptURI or the tamper notice. A file with a dynamic
- * script is returned as is with `script` set: running the script, the Reality derivation and finishCaseFile on the
- * merged result are later pieces' steps; such a file is not cached here. Otherwise finishCaseFile: sanitizeRulingOptions
- * on a valid file, then the schema; a file that fails the schema gives the tamper notice and `fallback: "schema"`.
+ * script is returned as is with `script` set: running the script and finishCaseFile on the merged result are the
+ * runner's steps; such a file is not cached here. Otherwise finishCaseFile: sanitizeRulingOptions on a valid file, then
+ * the schema; a file that fails the schema gives the tamper notice and `fallback: "schema"`.
  *
- * Cache (storage injected through the session; key prefix `@@kleros/court/case-file/v1`, never the old app's
+ * Registry Reality disputes (getRealityProxy(chainId, arbitrated), core/reality-proxies.ts; master's
+ * dataloader.js:237-243, :313-326): the file's script link is ignored (P12: never fetched or run, never a script step,
+ * content-addressed or not). A case page load of a valid file (master's validity rule) then reads the dispute's
+ * Reality question from the chain (core/reality-question.ts) and derives the ruling options, `realityQuestion` and the
+ * question line from it (core/reality-ruling-options.ts; a file's own `realityQuestion` is replaced, T15#2), and
+ * finishCaseFile runs on the derived file (T13#3). A lookup that fails for a transport reason (an attempt's spent 90 s
+ * deadline included) is tried again every 5 s inside the same 120 s window, with one request budget for the load: only
+ * the lookup, after the service GET while unverifiable (as L3c's loop); never the binding read or the file GET. A
+ * failure a retry cannot change (`invalid`), a missing read RPC or a spent budget ends it at once; then `reality` says
+ * why and the file keeps no ruling options (never the tamper notice; the display is the page's). Card loads read no
+ * question (cards show title and category only) and drop the file's own `realityQuestion`.
+ *
+ * Cache (storage passed in through the session; key prefix `@@kleros/court/case-file/v1`, never the old app's
  * `@@kleros/court/metaevidence/v2`): written only for a ruled dispute whose status is verified, mismatch or no-pointer
  * and whose file passed finishCaseFile with no script pending, with its status, pointer and binding facts; never for
- * unverifiable, throttled, failed or fallback results. Read only for ruled disputes. A cached copy is accepted when its
+ * unverifiable, throttled, failed or fallback results. A registry Reality file is written only by a case page load,
+ * once derived (T01#7: never after a failed lookup), with a mark on the entry, outside the file (T15#2); a cached one
+ * is accepted only with that mark and a derived `realityQuestion` status, and costs no request at all, as on master.
+ * Read only for ruled disputes. A cached copy is accepted when its
  * stored facts name the same chain, KlerosLiquid, dispute id and the caller's fresh `disputes(id).arbitrated`, its
  * stored status agrees with its stored pointer, and its file passes the same steps, sanitize and schema as a fresh one
  * (finishCaseFile, where L5 adds M-B3 for fresh, cached and merged files alike). The logs themselves are not read
@@ -51,9 +76,10 @@ import { fetchFile, isContentAddressed, toHttpUrl, toIpfsPath } from "./ipfs.ts"
  * does not prove them.
  *
  * Exports and the screens that use them (spec):
- * - loadCaseFile, CaseFileRequest, CaseFileLoad, CaseFileStatus, CaseFileFallback, ScriptStep: the case page title,
- *   question, description, attachment, ruling options, evidence display and arbitrable link (06.5, 06.6, 06.11), case
- *   cards (06.2), the Ongoing Cases card (04.7), round history option labels (06.10).
+ * - loadCaseFile, CaseFileRequest, CaseFileLoad, CaseFileStatus, CaseFileFallback, ScriptStep, RealityStep: the case
+ *   page title, question, description, attachment, ruling options, Reality notice inputs, evidence display and
+ *   arbitrable link (06.5, 06.6, 06.11, 03.7), case cards (06.2), the Ongoing Cases card (04.7), round history option
+ *   labels (06.10).
  * - finishCaseFile, CaseFileProblem: here, and the dynamic-script runner and the Reality step on their merged result
  *   (T01#0, T13#3).
  * - TAMPER_NOTICE_TITLE: the case page's tamper-notice check (02.3.7, case-details-card.jsx:532).
@@ -87,6 +113,21 @@ export type CaseFileStatus = BoundStatus | "unverifiable";
 export type CaseFileFallback =
   "schema" | "uri-not-content-addressed" | "script-uri-not-content-addressed" | "retry-window";
 
+/**
+ * What happened to a registry Reality dispute's options (absent for other disputes):
+ * - `derived`: `caseFile` carries the options, `realityQuestion` and question line derived from the chain (fresh or
+ *   from the cache).
+ * - `unavailable` (transport after the window, no read RPC or a spent budget) or `invalid` (chain data failed a check
+ *   a retry cannot change): `caseFile` is the file with no ruling options and `realityQuestion`
+ *   `{status: <outcome>, reason, divergent: false}`.
+ * - `not-looked-up`: a card load; `caseFile` is the file as loaded, its own `realityQuestion` dropped.
+ */
+export type RealityStep =
+  | { readonly outcome: "derived" }
+  | { readonly outcome: "unavailable"; readonly reason: UnavailableReason }
+  | { readonly outcome: "invalid"; readonly reason: InvalidReason }
+  | { readonly outcome: "not-looked-up" };
+
 /** One schema problem; no `field` = the file itself. */
 export interface CaseFileProblem {
   readonly field?: string;
@@ -105,7 +146,7 @@ export interface ScriptStep {
   readonly dynamicScriptURI: string;
   /** The script master fetches: dynamicScriptURI, except Mainnet dispute 1621 (row 4). */
   readonly fetchURI: string;
-  /** Master's injected chain ids: the file's own value, else the page chain (dataloader.js:263-265). */
+  /** The chain ids master passes to the script: the file's own value, else the page chain (dataloader.js:263-265). */
   readonly arbitratorChainID: unknown;
   readonly arbitrableChainID: unknown;
 }
@@ -143,6 +184,8 @@ export interface CaseFileLoad {
   readonly ignoredLogs: number;
   /** Dispute logs of `arbitrated` that passed the local check, when that read answered. */
   readonly disputeLogs?: number;
+  /** Registry Reality disputes only (fallback results aside). */
+  readonly reality?: RealityStep;
 }
 
 /** Master's tamper notice title (dataloader.js:344); the case page compares it exactly (case-details-card.jsx:532). */
@@ -174,9 +217,10 @@ export async function loadCaseFile(
   const serviceUrl = config.metaEvidenceUrl;
   if (!serviceUrl) throw new Error("No case file service configured");
   if (!config.ipfsGateway) throw new Error("No IPFS gateway configured");
+  const entry = getRealityProxy(chainId, dispute.arbitrated);
 
   if (dispute.ruled) {
-    const cached = loadCached(session, chainId, arbitrator, disputeId, dispute.arbitrated);
+    const cached = loadCached(session, chainId, arbitrator, disputeId, dispute.arbitrated, entry !== undefined);
     if (cached !== undefined) return cached;
   }
 
@@ -200,6 +244,7 @@ export async function loadCaseFile(
 
   const { clock } = session;
   const start = clock.now();
+  let budget: LookupBudget | undefined;
   for (let attempt = 0; attempt === 0 || clock.now() - start < RETRY_WINDOW_MS; attempt++) {
     try {
       if (attempt > 0 && (facts === undefined || SERVICE_GET_IN_EVERY_STATUS))
@@ -209,13 +254,53 @@ export async function loadCaseFile(
       if (!isContentAddressed(uri) || text === undefined)
         return result({ caseFile: tamperNotice(), fallback: "uri-not-content-addressed", uri: text });
       const { data } = await fetchFile(toHttpUrl(config, text) as string);
-      const prepared = prepareCaseFile(data, chainId, disputeId);
+      const prepared = prepareCaseFile(data, chainId, disputeId, entry !== undefined);
       if (prepared.fallback !== undefined)
         return result({ caseFile: tamperNotice(), fallback: prepared.fallback, uri: text });
       if (prepared.script !== undefined) return result({ caseFile: prepared.file, script: prepared.script, uri: text });
+      if (entry !== undefined && context === "card") {
+        const finished = finishCaseFile(withoutRealityQuestion(prepared.file));
+        return result({
+          ...finished,
+          uri: text,
+          ...(finished.fallback ? {} : { reality: { outcome: "not-looked-up" } }),
+        });
+      }
+      if (entry !== undefined && isValidCaseFile(prepared.file)) {
+        budget ??= createLookupBudget();
+        const step = await realityStep(config, session, { chainId, disputeId, entry }, prepared.file, budget, start, {
+          beforeRetry: async () => {
+            if (facts === undefined || SERVICE_GET_IN_EVERY_STATUS)
+              answer = await readPointer(serviceUrl, chainId, disputeId);
+          },
+        });
+        const finished = finishCaseFile(step.file);
+        const loaded = result({ ...finished, uri: text, ...(finished.fallback ? {} : { reality: step.reality }) });
+        if (
+          dispute.ruled &&
+          facts !== undefined &&
+          loaded.status !== "unverifiable" &&
+          finished.fallback === undefined &&
+          step.reality.outcome === "derived"
+        )
+          writeCachedEntry(session, chainId, disputeId, {
+            status: loaded.status,
+            pointer: answer.uri,
+            facts,
+            file: finished.caseFile,
+            realityDerived: true,
+          });
+        return loaded;
+      }
       const finished = finishCaseFile(prepared.file);
       const loaded = result({ ...finished, uri: text });
-      if (dispute.ruled && facts !== undefined && loaded.status !== "unverifiable" && finished.fallback === undefined)
+      if (
+        entry === undefined &&
+        dispute.ruled &&
+        facts !== undefined &&
+        loaded.status !== "unverifiable" &&
+        finished.fallback === undefined
+      )
         writeCachedEntry(session, chainId, disputeId, {
           status: loaded.status,
           pointer: answer.uri,
@@ -231,19 +316,23 @@ export async function loadCaseFile(
   return result({ caseFile: tamperNotice(), fallback: "retry-window" });
 }
 
-/** A cached copy that passes every check a fresh file passes; otherwise the entry is removed and undefined. */
+/**
+ * A cached copy that passes every check a fresh file passes (for a registry Reality dispute: the entry's derivation
+ * mark and a derived `realityQuestion` status too); otherwise the entry is removed and undefined.
+ */
 function loadCached(
   session: CaseFileSession,
   chainId: CourtChainId,
   arbitrator: Address,
   disputeId: bigint,
   arbitrated: Address,
+  registry: boolean,
 ): CaseFileLoad | undefined {
   const entry = cachedEntry(session, chainId, arbitrator, disputeId, arbitrated);
   if (entry === undefined) return undefined;
   let finished: ReturnType<typeof finishCaseFile> | undefined;
   try {
-    const prepared = prepareCaseFile(entry.file, chainId, disputeId);
+    const prepared = prepareCaseFile(entry.file, chainId, disputeId, registry);
     if (prepared.fallback === undefined && prepared.script === undefined) finished = finishCaseFile(prepared.file);
   } catch {
     finished = undefined;
@@ -251,6 +340,7 @@ function loadCached(
   if (
     finished === undefined ||
     finished.fallback !== undefined ||
+    (registry && (entry.realityDerived !== true || !isDerivedFile(finished.caseFile))) ||
     !isContentAddressed(entry.facts.metaEvidence.uri) ||
     boundStatus(entry.facts, entry.pointer) !== entry.status
   ) {
@@ -267,7 +357,76 @@ function loadCached(
     fromCache: true,
     ignoredLogs: 0,
     disputeLogs: 1,
+    ...(registry ? { reality: { outcome: "derived" } } : {}),
   };
+}
+
+/** A file whose `realityQuestion` carries a status the derivation sets (core/reality-ruling-options.ts). */
+function isDerivedFile(file: unknown): boolean {
+  const realityQuestion = isPlainObject(file) ? file.realityQuestion : undefined;
+  const status = isPlainObject(realityQuestion) ? realityQuestion.status : undefined;
+  return typeof status === "string" && ["verified", "malformed", "unresolvable"].includes(status);
+}
+
+/** A card's copy of a registry file: its own `realityQuestion` is never used (T15#2). */
+function withoutRealityQuestion(file: unknown): unknown {
+  if (!isPlainObject(file) || !("realityQuestion" in file)) return file;
+  const copy = { ...file };
+  delete copy.realityQuestion;
+  return copy;
+}
+
+/**
+ * The Reality step of a case page load: the lookup (core/reality-question.ts), tried again every 5 s after a transport
+ * failure while less than 120 s have passed since `start` (L3c's window), `beforeRetry` running before each new
+ * attempt; then the derivation. Never throws.
+ */
+async function realityStep(
+  config: CourtConfig,
+  session: CaseFileSession,
+  request: RealityRequest,
+  file: Record<string, unknown>,
+  budget: LookupBudget,
+  start: number,
+  { beforeRetry }: { readonly beforeRetry: () => Promise<void> },
+): Promise<{ file: Record<string, unknown>; reality: RealityStep }> {
+  const { clock } = session;
+  for (let attempt = 0; ; attempt++) {
+    if (attempt > 0) await beforeRetry();
+    const lookup = await fetchRealityQuestion(config, session, request, budget);
+    if (lookup.ok) {
+      const { templateText, questionText, questionId, templateId, invalidText } = lookup.question;
+      const derived = deriveRealityRulingOptions(
+        { templateText, questionText, questionId, templateId, invalidText },
+        request.entry,
+      );
+      return {
+        file: {
+          ...file,
+          rulingOptions: derived.rulingOptions,
+          realityQuestion: derived.realityQuestion,
+          ...(derived.question ? { question: derived.question } : {}),
+        },
+        reality: { outcome: "derived" },
+      };
+    }
+    const done = lookup.failure === "invalid" || !lookup.retry;
+    if (!done) await clock.sleep(RETRY_WAIT_MS);
+    if (done || clock.now() - start >= RETRY_WINDOW_MS) {
+      const reality: RealityStep =
+        lookup.failure === "invalid"
+          ? { outcome: "invalid", reason: lookup.reason }
+          : { outcome: "unavailable", reason: lookup.reason };
+      return {
+        file: {
+          ...file,
+          rulingOptions: { type: "single-select", titles: [] },
+          realityQuestion: { status: lookup.failure, reason: lookup.reason, divergent: false },
+        },
+        reality,
+      };
+    }
+  }
 }
 
 /** Rule 5: the status of a bound file from the service's pointer. */
@@ -326,13 +485,15 @@ function pointerUri(answer: PointerAnswer, chainId: CourtChainId, disputeId: big
 
 /**
  * Master's steps after the gateway GET (dataloader.js:219-239): the legacy key moves, the rulingOptions.type default
- * and the dynamicScriptURI check, on the parsed body in place. loadCaseFile's loop retries a body that is null or
- * undefined, or whose `rulingOptions` is truthy and not an object, as it retries a failed GET.
+ * and the dynamicScriptURI check (not for a registry Reality dispute, P12), on the parsed body in place. loadCaseFile's
+ * loop retries a body that is null or undefined, or whose `rulingOptions` is truthy and not an object, as it retries a
+ * failed GET.
  */
 function prepareCaseFile(
   data: unknown,
   chainId: CourtChainId,
   disputeId: bigint,
+  registry: boolean,
 ): { file: unknown; fallback?: "script-uri-not-content-addressed"; script?: ScriptStep } {
   if (data === null || data === undefined)
     throw new TypeError(`Cannot read properties of ${data} (reading '${LEGACY_KEYS[0][0]}')`);
@@ -351,7 +512,7 @@ function prepareCaseFile(
       throw new TypeError(`Cannot create property 'type' on ${typeof rulingOptions} '${String(rulingOptions)}'`);
     (rulingOptions as Record<string, unknown>).type = "single-select";
   }
-  if (file.dynamicScriptURI) {
+  if (file.dynamicScriptURI && !registry) {
     if (!isContentAddressed(file.dynamicScriptURI)) return { file, fallback: "script-uri-not-content-addressed" };
     const dynamicScriptURI = file.dynamicScriptURI as string;
     return {
