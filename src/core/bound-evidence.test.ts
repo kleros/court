@@ -5,7 +5,7 @@ import { createCaseFileSession, type CaseFileSession } from "./binding.ts";
 import { loadCaseFile } from "./casefile.ts";
 import type { CourtConfig } from "./config.ts";
 import { readDispute } from "./dispute.ts";
-import { loadBoundEvidence } from "./evidence.ts";
+import { loadBoundEvidence, loadEvidencePage } from "./evidence.ts";
 import { fakeClock, memoryStorage, serveHttp, type HttpAnswer } from "./testing/http-fixture.ts";
 import {
   ZERO_TOPIC,
@@ -117,6 +117,10 @@ function world(options: WorldOptions = {}) {
 
 const dispute = (ruled = false) => ({ arbitrated: ARBITRABLE, ruled });
 
+/** The list entry an item of the bound list comes from: the item without its state and file outcome. */
+const entryOf = (item: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(item).filter(([key]) => !["state", "evidenceJSON", "error"].includes(key)));
+
 beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
@@ -127,7 +131,7 @@ afterEach(() => {
 });
 
 describe("loadBoundEvidence (rule 7)", () => {
-  it("lists the bound group's Evidence logs in chain order; matching rows add their time and sender", async () => {
+  it("lists the bound group's Evidence logs newest first; matching rows add their time and sender", async () => {
     const logs = [
       ...binding(),
       evidence(E1, ALICE, 50),
@@ -143,32 +147,42 @@ describe("loadBoundEvidence (rule 7)", () => {
     ];
     const { chain, config, getLogs, http, session } = world({ logs, rows });
     const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+    const items = [
+      {
+        state: "loaded",
+        evidenceJSON: { title: "three" },
+        uri: E3,
+        submittedAt: undefined,
+        submittedBy: ALICE,
+        hasSubgraphRow: false,
+        log: { blockNumber: 301n, logIndex: 0, transactionHash: topic(301000n) },
+      },
+      {
+        state: "loaded",
+        evidenceJSON: { title: "two", fileURI: "/ipfs/x/file.pdf" },
+        uri: E2,
+        submittedAt: "1700000300",
+        submittedBy: rows[0]?.sender,
+        hasSubgraphRow: true,
+        log: { blockNumber: 300n, logIndex: 0, transactionHash: topic(300000n) },
+      },
+      {
+        state: "loaded",
+        evidenceJSON: { title: "one" },
+        uri: E1,
+        submittedAt: "1700000050",
+        submittedBy: ALICE,
+        hasSubgraphRow: true,
+        log: { blockNumber: 50n, logIndex: 0, transactionHash: topic(50000n) },
+      },
+    ];
     expect(result).toEqual({
       status: "bound",
       evidenceGroupId: 9n,
-      items: [
-        {
-          evidenceJSON: { title: "one" },
-          submittedAt: "1700000050",
-          submittedBy: ALICE,
-          hasSubgraphRow: true,
-          log: { blockNumber: 50n, logIndex: 0, transactionHash: topic(50000n) },
-        },
-        {
-          evidenceJSON: { title: "two", evidence: "/ipfs/x/file.pdf", fileURI: "/ipfs/x/file.pdf" },
-          submittedAt: "1700000300",
-          submittedBy: rows[0]?.sender,
-          hasSubgraphRow: true,
-          log: { blockNumber: 300n, logIndex: 0, transactionHash: topic(300000n) },
-        },
-        {
-          evidenceJSON: { title: "three" },
-          submittedAt: undefined,
-          submittedBy: ALICE,
-          hasSubgraphRow: false,
-          log: { blockNumber: 301n, logIndex: 0, transactionHash: topic(301000n) },
-        },
-      ],
+      entries: items.map(entryOf),
+      pageCount: 1,
+      page: 1,
+      items,
       rowsWithoutLog: [rows[2]],
       logsWithoutRow: 1,
       ignoredLogs: 0,
@@ -203,12 +217,21 @@ describe("loadBoundEvidence (rule 7)", () => {
     });
   });
 
-  it("drops a chain URI that is not content-addressed with master's console line", async () => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { config, session } = world({ logs: [...binding(), evidence("https://example.com/e.json", ALICE, 300)] });
+  it("keeps a chain URI that is not content-addressed as a not-content-addressed item in its place, unfetched", async () => {
+    const { config, http, session } = world({
+      logs: [...binding(), evidence(E1, ALICE, 301), evidence("https://example.com/e.json", ALICE, 300)],
+    });
     const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
-    expect(result).toMatchObject({ status: "bound", items: [], logsWithoutRow: 1 });
-    expect(consoleError).toHaveBeenCalledWith("Evidence URI is not content-addressed: https://example.com/e.json");
+    expect(result).toMatchObject({
+      status: "bound",
+      items: [
+        { state: "loaded", uri: E1 },
+        { state: "not-content-addressed", uri: "https://example.com/e.json", submittedBy: ALICE },
+      ],
+      logsWithoutRow: 2,
+    });
+    expect(result.items).toHaveLength(2);
+    expect(http.files).toEqual([url(E1)]);
   });
 
   it("an evidence read throttled twice: unverifiable, master's subgraph list; 2 eth_getLogs for the evidence", async () => {
@@ -220,18 +243,24 @@ describe("loadBoundEvidence (rule 7)", () => {
       },
     });
     const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
+    const items = [
+      {
+        state: "loaded",
+        evidenceJSON: { title: "two", fileURI: "/ipfs/x/file.pdf" },
+        uri: E2,
+        submittedAt: "2",
+        submittedBy: BOB,
+        hasSubgraphRow: true,
+      },
+    ];
     expect(result).toEqual({
       status: "unverifiable",
       reason: "throttled",
       evidenceGroupId: 9n,
-      items: [
-        {
-          evidenceJSON: { title: "two", evidence: "/ipfs/x/file.pdf", fileURI: "/ipfs/x/file.pdf" },
-          submittedAt: "2",
-          submittedBy: BOB,
-          hasSubgraphRow: true,
-        },
-      ],
+      entries: items.map(entryOf),
+      pageCount: 1,
+      page: 1,
+      items,
       rowsWithoutLog: [],
       logsWithoutRow: 0,
       ignoredLogs: 0,
@@ -242,7 +271,7 @@ describe("loadBoundEvidence (rule 7)", () => {
     expect(getLogs()).toBe(4);
   });
 
-  it("keeps at most 100 evidence file GETs in flight, starts the first 100 together and keeps chain order", async () => {
+  it("keeps at most 6 evidence file GETs in flight; page 1 holds the 100 newest of 150 logs, page 2 the other 50", async () => {
     const uris = Array.from({ length: 150 }, (_, n) => `/ipfs/${CID_C}/${n}.json`);
     const logs = [
       ...binding(),
@@ -270,14 +299,19 @@ describe("loadBoundEvidence (rule 7)", () => {
         inflight.peak = Math.max(inflight.peak, ++inflight.open);
         await new Promise((resolve) => setTimeout(resolve, 0));
         inflight.open--;
-        return Response.json({ n: Number(n) });
+        return Response.json({ title: Number(n) });
       }),
     );
     const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
-    expect(result.status).toBe("bound");
-    expect(inflight).toEqual({ open: 0, peak: 100, gets: 150 });
-    expect(result.items.map((item) => ("evidenceJSON" in item ? item.evidenceJSON : item))).toEqual(
-      uris.map((_, n) => ({ n })),
+    expect(result).toMatchObject({ status: "bound", page: 1, pageCount: 2 });
+    expect(inflight).toEqual({ open: 0, peak: 6, gets: 100 });
+    expect(result.items.map((item) => (item.state === "loaded" ? item.evidenceJSON : item))).toEqual(
+      Array.from({ length: 100 }, (_, i) => ({ title: 149 - i })),
+    );
+    const second = await loadEvidencePage(config, result, 2);
+    expect(inflight).toEqual({ open: 0, peak: 6, gets: 150 });
+    expect(second.map((item) => (item.state === "loaded" ? item.evidenceJSON : item))).toEqual(
+      Array.from({ length: 50 }, (_, i) => ({ title: 49 - i })),
     );
   });
 
@@ -305,15 +339,23 @@ describe("loadBoundEvidence (rule 7)", () => {
       expect(result).toMatchObject({ status: "unverifiable", reason: "range-error", possiblyIncomplete: true });
     });
 
-    it("marks a list of 100 rows, counted before URIs that are not content-addressed are dropped", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    it("marks a list of 100 rows; a URI that is not content-addressed is an item of it", async () => {
       const { config, session } = world({
         rows: [...rows(99), row("https://example.com/e.json", BOB, "99")],
         chain: failOn(topic0.Evidence, providerErrors.throttled),
       });
       const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
       expect(result).toMatchObject({ status: "unverifiable", reason: "throttled", possiblyIncomplete: true });
-      expect(result.items).toHaveLength(99);
+      expect(result.items).toHaveLength(100);
+      expect(result.items.filter((item) => item.state === "not-content-addressed")).toEqual([
+        {
+          state: "not-content-addressed",
+          uri: "https://example.com/e.json",
+          submittedAt: "99",
+          submittedBy: BOB,
+          hasSubgraphRow: true,
+        },
+      ]);
     });
 
     it("leaves a list of 99 rows unmarked when the read failed for another reason", async () => {
@@ -431,25 +473,33 @@ describe("loadBoundEvidence (rule 7)", () => {
     const storage = memoryStorage();
     const { chain, config, getLogs, http, session } = world({ logs, rows, storage, ruled: true });
     const result = await loadBoundEvidence(config, session, 1, 7n, dispute(true));
+    const items = [
+      {
+        state: "loaded",
+        evidenceJSON: { title: "three" },
+        uri: E3,
+        submittedAt: undefined,
+        submittedBy: ALICE,
+        hasSubgraphRow: false,
+        log: { blockNumber: 301n, logIndex: 0, transactionHash: topic(301000n) },
+      },
+      {
+        state: "loaded",
+        evidenceJSON: { title: "one" },
+        uri: E1,
+        submittedAt: "1700000050",
+        submittedBy: ALICE,
+        hasSubgraphRow: true,
+        log: { blockNumber: 50n, logIndex: 0, transactionHash: topic(50000n) },
+      },
+    ];
     expect(result).toEqual({
       status: "bound",
       evidenceGroupId: 9n,
-      items: [
-        {
-          evidenceJSON: { title: "one" },
-          submittedAt: "1700000050",
-          submittedBy: ALICE,
-          hasSubgraphRow: true,
-          log: { blockNumber: 50n, logIndex: 0, transactionHash: topic(50000n) },
-        },
-        {
-          evidenceJSON: { title: "three" },
-          submittedAt: undefined,
-          submittedBy: ALICE,
-          hasSubgraphRow: false,
-          log: { blockNumber: 301n, logIndex: 0, transactionHash: topic(301000n) },
-        },
-      ],
+      entries: items.map(entryOf),
+      pageCount: 1,
+      page: 1,
+      items,
       rowsWithoutLog: [rows[1]],
       logsWithoutRow: 1,
       ignoredLogs: 0,

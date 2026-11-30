@@ -4,7 +4,9 @@ import type { CourtConfig } from "./config.ts";
 import { loadEvidence } from "./evidence.ts";
 
 // Expected values are written from master's evidenceFetcher and normalizeEvidenceJSON
-// (src/bootstrap/dataloader.js:412-483); a live subgraph and gateway are the lab stage's oracle, not this file's.
+// (src/bootstrap/dataloader.js:412-483) as the evidence-page rules (a)-(f) change them
+// (newest first, one page, item states, the card's fields, the 65,536-byte cap, 6 GETs at a time); a live subgraph and
+// gateway are the lab stage's oracle, not this file's.
 
 const GATEWAY = "http://gateway.invalid";
 const SUBGRAPH = "http://subgraph.invalid/1";
@@ -33,7 +35,7 @@ function serve(rows: unknown[], files: Record<string, Answer> = {}) {
       return Response.json({ data: { dispute: { evidenceGroup: { evidence: rows } } } });
     }
     gets.push(url);
-    expect(init).toEqual({ headers: { Accept: "application/json, text/plain, */*" } });
+    expect(init).toEqual({ headers: { Accept: "application/json, text/plain, */*" }, signal: expect.any(AbortSignal) });
     const answer = files[url];
     if (answer === undefined) throw new Error(`unexpected GET ${url}`);
     if (answer === "network error") throw new TypeError("Failed to fetch");
@@ -52,21 +54,35 @@ afterEach(() => {
 });
 
 describe("loadEvidence", () => {
-  it("fetches each file from the gateway and keeps the subgraph's order and fields", async () => {
+  it("fetches each file from the gateway, lists newest first by submittedAt and keeps the card's fields", async () => {
     const a = { title: "A", description: "first", fileURI: "/ipfs/x/a.pdf", fileTypeExtension: "pdf" };
     const b = { name: "B", description: "second" };
-    const { gets } = serve([row(`/ipfs/${CID_A}/evidence.json`, BOB, "1700000100"), row(`ipfs://${CID_B}`)], {
+    const { gets } = serve([row(`ipfs://${CID_B}`), row(`/ipfs/${CID_A}/evidence.json`, BOB, "1700000100")], {
       [`${GATEWAY}/ipfs/${CID_A}/evidence.json`]: file(a),
       [`${GATEWAY}/ipfs/${CID_B}`]: file(b),
     });
     expect(await loadEvidence(config, 1, 7n)).toEqual([
-      { evidenceJSON: a, submittedAt: "1700000100", submittedBy: BOB },
-      { evidenceJSON: b, submittedAt: "1700000000", submittedBy: ALICE },
+      {
+        state: "loaded",
+        evidenceJSON: a,
+        uri: `/ipfs/${CID_A}/evidence.json`,
+        submittedAt: "1700000100",
+        submittedBy: BOB,
+        hasSubgraphRow: true,
+      },
+      {
+        state: "loaded",
+        evidenceJSON: b,
+        uri: `ipfs://${CID_B}`,
+        submittedAt: "1700000000",
+        submittedBy: ALICE,
+        hasSubgraphRow: true,
+      },
     ]);
     expect(gets).toEqual([`${GATEWAY}/ipfs/${CID_A}/evidence.json`, `${GATEWAY}/ipfs/${CID_B}`]);
   });
 
-  it("drops a URI that is not content-addressed (T33#1 dot-segments included) with master's console line, unfetched and uncounted", async () => {
+  it("keeps a URI that is not content-addressed (T33#1 dot-segments included) as a not-content-addressed item in its place, unfetched; a URI that is not text is undecodable", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const dot = `/ipfs/${CID_A}/../../ipns/example.invalid`;
     const { gets } = serve(
@@ -80,32 +96,39 @@ describe("loadEvidence", () => {
       ],
       { [`${GATEWAY}/ipfs/${CID_A}`]: file({ name: "kept" }) },
     );
-    expect(await loadEvidence(config, 1, 7n)).toEqual([
-      { evidenceJSON: { name: "kept" }, submittedAt: "1700000000", submittedBy: ALICE },
+    const items = await loadEvidence(config, 1, 7n);
+    expect(items.map((item) => [item.state, item.uri, item.submittedBy])).toEqual([
+      ["not-content-addressed", "https://example.com/evidence.json", ALICE],
+      ["loaded", `/ipfs/${CID_A}`, ALICE],
+      ["not-content-addressed", dot, ALICE],
+      ["not-content-addressed", "/ipns/k51qzi5uqu5dgutdk6i1ynyzg", ALICE],
+      ["undecodable", undefined, ALICE],
+      ["undecodable", undefined, undefined],
     ]);
+    expect(items[1]).toMatchObject({ evidenceJSON: { name: "kept" } });
     expect(gets).toEqual([`${GATEWAY}/ipfs/${CID_A}`]);
-    expect(consoleError.mock.calls).toEqual([
-      ["Evidence URI is not content-addressed: https://example.com/evidence.json"],
-      [`Evidence URI is not content-addressed: ${dot}`],
-      ["Evidence URI is not content-addressed: /ipns/k51qzi5uqu5dgutdk6i1ynyzg"],
-      ["Evidence URI is not content-addressed: null"],
-      ["Evidence URI is not content-addressed: undefined"],
-    ]);
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
-  it("drops a URI that cannot be turned into text and still loads the other rows, as master's catch does", async () => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  it("a URI that cannot be turned into text is an undecodable item; the other rows load", async () => {
     // The subgraph answer is JSON, so `{"toString":null}` reaches the row as an object whose toString is not callable.
     serve([row({ toString: null }), row(`/ipfs/${CID_A}`, BOB)], {
       [`${GATEWAY}/ipfs/${CID_A}`]: file({ name: "valid" }),
     });
     expect(await loadEvidence(config, 1, 7n)).toEqual([
-      { evidenceJSON: { name: "valid" }, submittedAt: "1700000000", submittedBy: BOB },
+      { state: "undecodable", uri: undefined, submittedAt: "1700000000", submittedBy: ALICE, hasSubgraphRow: true },
+      {
+        state: "loaded",
+        evidenceJSON: { name: "valid" },
+        uri: `/ipfs/${CID_A}`,
+        submittedAt: "1700000000",
+        submittedBy: BOB,
+        hasSubgraphRow: true,
+      },
     ]);
-    expect(consoleError.mock.calls).toEqual([["Cannot convert object to primitive value"]]);
   });
 
-  it("turns a failed GET into an error item with master's text, in place", async () => {
+  it("turns a failed GET into a failed item with master's text, in place", async () => {
     const url = (n: number) => `${GATEWAY}/ipfs/${CID_A}/${n}.json`;
     serve(
       [1, 2, 3, 4].map((n) => row(`/ipfs/${CID_A}/${n}.json`, ALICE, `${1700000000 + n}`)),
@@ -116,24 +139,31 @@ describe("loadEvidence", () => {
         [url(4)]: file({ name: "ok" }),
       },
     );
+    const at = (n: number) => ({
+      uri: `/ipfs/${CID_A}/${n}.json`,
+      submittedAt: `${1700000000 + n}`,
+      submittedBy: ALICE,
+    });
     expect(await loadEvidence(config, 1, 7n)).toEqual([
+      { state: "loaded", evidenceJSON: { name: "ok" }, ...at(4), hasSubgraphRow: true },
       {
-        error: `Request failed with status code 404. Requested URI: ${url(1)}`,
-        submittedAt: "1700000001",
-        submittedBy: ALICE,
-      },
-      { error: `Network Error. Requested URI: ${url(2)}`, submittedAt: "1700000002", submittedBy: ALICE },
-      {
+        state: "failed",
         error: `HTTP Error: Unable to fetch file at ${url(3)}. Returned status code 206. Requested URI: ${url(3)}`,
-        submittedAt: "1700000003",
-        submittedBy: ALICE,
+        ...at(3),
+        hasSubgraphRow: true,
       },
-      { evidenceJSON: { name: "ok" }, submittedAt: "1700000004", submittedBy: ALICE },
+      { state: "failed", error: `Network Error. Requested URI: ${url(2)}`, ...at(2), hasSubgraphRow: true },
+      {
+        state: "failed",
+        error: `Request failed with status code 404. Requested URI: ${url(1)}`,
+        ...at(1),
+        hasSubgraphRow: true,
+      },
     ]);
   });
 
-  it("turns a file above the 24 MiB per-file cap into an error item and loads the others", async () => {
-    const CAP = 24 * 1024 * 1024;
+  it("turns a file above the 65,536-byte evidence file cap into a too-large item and loads the others", async () => {
+    const CAP = 65_536;
     const big = `${GATEWAY}/ipfs/${CID_A}/big.json`;
     const small = `${GATEWAY}/ipfs/${CID_B}`;
     serve([row(`/ipfs/${CID_A}/big.json`), row(`/ipfs/${CID_B}`, BOB)], { [small]: { body: '{"title":"small"}' } });
@@ -145,46 +175,50 @@ describe("loadEvidence", () => {
         String(input) === big ? new Response(bigBody) : inner(input, init),
       ),
     );
-    // Compared by summary: a failing comparison must never print a 24 MiB value.
-    const items = await loadEvidence(config, 1, 7n);
-    expect(items.map((item) => ("error" in item ? item : { ...item, evidenceJSON: typeof item.evidenceJSON }))).toEqual(
-      [
-        {
-          error: `File larger than ${CAP} bytes. Requested URI: ${big}`,
-          submittedAt: "1700000000",
-          submittedBy: ALICE,
-        },
-        { evidenceJSON: "object", submittedAt: "1700000000", submittedBy: BOB },
-      ],
-    );
-    expect("evidenceJSON" in (items[1] as object) && (items[1] as { evidenceJSON: unknown }).evidenceJSON).toEqual({
-      title: "small",
-    });
+    expect(await loadEvidence(config, 1, 7n)).toEqual([
+      {
+        state: "too-large",
+        uri: `/ipfs/${CID_A}/big.json`,
+        submittedAt: "1700000000",
+        submittedBy: ALICE,
+        hasSubgraphRow: true,
+      },
+      {
+        state: "loaded",
+        evidenceJSON: { title: "small" },
+        uri: `/ipfs/${CID_B}`,
+        submittedAt: "1700000000",
+        submittedBy: BOB,
+        hasSubgraphRow: true,
+      },
+    ]);
   });
 
-  it("keeps at most 100 file GETs in flight, starts the first 100 together and keeps the subgraph's order", async () => {
+  it("keeps at most 6 file GETs in flight, starts the first 6 together and lists the first 100 of 150 rows", async () => {
     const uris = Array.from({ length: 150 }, (_, n) => `/ipfs/${CID_A}/${n}.json`);
     const rows = uris.map((uri) => row(uri));
-    const inflight = { open: 0, peak: 0, gets: 0 };
+    const inflight = { open: 0, peak: 0, gets: 0, firstTick: 0 };
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof globalThis.fetch>(async (input, init) => {
         if (init?.method === "POST") return Response.json({ data: { dispute: { evidenceGroup: { evidence: rows } } } });
         inflight.gets++;
         inflight.peak = Math.max(inflight.peak, ++inflight.open);
+        if (inflight.gets <= 6) inflight.firstTick = inflight.open;
         await new Promise((resolve) => setTimeout(resolve, 0));
         inflight.open--;
-        return Response.json({ n: Number(/\/(\d+)\.json$/.exec(String(input))?.[1]) });
+        return Response.json({ title: Number(/\/(\d+)\.json$/.exec(String(input))?.[1]) });
       }),
     );
     const items = await loadEvidence(config, 1, 7n);
-    expect(inflight).toEqual({ open: 0, peak: 100, gets: 150 });
-    expect(items.map((item) => ("evidenceJSON" in item ? item.evidenceJSON : item))).toEqual(
-      uris.map((_, n) => ({ n })),
+    expect(inflight).toEqual({ open: 0, peak: 6, gets: 100, firstTick: 6 });
+    expect(items.map((item) => (item.state === "loaded" ? item.evidenceJSON : item))).toEqual(
+      uris.slice(0, 100).map((_, n) => ({ title: n })),
     );
+    expect(items.map((item) => item.uri)).toEqual(uris.slice(0, 100));
   });
 
-  it("copies a PoH `evidence` field into `fileURI` only when fileURI is not truthy (normalizeEvidenceJSON)", async () => {
+  it("copies a PoH `evidence` field into `fileURI` only when fileURI is not truthy (normalizeEvidenceJSON), keeping the card's fields", async () => {
     const bodies = [
       { name: "PoH", evidence: "/ipfs/QmPoH/video.mp4" },
       { name: "both", evidence: "/ipfs/QmE", fileURI: "/ipfs/QmF" },
@@ -197,16 +231,16 @@ describe("loadEvidence", () => {
       Object.fromEntries(bodies.map((body, n) => [`${GATEWAY}/ipfs/${CID_A}/${n}.json`, file(body)])),
     );
     const files = await loadEvidence(config, 1, 7n);
-    expect(files.map((item) => ("evidenceJSON" in item ? item.evidenceJSON : item.error))).toEqual([
-      { name: "PoH", evidence: "/ipfs/QmPoH/video.mp4", fileURI: "/ipfs/QmPoH/video.mp4" },
-      { name: "both", evidence: "/ipfs/QmE", fileURI: "/ipfs/QmF" },
-      { name: "empty fileURI", evidence: "/ipfs/QmE", fileURI: "/ipfs/QmE" },
-      { name: "no file", evidence: "" },
-      ["evidence", "array"],
+    expect(files.map((item) => (item.state === "loaded" ? item.evidenceJSON : item.state))).toEqual([
+      { name: "PoH", fileURI: "/ipfs/QmPoH/video.mp4" },
+      { name: "both", fileURI: "/ipfs/QmF" },
+      { name: "empty fileURI", fileURI: "/ipfs/QmE" },
+      { name: "no file" },
+      "invalid",
     ]);
   });
 
-  it("keeps a body that is not JSON as its text, an empty body as '', and JSON non-objects as they are", async () => {
+  it("a body that is not JSON (an empty one included) is a not-json item; JSON that is not an object is invalid", async () => {
     const url = (n: number) => `${GATEWAY}/ipfs/${CID_A}/${n}`;
     serve(
       [0, 1, 2, 3].map((n) => row(`${CID_A}/${n}`)),
@@ -218,12 +252,7 @@ describe("loadEvidence", () => {
       },
     );
     const files = await loadEvidence(config, 1, 7n);
-    expect(files.map((item) => ("evidenceJSON" in item ? item.evidenceJSON : item.error))).toEqual([
-      "<html>Welcome to the root!</html>",
-      "",
-      null,
-      42,
-    ]);
+    expect(files.map((item) => item.state)).toEqual(["not-json", "not-json", "invalid", "invalid"]);
   });
 
   it("returns an empty list for a dispute without evidence", async () => {

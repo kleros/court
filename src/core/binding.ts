@@ -42,7 +42,8 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
  * 4. None at or before is unverifiable. The read still returns the binding Dispute log (`disputeLogFacts`): no case
  *    file is bound, and only the evidence list uses it (rule 7).
  * 7. Evidence = Evidence logs of `arbitrated` with topics [Evidence, KlerosLiquid, evidenceGroupID], full range, for
- *    the group of the binding Dispute log.
+ *    the group of the binding Dispute log. A URI over EVIDENCE_URI_MAX_LENGTH bytes is not decoded (its log is kept,
+ *    with no URI text).
  *
  * Caps (per dispute and page session, failed and throttled requests included; a binding attempt is at most 2
  * eth_getLogs, and within one read a Dispute read that succeeded is not sent again by its second attempt):
@@ -65,6 +66,7 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
  * - BindingFacts, LogPosition, UnverifiableReason, ReadContext: their results.
  * - readBinding, readEvidenceLogs, cachedEntry, writeCachedEntry, BindingRead, DisputeLogFacts, EvidenceRead,
  *   EvidenceLog: used by core/casefile.ts and core/evidence.ts only (not re-exported by core/index.ts).
+ * - EVIDENCE_URI_MAX_LENGTH: core/evidence.ts (re-exported there).
  * - rangeLimitSeen: core/evidence.ts only (the list's "possibly incomplete" mark; not re-exported).
  * - logClient, classifyLogError, isHexData: also the Reality question lookup's reads (core/reality-question.ts; not
  *   re-exported).
@@ -80,6 +82,11 @@ const MAX_ATTEMPTS = 2;
  * bytes, over the 1,221 MetaEvidence logs of every arbitrable with a dispute there.
  */
 const LOG_DATA_MAX_BYTES = 64 * 1024;
+/**
+ * Longest evidence URI the Evidence read decodes and holds, in bytes, and the longest evidence URI and gateway URL
+ * core/evidence.ts fetches, in characters (EVIDENCE PAGES (e)).
+ */
+export const EVIDENCE_URI_MAX_LENGTH = 8_192;
 /** Wait before a second attempt: the first retry delay of master's chain log reads (src/temp/reality-question.js:44). */
 const RETRY_DELAY_MS = 500;
 /** Per-request timeout of master's chain log reads (src/temp/reality-question.js:41). */
@@ -152,8 +159,8 @@ export type BindingRead =
 export interface EvidenceLog extends LogPosition {
   /** `_party`, lowercase hex. */
   readonly party: string;
-  /** `_evidence`, the evidence file URI as emitted. */
-  readonly uri: string;
+  /** `_evidence`, the evidence file URI as emitted; undefined when longer than EVIDENCE_URI_MAX_LENGTH bytes (not decoded). */
+  readonly uri: string | undefined;
 }
 
 export type EvidenceRead =
@@ -468,7 +475,7 @@ async function evidenceAttempts(
     try {
       // Full range: evidence can predate the dispute.
       const raw = await getLogs(client, { address: facts.arbitrated, topics, fromBlock: "0x0", toBlock: "latest" });
-      const checked = checkLogs(raw, facts.arbitrated, topics, 4, decodeStringData);
+      const checked = checkLogs(raw, facts.arbitrated, topics, 4, decodeEvidenceData);
       // Rule 7: a requested Evidence log that fails the check is ignored and counted; the list stays bound.
       const logs = checked.logs
         .map(({ blockNumber, logIndex, transactionHash, topics: logTopics, text }) => ({
@@ -660,12 +667,30 @@ function decodeDisputeData(data: Hex): { metaEvidenceId: bigint; evidenceGroupId
  * to a whole word or none, nothing after); undefined (rejected) otherwise.
  */
 function decodeStringData(data: Hex): { text: string } | undefined {
+  if (stringLength(data) === undefined) return undefined;
+  const [text] = decodeAbiParameters([{ type: "string" }], data);
+  return { text };
+}
+
+/** The byte length of the string in string data whose shape passes decodeStringData's check; else undefined. */
+function stringLength(data: Hex): bigint | undefined {
   const bytes = size(data);
   if (bytes < 64 || BigInt(`0x${data.slice(2, 66)}`) !== 32n) return undefined;
   const length = BigInt(`0x${data.slice(66, 130)}`);
   if (length > BigInt(bytes - 64) || bytes > 64 + Math.ceil(Number(length) / 32) * 32) return undefined;
-  const [text] = decodeAbiParameters([{ type: "string" }], data);
-  return { text };
+  return length;
+}
+
+/**
+ * Evidence data: decodeStringData, except that a URI longer than EVIDENCE_URI_MAX_LENGTH bytes (the length word, in
+ * UTF-8 bytes) is not decoded and its text is undefined (EVIDENCE PAGES (e)), so the read holds at most that much text
+ * per log. A URI over that many characters is always over that many bytes; one of fewer characters but more bytes
+ * (text outside ASCII) is refused as well.
+ */
+function decodeEvidenceData(data: Hex): { text: string | undefined } | undefined {
+  const length = stringLength(data);
+  if (length === undefined) return undefined;
+  return length > BigInt(EVIDENCE_URI_MAX_LENGTH) ? { text: undefined } : decodeStringData(data);
 }
 
 /** Orders logs by block, then log index. */

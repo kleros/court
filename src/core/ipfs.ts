@@ -15,9 +15,12 @@ import type { CourtConfig } from "./config.ts";
  * - isContentAddressed: the attachment enable rule (06.7, with isSafeNavigationUrl); loadPolicy (05.6) and
  *   loadEvidence (06.8) here; later the case file and dynamic script URI checks (02.3.3, 02.3.4).
  * - isSafeNavigationUrl: the attachment enable rule (06.7); the evidence display iframe and arbitrable link (06.6, 02.2).
- * - fetchFile, GatewayFile, MAX_FILE_BYTES: loadPolicy and loadEvidence here; the case file service and gateway GETs (core/casefile.ts,
+ * - fetchFile, GatewayFile, MAX_FILE_BYTES: loadPolicy here; the case file service and gateway GETs (core/casefile.ts,
  *   02.3.3); later the dynamic script GET (02.3.4).
- * - isFileTooLarge: the case file GET's stop on a file above the cap (core/casefile.ts).
+ * - fetchFileText, FetchFileOptions, parseJsonLikeAxios: the evidence file GETs (core/evidence.ts), with their own cap
+ *   and timeout.
+ * - isFileTooLarge: the case file GET's stop on a file above the cap (core/casefile.ts); the evidence too-large item
+ *   (core/evidence.ts).
  * - toIpfsPath: the pointer comparison of core/casefile.ts (S-B-bind, 02.3.3).
  */
 
@@ -110,6 +113,18 @@ export const MAX_FILE_BYTES = 24 * 1024 * 1024;
 /** axios's default Accept header (axios 1.5.1 lib/defaults/index.js:149), which master's axios.get sends. */
 const AXIOS_ACCEPT = "application/json, text/plain, */*";
 
+/** Opt-in limits of one fetchFile call (core/evidence.ts); without them a call is as described at fetchFile. */
+export interface FetchFileOptions {
+  /**
+   * The most bytes read of a 2xx body, instead of MAX_FILE_BYTES: a 2xx answer declaring a longer Content-Length is
+   * refused before its body is read, and the stream is cancelled once it passes this. A body of any other status keeps
+   * MAX_FILE_BYTES.
+   */
+  readonly maxBytes?: number;
+  /** Passed to fetch, so aborting it ends the request and the body download (a `Network Error`). */
+  readonly signal?: AbortSignal;
+}
+
 /**
  * A GET as master's axios.get does it (axios 1.5.1, master's lockfile; browser XHR adapter, default config), with
  * fetch: same Accept header; resolves for any 2xx (master's callers then refuse anything but 200); rejects with axios's
@@ -117,30 +132,56 @@ const AXIOS_ACCEPT = "application/json, text/plain, */*";
  * when the request or the body download fails (lib/adapters/xhr.js:163); no timeout (axios's default 0). The body is
  * decoded as XHR's responseText decodes it (see decodeLikeXhr) and parsed as JSON whatever its content type; a body
  * that is not JSON comes back as the string itself, an empty body as "" (lib/defaults/index.js:102-121, transitional
- * silentJSONParsing and forcedJSONParsing). T22#2: a body longer than MAX_FILE_BYTES is not read past the cap (the
- * download is cancelled) and rejects with `File larger than <cap> bytes`, so memory stays bounded whatever the size;
- * for a 2xx status that error is final (isFileTooLarge), since the same address gives the same bytes again.
+ * silentJSONParsing and forcedJSONParsing). T22#2: a body longer than MAX_FILE_BYTES (or options.maxBytes for a 2xx
+ * body) is not read past the cap (the download is cancelled) and rejects with `File larger than <cap> bytes`, so
+ * memory stays bounded whatever the size; for a 2xx status that error is final (isFileTooLarge), since the same
+ * address gives the same bytes again.
  */
-export async function fetchFile(url: string): Promise<GatewayFile> {
+export async function fetchFile(url: string, options: FetchFileOptions = {}): Promise<GatewayFile> {
+  const { status, text } = await fetchFileText(url, options);
+  return { status, data: parseLikeAxios(text) };
+}
+
+/** fetchFile without the JSON step: the status and the body decoded as XHR's responseText (decodeLikeXhr). */
+export async function fetchFileText(
+  url: string,
+  options: FetchFileOptions = {},
+): Promise<{ readonly status: number; readonly text: string }> {
   let status: number;
   let contentType: string | null;
+  let limit = MAX_FILE_BYTES;
   let bytes: Uint8Array | undefined;
   try {
-    const response = await fetch(url, { headers: { Accept: AXIOS_ACCEPT } });
+    const init = { headers: { Accept: AXIOS_ACCEPT } };
+    const response = await fetch(url, options.signal === undefined ? init : { ...init, signal: options.signal });
     status = response.status;
     contentType = response.headers.get("Content-Type");
-    bytes = await readCapped(response);
+    const capped = status >= 200 && status < 300 && options.maxBytes !== undefined;
+    if (capped) limit = options.maxBytes as number;
+    bytes = capped && declaredLength(response) > limit ? await refuse(response) : await readCapped(response, limit);
   } catch {
     throw new Error("Network Error");
   }
   const ok = status >= 200 && status < 300;
   if (bytes === undefined) {
-    const error = new Error(`File larger than ${MAX_FILE_BYTES} bytes`);
+    const error = new Error(`File larger than ${limit} bytes`);
     if (ok) tooLarge.add(error);
     throw error;
   }
   if (!ok) throw new Error(`Request failed with status code ${status}`);
-  return { status, data: parseLikeAxios(decodeLikeXhr(bytes, contentType)) };
+  return { status, text: decodeLikeXhr(bytes, contentType) };
+}
+
+/** The Content-Length header as a number of bytes; 0 when absent or not a plain decimal. */
+function declaredLength(response: Response): number {
+  const value = response.headers.get("Content-Length")?.trim() ?? "";
+  return /^\d{1,16}$/.test(value) ? Number(value) : 0;
+}
+
+/** Cancels the body unread: undefined, the size outcome. */
+async function refuse(response: Response): Promise<undefined> {
+  await response.body?.cancel().catch(() => undefined);
+  return undefined;
 }
 
 /** The size errors of 2xx bodies (a plain Error, same message as the others; the set only marks it). */
@@ -154,8 +195,8 @@ export function isFileTooLarge(error: unknown): boolean {
   return error instanceof Error && tooLarge.has(error);
 }
 
-/** The body's bytes, or undefined (download cancelled) once it holds more than MAX_FILE_BYTES. */
-async function readCapped(response: Response): Promise<Uint8Array | undefined> {
+/** The body's bytes, or undefined (download cancelled) once it holds more than `limit` bytes. */
+async function readCapped(response: Response, limit: number): Promise<Uint8Array | undefined> {
   if (response.body === null) return new Uint8Array(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -164,7 +205,7 @@ async function readCapped(response: Response): Promise<Uint8Array | undefined> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_FILE_BYTES) {
+    if (total > limit) {
       await reader.cancel().catch(() => undefined);
       return undefined;
     }
@@ -212,10 +253,19 @@ function declaredEncoding(contentType: string | null): string {
 }
 
 function parseLikeAxios(text: string): unknown {
-  if (!text) return text;
+  const parsed = parseJsonLikeAxios(text);
+  return parsed === undefined ? text : parsed.json;
+}
+
+/**
+ * Master's parsing (parseLikeAxios) with its outcome: the JSON value, or undefined when axios keeps the text (an empty
+ * body, which it never parses, or a body that is not JSON).
+ */
+export function parseJsonLikeAxios(text: string): { readonly json: unknown } | undefined {
+  if (!text) return undefined;
   try {
-    return JSON.parse(text);
+    return { json: JSON.parse(text) };
   } catch {
-    return text;
+    return undefined;
   }
 }
