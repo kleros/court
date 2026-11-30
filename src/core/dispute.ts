@@ -11,7 +11,7 @@ import type { Subcourt } from "./courts.ts";
  * period deadline and Pass Period rule master computes from them, as pure functions. No event-log reads. Amounts are
  * wei, times are seconds (bigint) except where a name says ms; the period is a number (master compares strings).
  *
- * Exports and the screens that use them (spec = vault parity/02-behavioral-spec.md):
+ * Exports and the screens that use them (spec):
  * - Period: every period branch: My Cases tabs (06.1.4), case card period block (06.2.5), case header (06.4),
  *   timeline (06.9), round history (06.10), vote panel (07.1-07.3), dashboard Cases and Ongoing Cases (04.5, 04.7).
  * - readDispute: case page 404 on any failure (06.3.1), header phase, deadline, Pass Period, Execute Ruling,
@@ -26,7 +26,7 @@ import type { Subcourt } from "./courts.ts";
  *   by on-chain choice (06.10.5).
  * - readAccountVoteSlots (S-A5 / D-15): the account's vote slots from the chain: vote panel drawn or not, vote IDs,
  *   committed, voted, and "success only when every slot is cast" (06.11, 07.1) with "current"; header PNK Locked
- *   (06.4.1) with "all". Whether the case page uses it or re-reads the subgraph (L2 readDraws) is kyrers' choice;
+ *   (06.4.1) with "all". Whether the case page uses it or re-reads the subgraph (L2 readDraws) is a product decision;
  *   the list screens keep L2 readDraws.
  * - readVoteCounter: round history vote counts (06.10.4); gated as master gates it, so a call that would revert is
  *   never sent.

@@ -2,7 +2,7 @@
  * The stake rules master enforces that need chain values, and the four-court cap, as pure functions over the
  * reads in courts.ts and juror.ts. Amounts are PNK wei (bigint). Sending setStake is not here (staking piece).
  *
- * Exports and the screens that use them (spec = vault parity/02-behavioral-spec.md):
+ * Exports and the screens that use them (spec):
  * - availableToStake: stake modal "Available to Stake" and rule 2's bound (05.4).
  * - meetsMinStake: stake modal rule 1, "Your new court stake must be higher than the min stake." (05.4).
  * - withinAvailable: stake modal rule 2, "You only have <amount> available to stake." (05.4).

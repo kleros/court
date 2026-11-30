@@ -41,9 +41,10 @@ afterEach(() => {
 });
 
 describe("courtConfig", () => {
-  it("maps master's env names to each chain's read RPC and contracts", async () => {
+  it("maps master's env names to each chain's read RPC and contracts, with master's IPFS gateway", async () => {
     const { courtConfig } = await loadEnv();
     expect(courtConfig.rpcUrls).toEqual({ 1: "rpc-1", 100: "rpc-100", 10200: "rpc-10200", 11155111: "rpc-11155111" });
+    expect(courtConfig.ipfsGateway).toBe("https://cdn.kleros.link");
     expect(courtConfig.displaySubgraphUrls).toEqual({
       1: "subgraph-1",
       100: "subgraph-100",

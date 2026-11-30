@@ -6,9 +6,10 @@ import type { CourtChainId } from "./chains.ts";
  * import.meta.env; the app builds this in src/env.ts from the same REACT_APP_* names as master, and the lab
  * builds it from a session.
  *
- * Exports and the screens that use them (spec = vault parity/02-behavioral-spec.md):
+ * Exports and the screens that use them (spec):
  * - CourtConfig, CourtContracts, ContractName: every core read (this piece) and the later pieces; its
- *   displaySubgraphUrls: the display subgraph queries (core/subgraph.ts).
+ *   displaySubgraphUrls: the display subgraph queries (core/subgraph.ts); its ipfsGateway: IPFS URLs and gateway
+ *   files (core/ipfs.ts, policy.ts, evidence.ts; later case files, scripts and reward snapshots).
  * - readRpcUrl: readClient below; later the dynamic-script runner's per-chain RPC (02.1, 02.3.4).
  * - contractAddress: every core read; later the wallet actions (setStake 05.4, votes 07, deposit 05.9).
  */
@@ -28,6 +29,10 @@ export interface CourtConfig {
   /** Display subgraph query URL per Court V1 chain (master src/bootstrap/subgraph.js displaySubgraph). Optional:
    * a config that only reads the chain leaves it out; a query on a chain without one throws (core/subgraph.ts). */
   readonly displaySubgraphUrls?: Readonly<Partial<Record<CourtChainId, string>>>;
+  /** IPFS gateway origin, no trailing slash: master's single gateway (src/utils/ipfs.js:1; the app sets
+   * DEFAULT_IPFS_GATEWAY in src/env.ts). Optional: a config that never resolves an IPFS URI leaves it out; resolving
+   * one without it throws (core/ipfs.ts), never a fallback to the production gateway. */
+  readonly ipfsGateway?: string;
   /** Transport for a chain's read RPC; default viem `http(url)`. Unit tests pass a viem `custom` transport. */
   readonly transport?: (rpcUrl: string, chainId: number) => Transport;
 }

@@ -1,4 +1,5 @@
 import type { CourtConfig } from "./core/config.ts";
+import { DEFAULT_IPFS_GATEWAY } from "./core/ipfs.ts";
 
 /** A setting from .env, or undefined when it is missing or blank. */
 function setting(value: string | undefined): string | undefined {
@@ -22,10 +23,11 @@ export const env = {
  * (src/bootstrap/drizzle.js, src/api/side-chain/create-side-chain-api.js). A missing setting is left out here;
  * the read that needs it fails then (core/config.ts), as master's getReadOnlyRpcUrl does for RPCs. The display
  * subgraph URLs are master's displaySubgraph (src/bootstrap/subgraph.js); a missing one fails its query
- * (core/subgraph.ts).
+ * (core/subgraph.ts). The IPFS gateway is master's constant (src/utils/ipfs.js:1): no setting, as on master.
  */
 export const courtConfig: CourtConfig = {
   rpcUrls: env.rpcUrls,
+  ipfsGateway: DEFAULT_IPFS_GATEWAY,
   displaySubgraphUrls: {
     1: setting(import.meta.env.REACT_APP_SUBGRAPH_MAINNET_DISPLAY),
     100: setting(import.meta.env.REACT_APP_SUBGRAPH_GNOSIS_DISPLAY),

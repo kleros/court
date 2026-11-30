@@ -8,9 +8,9 @@ import { contractAddress, type CourtConfig } from "./config.ts";
  * policies(id) are separate useCacheCalls (stake-modal.js:57,64; court-card.js:93,99; court-cascader-modal.js:104),
  * and the Join Court tree makes separate calls per court (court-cascader-modal.js:50,60). Each read here needs only
  * its own contract address and its own eth_call, so one failing or unconfigured read does not fail the others.
- * Fetching and checking the policy JSON behind the URI is not here (case-data piece).
+ * Fetching and checking the policy JSON behind the URI: core/policy.ts.
  *
- * Exports and the screens that use them (spec = vault parity/02-behavioral-spec.md):
+ * Exports and the screens that use them (spec):
  * - readCourtParams: court card Coherence Reward feeForJuror (05.2); stake modal minStake (05.4); Join Court
  *   footer minStake, alpha, hiddenVotes, feeForJuror (05.3); Court Details parent walk (05.5).
  * - readSubcourt: Join Court children per selected level (05.3); later the case page timesPerPeriod deadlines

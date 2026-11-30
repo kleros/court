@@ -13,7 +13,7 @@ import type { CourtConfig } from "./config.ts";
  * answer without the list; GraphQL errors next to the list are ignored, as on master. What a screen shows on a throw
  * is the page's decision (spec 02.6, 04.3-04.6, 06.1.2).
  *
- * Exports and the screens that use them (spec = vault parity/02-behavioral-spec.md):
+ * Exports and the screens that use them (spec):
  * - readDraws(account): My Cases list, tabs and case cards (06.1, 06.2), dashboard Cases card (04.5), Ongoing Cases
  *   card (04.7). Master: src/hooks/use-get-draws.js in containers/cases.js, cases-list-card.js, ongoing-cases-card.js.
  * - readDraws(account, disputeId): case page header (PNK locked, phase and deadline, Pass Period, Execute Ruling,
@@ -21,7 +21,7 @@ import type { CourtConfig } from "./config.ts";
  *   ruling pill (06.8) and round history default (06.10). Master: containers/case.js:62, case-details-card.jsx:234.
  * - readShifts: dashboard Coherence Rewards card (04.3) and Voting Performance card (04.6). Master:
  *   src/hooks/use-get-shifts.js in reward-card.js, performance-card.js.
- * - readEvidenceList: case page evidence list (06.8), through the evidence loader (L3) that fetches each file.
+ * - readEvidenceList: case page evidence list (06.8), through loadEvidence (core/evidence.ts) that fetches each file.
  *   Master: the query of src/bootstrap/dataloader.js evidenceFetcher.
  * - Draw, TokenAndETHShift, EvidenceListItem: the rows of the above.
  */
