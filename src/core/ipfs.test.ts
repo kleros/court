@@ -442,7 +442,7 @@ describe("fetchFile", () => {
       lazyBody(CAP);
       const file = await fetchFile("u");
       expect(file.status).toBe(200);
-      expect((file.data as string).length).toBe(CAP);
+      expect(file.data as string).toHaveLength(CAP);
     });
   });
 

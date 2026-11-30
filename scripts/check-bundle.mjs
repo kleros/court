@@ -138,7 +138,7 @@ export function classicScriptProblems(name, text) {
   const problems = [];
   try {
     // Compiled, never run: an import or export statement is a syntax error in a classic script.
-    new Script(text, { filename: name });
+    new Script(text, { filename: name }); // NOSONAR: compiled to check its syntax, never run
   } catch {
     problems.push(`dist/${name} does not compile as a classic script: it holds an import or export statement.`);
   }
@@ -327,7 +327,7 @@ export async function checkBundle(distDirectory, moduleIdsFile, packageFile = DE
   const fingerprints = packageText === undefined ? [] : packageFingerprints(JSON.parse(packageText));
   for (const file of await distFiles(distDirectory)) {
     if (FONT_FILE.test(file)) problems.push(`dist/${file} is a font file: the app loads no font of its own.`);
-    if (/\.css$/.test(file))
+    if (file.endsWith(".css"))
       problems.push(...stylesheetProblems(file, await readFile(path.join(distDirectory, file), "utf8")));
     if (/\.(?:m?js|map)$/.test(file))
       problems.push(...packageTextProblems(file, await readFile(path.join(distDirectory, file), "utf8"), fingerprints));

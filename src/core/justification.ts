@@ -1,5 +1,6 @@
 import { getAddress, keccak256, type Address, type LocalAccount } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { ascending, compareBigInt } from "./bigint-order.ts";
 import { isCourtChainId, type CourtChainId } from "./chains.ts";
 import type { CourtConfig } from "./config.ts";
 import { isRoundTallyFinal } from "./dispute.ts";
@@ -228,8 +229,6 @@ export function derivedAccount(secret: unknown): LocalAccount | undefined {
 export function registrationMessage(derived: Address): string {
   return `Sign this to confirm derived account address ${derived}. This will be used to provide justifications.`;
 }
-
-const ascending = (ids: readonly bigint[]) => [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
 /** The justification object's JSON text, keys in this order: appeal, disputeID, justification, voteIDs (M-CUT). */
 export function justificationJson(request: {
@@ -465,7 +464,7 @@ const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 /** A row's voteID: a safe non-negative integer number or its decimal text. */
 function rowVoteID(value: unknown): bigint | undefined {
   if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? BigInt(value) : undefined;
-  if (typeof value === "string" && /^[0-9]{1,15}$/.test(value)) {
+  if (typeof value === "string" && /^\d{1,15}$/.test(value)) {
     const id = BigInt(value);
     return id <= MAX_SAFE ? id : undefined;
   }
@@ -586,7 +585,7 @@ export async function readRoundJustifications(
     }
     const justifications = [...latest.values()]
       .map((entry) => entry.row)
-      .sort((a, b) => (a.voteID < b.voteID ? -1 : a.voteID > b.voteID ? 1 : 0));
+      .sort((a, b) => compareBigInt(a.voteID, b.voteID));
     return { ok: true, justifications, skipped };
   } catch {
     return { ok: false, error: "invalid-request" };

@@ -39,8 +39,8 @@ describe("stake form rules against the previous app's (outside the staking phase
   const rows = stakingOracle.rules.flatMap((c) => c.rows.map((row) => ({ c, row })));
 
   it("covers every form state and typed string the oracle ran", () => {
-    expect(stakingOracle.rules.length).toBe(66);
-    expect(rows.length).toBe(1354);
+    expect(stakingOracle.rules).toHaveLength(66);
+    expect(rows).toHaveLength(1354);
   });
 
   it("C6: computes the oracle's available amount and minimum change", () => {

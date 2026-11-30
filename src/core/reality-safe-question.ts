@@ -239,9 +239,10 @@ function parseJson(
 
 function makeSentinel(templateText: string) {
   let nonce = "";
+  // NOSONAR: the nonce needs no secrecy, only absence from the template, which the loop checks.
   do nonce += Math.random().toString(36).slice(2);
   while (templateText.includes(nonce));
-  return { token: (index: number) => `@@${nonce}#${index}@@`, pattern: `@@${nonce}#(\\d+)@@` };
+  return { token: (index: number) => `@@${nonce}#${index}@@`, pattern: String.raw`@@${nonce}#(\d+)@@` };
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -283,7 +284,7 @@ function analyzeTemplate(templateText: string): Analysis {
   const count = (templateText.match(PLACEHOLDER) || []).length;
   const sentinel = makeSentinel(templateText);
   let index = 0;
-  const withSentinels = templateText.replace(PLACEHOLDER, () => sentinel.token(index++));
+  const withSentinels = templateText.replaceAll(PLACEHOLDER, () => sentinel.token(index++));
 
   let parsed: ReturnType<typeof parseJson>;
   try {
@@ -299,7 +300,7 @@ function analyzeTemplate(templateText: string): Analysis {
     if (i >= count || contexts[i] !== undefined) return { ok: false, reason: "invalid-template" };
     contexts[i] = context;
   }
-  if (contexts.some((context) => context === undefined)) return { ok: false, reason: "invalid-template" };
+  if (contexts.includes(undefined)) return { ok: false, reason: "invalid-template" };
 
   return {
     ok: true,
@@ -349,7 +350,7 @@ function encodeValueParam(param: string): string | null {
 
 function substitute(templateText: string, encoded: readonly string[]): string {
   let index = 0;
-  return templateText.replace(PLACEHOLDER, () => encoded[index++] as string);
+  return templateText.replaceAll(PLACEHOLDER, () => encoded[index++] as string);
 }
 
 /** Why a question could not be rendered safely. */
@@ -426,8 +427,8 @@ export function safePopulatedJSONForTemplate(templateText: unknown, questionText
     return { ok: false, reason: "invalid-input" };
 
   // reality-eth-lib strips NUL characters from the interpolated text before parsing: do the same.
-  const template = templateText.replace(/\0/g, "");
-  const questionData = questionText.replace(/\0/g, "");
+  const template = templateText.replaceAll("\0", "");
+  const questionData = questionText.replaceAll("\0", "");
 
   const analysis = analyzeTemplate(template);
   if (!analysis.ok) return analysis;
@@ -478,7 +479,7 @@ export function realityPrecision(decimals: unknown): number | undefined {
       ? decimals
       : typeof decimals === "string" && /^\d+$/.test(decimals)
         ? Number(decimals)
-        : NaN;
+        : Number.NaN;
   return Number.isInteger(value) && value >= 0 && value <= MAX_PRECISION ? value + 0 : undefined;
 }
 
@@ -530,7 +531,7 @@ export function rulingOptionsFromTemplate(
   options?: OptionsSettings,
 ): RealityRulingOptions | null {
   if (typeof templateText !== "string") return null;
-  const analysis = analyzeTemplate(templateText.replace(/\0/g, ""));
+  const analysis = analyzeTemplate(templateText.replaceAll("\0", ""));
   if (!analysis.ok) return null;
   const { type, decimals, lang } = analysis.value;
   const known = { type, lang: typeof lang === "string" ? lang : undefined };

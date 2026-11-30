@@ -363,7 +363,7 @@ describe("evidence pages: every log an item in its place", () => {
     const long = `/ipfs/${CID_C}/${"a".repeat(8192)}`;
     const nearLimit = `/ipfs/${CID_C}/${"b".repeat(8192 - 7 - CID_C.length)}`;
     const fits = `/ipfs/${CID_C}/${"c".repeat(8000)}`;
-    expect(nearLimit.length).toBe(8192);
+    expect(nearLimit).toHaveLength(8192);
     const { http, load } = world([evidence(long, 302), evidence(nearLimit, 301), evidence(fits, 300)]);
     const { entries, items } = await load();
     expect(states(items)).toEqual(["not-content-addressed", "not-content-addressed", "loaded"]);
@@ -380,7 +380,7 @@ describe("evidence pages: every log an item in its place", () => {
 
   it("the Evidence read holds no URI text over 8,192 bytes: 4,070 two-byte characters (8,193 bytes) are not held, 8,192 one-byte ones are", async () => {
     const twoByte = `/ipfs/${CID_C}/${"é".repeat(4070)}`;
-    expect(new TextEncoder().encode(twoByte).length).toBe(8193);
+    expect(new TextEncoder().encode(twoByte)).toHaveLength(8193);
     const ascii = `/ipfs/${CID_C}/${"a".repeat(8192 - 7 - CID_C.length)}`;
     const { http, load } = world([evidence(twoByte, 301), evidence(ascii, 300)]);
     const { entries, items } = await load();

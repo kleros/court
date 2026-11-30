@@ -4,7 +4,7 @@ import { courtChainIds, isCourtChainId, type CourtChainId } from "../core/index.
 const MAX_CASE_ID = 2n ** 256n - 1n;
 
 /** Decimal digits without a leading zero; 78 digits is the length of 2^256 - 1. */
-const CASE_ID = /^(?:0|[1-9][0-9]{0,77})$/;
+const CASE_ID = /^(?:0|[1-9]\d{0,77})$/;
 
 /**
  * The case number a URL segment names, or undefined: plain decimal digits without a leading zero, at most 2^256 - 1. A

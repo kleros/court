@@ -34,7 +34,7 @@ const gnosisRead = (available: bigint): GnosisTokens => ({
 
 describe("Convert available against the oracle's token stats and the contract's gate", () => {
   it("P18: reads the oracle's available amount for every state, through readTokens, while the transfer lock is on", async () => {
-    expect(tokenOracle.stats.length).toBe(100);
+    expect(tokenOracle.stats).toHaveLength(100);
     for (const row of tokenOracle.stats) {
       const spec = gnosisSpec({
         stPnk: BigInt(row.balance),
@@ -173,7 +173,7 @@ describe("the Convert form against the previous app's rules and send", () => {
       classes.sameSend++;
     }
     expect(classes).toEqual({ same: 122, sameSend: 19, zeroOrNegative: 16, maxIsText: 1, noWallet: 27 });
-    expect(tokenOracle.convert.length).toBe(166);
+    expect(tokenOracle.convert).toHaveLength(166);
   });
 });
 

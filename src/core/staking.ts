@@ -213,7 +213,7 @@ function setStake(
   if (value === 0n) {
     const at = state.list.indexOf(court);
     if (at !== -1) {
-      state.list[at] = state.list[state.list.length - 1] as bigint;
+      state.list[at] = state.list.at(-1) as bigint;
       state.list.pop();
     }
   } else if (current === 0n) state.list.push(court);
@@ -257,7 +257,7 @@ function simulate(
     const later = requestFirst
       ? own.filter((item, index) => item.court === request.court && ownOutcomes[index] === undefined)
       : [];
-    const last = later[later.length - 1];
+    const last = later.at(-1);
     if (finalStake !== request.value && last !== undefined)
       warnings.push({ kind: "overwritten-by-queued", index: last.index, finalStake });
   }

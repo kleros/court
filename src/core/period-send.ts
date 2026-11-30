@@ -278,8 +278,8 @@ async function outcomeAt(
 ): Promise<{ outcome: PeriodOutcome; after: Dispute } | undefined> {
   try {
     const after = await readDispute(config, plan.chainId, plan.disputeId, { blockNumber });
-    const done = plan.action === "pass-period" ? after.period > plan.period : after.ruled;
-    return { outcome: done ? (plan.action === "pass-period" ? "advanced" : "ruled") : "unknown", after };
+    if (plan.action === "pass-period") return { outcome: after.period > plan.period ? "advanced" : "unknown", after };
+    return { outcome: after.ruled ? "ruled" : "unknown", after };
   } catch {
     return undefined;
   }
@@ -296,10 +296,7 @@ export async function sendPeriodAction(
   if (plan === undefined) return { ok: false, error: "invalid-plan" };
   return locked<PeriodSendResult>(
     session,
-    plan.chainId,
-    plan.account,
-    plan.action,
-    [],
+    { chainId: plan.chainId, account: plan.account, action: plan.action, courts: [], disputeId: plan.disputeId },
     async ({ update, hashes }) => {
       if (walletAccount(wallet) !== plan.account) return { ok: false, error: "wrong-account" };
       const checked = await freshCheck(session, config, plan);
@@ -340,6 +337,5 @@ export async function sendPeriodAction(
     },
     () => ({ ok: false, error: "in-flight" }),
     () => ({ ok: false, error: "failed" }),
-    plan.disputeId,
   );
 }

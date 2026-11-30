@@ -186,7 +186,11 @@ export function fixtureConfig(
 ): { config: CourtConfig; calls: Call[] } {
   const { transport, calls } = rpcFixture(answers, options);
   return {
-    config: { rpcUrls: { 1: "http://rpc.invalid/1", 100: "http://rpc.invalid/100" }, contracts: addresses, transport },
+    config: {
+      rpcUrls: { 1: "https://rpc.invalid/1", 100: "https://rpc.invalid/100" },
+      contracts: addresses,
+      transport,
+    },
     calls,
   };
 }

@@ -6,6 +6,7 @@ import {
   type AnswerOptions,
   type NumberDisplay,
 } from "./answer-format.ts";
+import { compareBigInt } from "./bigint-order.ts";
 
 /**
  * Look-alike answers (D-11, C15, M-B3): the rulings that read-only displays show with their number because their text
@@ -154,9 +155,9 @@ export function parseConfusables(data: unknown): ConfusablesTable | undefined {
       for (const entry of line.split(";")) {
         const match = ENTRY.exec(entry);
         if (match === null) return undefined;
-        const from = parseInt(match[1] as string, 16);
+        const from = Number.parseInt(match[1] as string, 16);
         if (table.has(from)) return undefined;
-        const to = (match[2] as string).split(" ").map((point) => parseInt(point, 16));
+        const to = (match[2] as string).split(" ").map((point) => Number.parseInt(point, 16));
         table.set(from, String.fromCodePoint(...to));
       }
     }
@@ -330,9 +331,9 @@ function readBack(key: string, reader: TypedReader): string | undefined {
   return text;
 }
 
-const NUMBER_TEXT = /^(-?)([0-9]+)(?:\.([0-9]+))?(?:e([+-])([0-9]+))?$/;
+const NUMBER_TEXT = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-])(\d+))?$/;
 const HEX_TEXT = /^0x[0-9a-f]{64}$/;
-const DATETIME_TEXT = /^([0-9]+)-([0-9]+)-([0-9]+)(?: ([0-9]+)(?:hr|:([0-9]+)(?::([0-9]+))?))?$/;
+const DATETIME_TEXT = /^(\d+)-(\d+)-(\d+)(?: (\d+)(?:hr|:(\d+)(?::(\d+))?))?$/;
 
 /** The rulings whose typed label could be `text` (each one is checked against its decoded label afterwards). */
 function typedRulings(options: AnswerOptions, text: string): bigint[] {
@@ -406,6 +407,42 @@ export function lookAlikes(options: AnswerOptions, table: ConfusablesTable): Loo
   }
 }
 
+/**
+ * Multiple-select: a text that reads like a combination of options (parts joined by "/"), each part looked up among
+ * the option keys of the same kind; the first part that is no option's key ends the text's check.
+ */
+function flagCombinations(
+  keyed: readonly { text: Text; keys: readonly string[] }[],
+  work: { used: number },
+  flag: (text: Text) => void,
+): void {
+  const optionKeys = [new Map<string, Text[]>(), new Map<string, Text[]>(), new Map<string, Text[]>()];
+  for (const { text, keys } of keyed)
+    if (text.position !== undefined)
+      keys.forEach((key, kind) => {
+        const map = optionKeys[kind] as Map<string, Text[]>;
+        const list = map.get(key);
+        if (list === undefined) map.set(key, [text]);
+        else list.push(text);
+      });
+  for (const { text, keys } of keyed)
+    keys.forEach((key, kind) => {
+      if (!key.includes("/")) return;
+      const parts = key.split("/");
+      if (parts.length < 2) return;
+      const map = optionKeys[kind] as Map<string, Text[]>;
+      const matched = new Set<string>();
+      for (const part of parts) {
+        const partKey = spend(work, part.trim());
+        const options = map.get(partKey);
+        if (options === undefined || (options.length === 1 && options[0] === text)) return;
+        matched.add(partKey);
+      }
+      flag(text);
+      for (const partKey of matched) for (const option of map.get(partKey) ?? []) if (option !== text) flag(option);
+    });
+}
+
 function classify(options: AnswerOptions, table: ConfusablesTable): LookAlikeResult {
   const texts = textsOf(options);
   if (texts.length > LOOK_ALIKE_LIMITS.texts) return { every: true, reason: "too-much-text" };
@@ -456,41 +493,13 @@ function classify(options: AnswerOptions, table: ConfusablesTable): LookAlikeRes
     for (const twin of typed) flag(twin);
   }
 
-  // Multiple-select: a text that reads like a combination of options (parts joined by "/"), each part looked up among
-  // the option keys of the same kind; the first part that is no option's key ends the text's check.
-  if (options.input === "multiple-select") {
-    const optionKeys = [new Map<string, Text[]>(), new Map<string, Text[]>(), new Map<string, Text[]>()];
-    for (const { text, keys } of keyed)
-      if (text.position !== undefined)
-        keys.forEach((key, kind) => {
-          const map = optionKeys[kind] as Map<string, Text[]>;
-          const list = map.get(key);
-          if (list === undefined) map.set(key, [text]);
-          else list.push(text);
-        });
-    for (const { text, keys } of keyed)
-      keys.forEach((key, kind) => {
-        if (!key.includes("/")) return;
-        const parts = key.split("/");
-        if (parts.length < 2) return;
-        const map = optionKeys[kind] as Map<string, Text[]>;
-        const matched = new Set<string>();
-        for (const part of parts) {
-          const partKey = spend(work, part.trim());
-          const options = map.get(partKey);
-          if (options === undefined || (options.length === 1 && options[0] === text)) return;
-          matched.add(partKey);
-        }
-        flag(text);
-        for (const partKey of matched) for (const option of map.get(partKey) ?? []) if (option !== text) flag(option);
-      });
-  }
+  if (options.input === "multiple-select") flagCombinations(keyed, work, flag);
 
   const rulings = new Set<bigint>();
   for (const text of flagged) if (text.ruling !== undefined) rulings.add(text.ruling);
   return {
     every: false,
-    rulings: [...rulings].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    rulings: [...rulings].sort(compareBigInt),
     positions: [...flaggedPositions].sort((a, b) => a - b),
   };
 }

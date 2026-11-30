@@ -127,7 +127,7 @@ describe("parsePnkAmount (exact; web3 toWei's accepted strings, up to uint128's 
         [`-${"0".repeat(length - 1)}`, 0n],
       ];
       for (const [text, value] of forms) {
-        expect(text.length).toBe(length);
+        expect(text).toHaveLength(length);
         expect(parsePnkAmount(text)).toEqual({ ok: true, value });
       }
     }

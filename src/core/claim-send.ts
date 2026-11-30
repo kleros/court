@@ -250,7 +250,7 @@ function readPlan(value: unknown): SendPlan | undefined {
       const { week, balance } = item;
       const proof = readProof(item.proof);
       if (!isWeek(week) || !isBalance(balance) || proof === undefined) return undefined;
-      const previous = weeks[weeks.length - 1];
+      const previous = weeks.at(-1);
       if (previous !== undefined && week <= previous.week) return undefined;
       weeks.push({ week, balance, proof });
     }
@@ -396,10 +396,7 @@ export async function sendClaim(
   if (plan === undefined) return { ok: false, error: "invalid-plan" };
   return locked<ClaimSendResult>(
     session,
-    plan.chainId,
-    plan.account,
-    "claim",
-    [],
+    { chainId: plan.chainId, account: plan.account, action: "claim", courts: [] },
     async ({ update, hashes }) => {
       if (walletAccount(wallet) !== plan.account) return { ok: false, error: "wrong-account" };
       const checked = await freshCheck(session, config, plan);

@@ -178,7 +178,7 @@ describe("the reads on the oracle flow vectors (recorded requests replayed, reco
 
   it("give the recorded applied ruling and reason with the recorded requests, on every executed vector", async () => {
     const executedRows = appealOracle.flows.filter((row) => row.kind === "executed");
-    expect(executedRows.length).toBe(27);
+    expect(executedRows).toHaveLength(27);
     const counts = { applied: 0, confirmed: 0, noReason: 0, noValue: 0, differs: 0, recordedStored: 0 };
     for (const row of executedRows) {
       const named = DIFFERS[row.name];
@@ -243,7 +243,7 @@ describe("the reads on the oracle flow vectors (recorded requests replayed, reco
 
   it("give the recorded appeal rules with the recorded requests, and an error where the recorded read gave none (P21)", async () => {
     const ruleRows = appealOracle.flows.filter((row) => row.kind === "rules");
-    expect(ruleRows.length).toBe(13);
+    expect(ruleRows).toHaveLength(13);
     for (const row of ruleRows) {
       const replay = replayTransport(row.requests, "sequence");
       const session = createAppealSession({ clock: fakeClock() });
@@ -542,7 +542,7 @@ describe("read budget and error kinds", () => {
       applied: 1n,
       reason: { status: "error", kind: "budget" },
     });
-    expect(wire.calls.length).toBe(1500);
+    expect(wire.calls).toHaveLength(1500);
   });
 
   it("stops at its 30 s deadline (deadline)", async () => {
@@ -557,7 +557,7 @@ describe("read budget and error kinds", () => {
       status: "error",
       kind: "deadline",
     });
-    expect(wire.calls.length).toBe(31);
+    expect(wire.calls).toHaveLength(31);
   });
 
   it("retries other errors after 500 ms and 2000 ms, then gives an rpc error; a range error at the smallest window is a range error", async () => {

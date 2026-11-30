@@ -61,7 +61,7 @@ export function startEmailConfirmation(
   entryId: string,
   run: (params: EmailConfirmationParams) => Promise<EmailConfirmationOutcome>,
 ): Promise<EmailConfirmationOutcome> | undefined {
-  if (held === undefined || held.entryId !== entryId) return undefined;
+  if (held?.entryId !== entryId) return undefined;
   if (started === undefined) {
     const params = held.params ?? { ok: false };
     delete held.params;

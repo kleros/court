@@ -158,9 +158,9 @@ function stakingTarget(now: Date): number {
   let months = (now.getFullYear() - start.getFullYear()) * 12;
   months -= start.getMonth();
   months += now.getMonth();
-  months = months <= 0 ? 0 : months;
+  months = Math.max(0, months);
   const target = 0.33 + months * 0.002;
-  return target > 0.5 ? 0.5 : target;
+  return Math.min(target, 0.5);
 }
 
 /** PNK as a JS number, as the previous app converts wei. */

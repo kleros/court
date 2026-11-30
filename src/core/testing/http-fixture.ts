@@ -20,7 +20,7 @@ export function serveHttp(plan: HttpPlan) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input);
     if (init?.method === "POST") {
-      if (plan.subgraph === undefined || url !== plan.subgraph.url) throw new Error(`unexpected POST ${url}`);
+      if (url !== plan.subgraph?.url) throw new Error(`unexpected POST ${url}`);
       seen.subgraph++;
       const { rows } = plan.subgraph;
       if (rows === "error") return Response.json({ errors: [{ message: "evidenceGroup is null" }] });

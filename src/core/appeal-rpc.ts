@@ -312,6 +312,26 @@ export async function getLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, to
   return checkLogs(await send(rpc, "eth_getLogs", params), filter, fromBlock, toBlock);
 }
 
+/** The next window size after a provider refused `size` blocks, never below the smallest window. */
+export function smallerWindow(size: number): number {
+  return Math.max(APPEAL_READ_LIMITS.minWindowSize, Math.floor(size / APPEAL_READ_LIMITS.windowShrinkFactor));
+}
+
+/**
+ * [fromBlock, toBlock] in one request: its logs, or undefined with no request when the window remembered on `rpc` is
+ * smaller than the range, or when the provider refuses a range of more than one block for its range or size. Every
+ * other error is thrown.
+ */
+async function wholeRange(rpc: Rpc, filter: LogFilter, fromBlock: number, toBlock: number): Promise<Log[] | undefined> {
+  if (rpc.windowSize !== undefined && toBlock - fromBlock + 1 > rpc.windowSize) return undefined;
+  try {
+    return await getLogs(rpc, filter, fromBlock, toBlock);
+  } catch (error) {
+    if (!isRangeLimitError(error) || toBlock === fromBlock) throw error;
+    return undefined;
+  }
+}
+
 /**
  * The logs matching `filter` in [fromBlock, toBlock]. The whole range is tried in one request first; if the provider
  * refuses it for its range or size, the range is scanned backwards (newest blocks first) in windows fetched
@@ -321,13 +341,8 @@ export async function getLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, to
 export async function findLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, toBlock: number): Promise<Log[]> {
   if (toBlock < fromBlock) return [];
   let windowSize = rpc.windowSize ?? APPEAL_READ_LIMITS.windowSize;
-  if (rpc.windowSize === undefined || toBlock - fromBlock + 1 <= windowSize) {
-    try {
-      return await getLogs(rpc, filter, fromBlock, toBlock);
-    } catch (error) {
-      if (!isRangeLimitError(error) || toBlock === fromBlock) throw error;
-    }
-  }
+  const whole = await wholeRange(rpc, filter, fromBlock, toBlock);
+  if (whole !== undefined) return whole;
 
   rpc.windowSize = windowSize;
   let high = toBlock;
@@ -354,10 +369,7 @@ export async function findLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, t
       const window = windows[refused] as { from: number; to: number };
       if (windowSize <= APPEAL_READ_LIMITS.minWindowSize || window.from === window.to)
         throw (results[refused] as PromiseRejectedResult).reason;
-      windowSize = Math.max(
-        APPEAL_READ_LIMITS.minWindowSize,
-        Math.floor(windowSize / APPEAL_READ_LIMITS.windowShrinkFactor),
-      );
+      windowSize = smallerWindow(windowSize);
       high = window.to;
       rpc.windowSize = windowSize;
     }
@@ -373,13 +385,8 @@ export async function findLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, t
 export async function findAllLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, toBlock: number): Promise<Log[]> {
   if (toBlock < fromBlock) return [];
   let windowSize = rpc.windowSize ?? APPEAL_READ_LIMITS.windowSize;
-  if (rpc.windowSize === undefined || toBlock - fromBlock + 1 <= windowSize) {
-    try {
-      return await getLogs(rpc, filter, fromBlock, toBlock);
-    } catch (error) {
-      if (!isRangeLimitError(error) || toBlock === fromBlock) throw error;
-    }
-  }
+  const whole = await wholeRange(rpc, filter, fromBlock, toBlock);
+  if (whole !== undefined) return whole;
 
   const logs: Log[] = [];
   for (let from = fromBlock; from <= toBlock;) {
@@ -389,10 +396,7 @@ export async function findAllLogs(rpc: Rpc, filter: LogFilter, fromBlock: number
       from = to + 1;
     } catch (error) {
       if (!isRangeLimitError(error) || windowSize <= APPEAL_READ_LIMITS.minWindowSize || from === to) throw error;
-      windowSize = Math.max(
-        APPEAL_READ_LIMITS.minWindowSize,
-        Math.floor(windowSize / APPEAL_READ_LIMITS.windowShrinkFactor),
-      );
+      windowSize = smallerWindow(windowSize);
     }
   }
   rpc.windowSize = windowSize;

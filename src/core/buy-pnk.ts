@@ -209,8 +209,8 @@ export function checkBuyPnk(quote: BuyPnkQuote): BuyPnkCheck {
       return { ok: false, errors: ["invalid-request"] };
     const errors: BuyPnkError[] = [];
     if (amount <= 0n) errors.push("not-positive");
-    if (maxCost !== undefined && ethBalance !== undefined && !(maxCost < ethBalance)) errors.push("insufficient-eth");
-    if (!(amount < liquidity)) errors.push("insufficient-liquidity");
+    if (maxCost !== undefined && ethBalance !== undefined && maxCost >= ethBalance) errors.push("insufficient-eth");
+    if (amount >= liquidity) errors.push("insufficient-liquidity");
     if (errors.length === 0 && maxCost === undefined) errors.push("no-quote");
     if (account === undefined) errors.push("no-account");
     return errors.length === 0 ? { ok: true } : { ok: false, errors };
@@ -320,10 +320,7 @@ export async function sendBuyPnk(
   const { account, amount, path } = plan;
   return locked<BuyPnkSendResult>(
     session,
-    BUY_PNK_CHAIN_ID,
-    account,
-    "buy-pnk",
-    [],
+    { chainId: BUY_PNK_CHAIN_ID, account, action: "buy-pnk", courts: [] },
     async (progress) => {
       if (walletAccount(wallet) !== account) return { ok: false, error: "wrong-account", steps: [] };
       const router = contractAddress(config, BUY_PNK_CHAIN_ID, "uniswapV2Router02");

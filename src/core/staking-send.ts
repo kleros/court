@@ -231,19 +231,22 @@ const sameCheck = (a: StakeCheck, b: StakeCheck) => {
 
 export type Progress = { readonly update: (phase: StakeInFlight["phase"]) => void; readonly hashes: string[] };
 
-/** Runs `body` holding the lock of the chain and account (lockKey; `action`, `courts` and `disputeId` name the send
- * in flight); a send already holding it = busy(), before anything else. Never rejects. Internal to core. */
+/** Runs `body` holding the lock of `holder`'s chain and account (lockKey); `holder` names the send in flight. A send
+ * already holding the lock = busy(), before anything else. Never rejects. Internal to core. */
 export async function locked<T>(
   session: StakeSession,
-  chainId: number,
-  account: string,
-  action: StakeInFlight["action"],
-  courts: readonly bigint[],
+  holder: {
+    readonly chainId: number;
+    readonly account: string;
+    readonly action: StakeInFlight["action"];
+    readonly courts: readonly bigint[];
+    readonly disputeId?: bigint;
+  },
   body: (progress: Progress) => Promise<T>,
   busy: () => T,
   failed: () => T,
-  disputeId?: bigint,
 ): Promise<T> {
+  const { chainId, account, action, courts, disputeId } = holder;
   let release: (() => void) | undefined;
   try {
     const key = lockKey(chainId, account);
@@ -280,10 +283,7 @@ export async function sendStake(
   if (plan === undefined) return { ok: false, error: "invalid-plan" };
   return locked<StakeSendResult>(
     session,
-    plan.chainId,
-    plan.account,
-    "stake",
-    [plan.court],
+    { chainId: plan.chainId, account: plan.account, action: "stake", courts: [plan.court] },
     async ({ update, hashes }) => {
       if (walletAccount(wallet) !== getAddress(plan.account)) return { ok: false, error: "wrong-account" };
       const fresh = await readStaking(config, plan.chainId, plan.account, plan.court);
@@ -599,10 +599,7 @@ export async function sendUnstakeAll(
   if (plan === undefined) return { ok: false, error: "invalid-plan" };
   return locked<UnstakeAllResult>(
     session,
-    plan.chainId,
-    plan.account,
-    "unstake-all",
-    plan.courts,
+    { chainId: plan.chainId, account: plan.account, action: "unstake-all", courts: plan.courts },
     async ({ update, hashes }) => {
       const account = getAddress(plan.account);
       if (walletAccount(wallet) !== account) return { ok: false, error: "wrong-account" };

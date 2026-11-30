@@ -53,7 +53,7 @@ describe("appliedRuling", () => {
     expect(appliedRuling([null, 7, undefined, {}])).toEqual({ ok: false, reason: "malformed-data" });
   });
   it("gives the oracle row's value, or no value where it has none", () => {
-    expect(appealOracle.pure.appliedRuling.length).toBe(18);
+    expect(appealOracle.pure.appliedRuling).toHaveLength(18);
     for (const row of appealOracle.pure.appliedRuling) {
       const ours = appliedRuling(row.data);
       expect([row.data, ours.ok ? ours.applied.toString() : null]).toEqual([row.data, row.applied]);
@@ -188,7 +188,7 @@ describe("loserDeadline", () => {
   });
   it("matches every oracle row, and is exact on the rows above 2^53 − 1 (C13)", () => {
     const counts = { same: 0, exactAboveSafe: 0 };
-    expect(appealOracle.pure.loserDeadline.length).toBe(237);
+    expect(appealOracle.pure.loserDeadline).toHaveLength(237);
     for (const row of appealOracle.pure.loserDeadline) {
       const [family, multiplier, courtRuling, lastPeriodChange, appealPeriodTime, recorded] = row as [
         Family,

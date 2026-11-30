@@ -89,7 +89,7 @@ export function disputeAnswers(model: DisputeModel): Answer[] {
   const { chainId, disputeId } = model;
   const to = addresses[chainId].klerosLiquid;
   const numberOfChoices = model.numberOfChoices ?? 2n;
-  const last = model.rounds[model.rounds.length - 1];
+  const last = model.rounds.at(-1);
   const answers: Answer[] = [
     {
       chainId,

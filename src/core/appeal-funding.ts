@@ -259,7 +259,7 @@ const readPohV1: FundingReader = async ({ rpc, arbitrable, arbitrator, disputeId
   let match: { r: number; request: readonly unknown[]; challenge: readonly unknown[] } | undefined;
   for (let r = requests - 1; r >= Math.max(0, requests - MAX_WALK) && !match; r--) {
     const request = await poh("getRequestInfo", submissionId, BigInt(r));
-    if (!(challengeId < uint(request[5], "request"))) continue;
+    if (challengeId >= uint(request[5], "request")) continue;
     const challenge = await poh("getChallengeInfo", submissionId, BigInt(r), challengeId);
     if (challenge[2] === disputeId) match = { r, request, challenge };
   }

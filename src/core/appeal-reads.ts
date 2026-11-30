@@ -449,7 +449,7 @@ export async function blockAtTime(
  * the head. */
 async function executionBlocks(rpc: Rpc, start: number, head: BlockHeader): Promise<{ from: number; to: number }> {
   const first = await getBlockHeader(rpc, 1);
-  if (!(first.timestamp < start)) throw new UnreadableError("start-before-first-block");
+  if (first.timestamp >= start) throw new UnreadableError("start-before-first-block");
   const from = await blockAtTime(rpc, start, first, head);
   const end = start + MAX_EXECUTION_DELAY_S;
   const to = head.timestamp < end ? head : await blockAtTime(rpc, end, from, head);

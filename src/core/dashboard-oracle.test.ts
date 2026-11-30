@@ -84,8 +84,8 @@ const named = (name: string) => {
 describe("oracle: the reward card's sums", () => {
   it("covers the vectors the oracle made", () => {
     expect(oracle.meta.master).toBe("6df637a");
-    expect(oracle.shifts.length).toBe(9);
-    expect(plain.length).toBe(5);
+    expect(oracle.shifts).toHaveLength(9);
+    expect(plain).toHaveLength(5);
   });
 
   for (const vector of oracle.shifts)
@@ -223,7 +223,7 @@ describe("oracle: the ongoing cases card", () => {
     for (const name of ["D-38", "C7"]) {
       const vector = named(name);
       const entries = ongoingOrder(factsOf(vector), subject);
-      expect(vector.master.ongoing.votePending.length).toBe(vector.disputes.length);
+      expect(vector.master.ongoing.votePending).toHaveLength(vector.disputes.length);
       expect(entries.filter((entry) => entry.action !== null)).toEqual([]);
     }
   });

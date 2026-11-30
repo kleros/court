@@ -689,7 +689,7 @@ function present(value: unknown): boolean {
 
 function isChainId(value: unknown): boolean {
   if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0;
-  return typeof value === "string" && /^[0-9]+$/.test(value);
+  return typeof value === "string" && /^\d+$/.test(value);
 }
 
 /**

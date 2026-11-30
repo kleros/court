@@ -73,9 +73,9 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 function unsafePopulate(templateText: string, questionText: string): unknown {
   const params = questionText.split(QUESTION_PARAMS_DELIMITER);
   let index = 0;
-  const interpolated = templateText.replace(/%s/g, () => (index < params.length ? (params[index++] as string) : ""));
+  const interpolated = templateText.replaceAll("%s", () => (index < params.length ? (params[index++] as string) : ""));
   try {
-    return JSON.parse(interpolated.replace(/\0/g, ""));
+    return JSON.parse(interpolated.replaceAll("\0", ""));
   } catch {
     return null;
   }

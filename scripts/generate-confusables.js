@@ -12,9 +12,9 @@
  * code point, no dates or paths of this machine), ASCII data only (code points in hex), laid out as prettier would
  * lay it out. Plain Node, no dependency.
  */
-const { createHash } = require("crypto");
-const fs = require("fs");
-const path = require("path");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const SOURCE_VERSION = "18.0.0";
 const SOURCE_URL = "https://www.unicode.org/Public/18.0.0/security/confusables.txt";
@@ -77,11 +77,11 @@ function parse(text) {
     if (line.startsWith("#")) continue;
     const match = ENTRY.exec(line);
     if (!match) fail(`line ${index + 1} is not a mapping: ${JSON.stringify(line.slice(0, 40))}`);
-    const source = parseInt(match[1], 16);
+    const source = Number.parseInt(match[1], 16);
     if (entries.has(source)) fail(`line ${index + 1} maps ${match[1]} a second time`);
     entries.set(
       source,
-      match[2].split(" ").map((point) => parseInt(point, 16)),
+      match[2].split(" ").map((point) => Number.parseInt(point, 16)),
     );
   }
   if (total === undefined || total !== entries.size) fail(`${entries.size} mappings, the file states ${total}`);

@@ -158,7 +158,7 @@ interface StoredSignIn {
 function tokenPayload(token: string): { readonly sub: string; readonly exp: unknown } | undefined {
   try {
     const base64Url = token.split(".")[1] as string;
-    const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+    const base64 = base64Url.replaceAll("-", "+").replaceAll("_", "/");
     const padded = base64 + "===".slice((base64.length + 3) % 4);
     const payload: unknown = JSON.parse(atob(padded));
     if (!isPlainObject(payload)) return undefined;
@@ -172,7 +172,7 @@ function tokenPayload(token: string): { readonly sub: string; readonly exp: unkn
 /** Removes both keys, but only while storage still holds `token` (no await between the check and the removal). */
 function clearIfStored(storage: CaseFileStorage | undefined, token: string): void {
   try {
-    if (storage === undefined || storage.getItem(TOKEN_KEY) !== token) return;
+    if (storage?.getItem(TOKEN_KEY) !== token) return;
     storage.removeItem(TOKEN_KEY);
     storage.removeItem(ACCOUNT_KEY);
   } catch {
@@ -840,7 +840,8 @@ export function canUpdateEmail(settings: EmailSettings, now: number): boolean {
 export function minutesUntilEmailUpdate(settings: EmailSettings, now: number): number {
   try {
     const at = settings.emailUpdateableAt;
-    return at !== null && !(now >= at) ? Math.round((at - now) / 60000) : 0;
+    if (at === null || now >= at) return 0;
+    return Math.round((at - now) / 60000);
   } catch {
     return 0;
   }

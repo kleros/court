@@ -255,12 +255,9 @@ export function createAppRoutes(pages: AppPages) {
 
     // A URL without a court chain waits for a remembered wallet, since the wallet's chain may be the one it shows; then
     // its 404 or "Case not found" names the chain it is shown on.
-    const inPlace =
-      walletState.kind === "restoring" || unprefixedOn === undefined ? null : route === "invalid-case" ? (
-        <InvalidCase chainId={unprefixedOn} />
-      ) : (
-        <NotFound chainId={unprefixedOn} />
-      );
+    let inPlace: ReactNode = null;
+    if (walletState.kind !== "restoring" && unprefixedOn !== undefined)
+      inPlace = route === "invalid-case" ? <InvalidCase chainId={unprefixedOn} /> : <NotFound chainId={unprefixedOn} />;
     // react-router renders nothing for a path it matches no route of (see matchPath): the 404 decided above.
     const tree =
       useRoutes(routes, location) ?? (match.kind === "outside" ? inPlace : <NotFound chainId={match.pageChain} />);

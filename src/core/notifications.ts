@@ -21,6 +21,7 @@ import {
   getTransaction,
   isRangeLimitError,
   readFailure,
+  smallerWindow,
   spend,
   type AppealClock,
   type BlockHeader,
@@ -428,10 +429,10 @@ type PartRecord = Extract<StoredRecord, { kind: "part" }>;
 
 const RECORD_KINDS = "first-visit|read-all|read|final|scanned|seat|part|filling|trimmed";
 const KEY_PATTERN = new RegExp(
-  `^${NOTIFICATION_KEY_PREFIX}/(${RECORD_KINDS})/(\\d{1,10})/(0x[0-9a-fA-F]{40})(?:/(.*))?$`,
+  String.raw`^${NOTIFICATION_KEY_PREFIX}/(${RECORD_KINDS})/(\d{1,10})/(0x[0-9a-fA-F]{40})(?:/(.*))?$`,
 );
-const COUNT = "(0|[1-9]\\d{0,15})";
-const UINT = "(0|[1-9]\\d{0,77})";
+const COUNT = String.raw`(0|[1-9]\d{0,15})`;
+const UINT = String.raw`(0|[1-9]\d{0,77})`;
 const EVENT = `${COUNT}-${COUNT}-${COUNT}`;
 const ROW_PATTERN = new RegExp(
   `^(?:draw-${UINT}-${UINT}|payout-${UINT}-${UINT}|payout-${UINT}-tx-${COUNT}-${COUNT}|appeal-${UINT}-${EVENT})$`,
@@ -926,7 +927,7 @@ function evict(storage: VoteStorage | undefined, at: number, keep: ReadonlySet<s
   const earliestTime = (part: PartRecord) => {
     const times = (part.draws ?? part.payouts ?? []).map((log) => log.time);
     if (part.appeal?.time !== undefined) times.push(part.appeal.time);
-    return times.length === 0 ? 0 : times.reduce((low, time) => Math.min(low, time));
+    return times.length === 0 ? 0 : Math.min(...times);
   };
   const parts = records
     .filter((record): record is PartRecord => record.kind === "part")
@@ -1699,11 +1700,7 @@ async function loadPage(
       const size = to - from + 1;
       if (!isRangeLimitError(error) || size <= APPEAL_READ_LIMITS.minWindowSize) throw error;
       // Smaller than the range refused, so no refused range is asked again.
-      while (windowSize >= size)
-        windowSize = Math.max(
-          APPEAL_READ_LIMITS.minWindowSize,
-          Math.floor(windowSize / APPEAL_READ_LIMITS.windowShrinkFactor),
-        );
+      while (windowSize >= size) windowSize = smallerWindow(windowSize);
       return false;
     }
     live();

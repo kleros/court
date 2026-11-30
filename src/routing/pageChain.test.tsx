@@ -186,6 +186,6 @@ describe("a header link on a document opened without a chain, pushed before the 
   it("to a case asks to switch, never a silent follow", async () => {
     const view = await openAtRootThenPress("Case 5");
     expect(urlOf(view.current())).toBe("/1/cases/5");
-    expect(screen.queryByRole("dialog")).not.toBeNull();
+    expect(screen.getByRole("dialog")).not.toBeNull();
   });
 });

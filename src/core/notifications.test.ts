@@ -2006,7 +2006,7 @@ describe("cancel and account switch", () => {
     const sent = methods.length;
     held?.();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(methods.length).toBe(sent);
+    expect(methods).toHaveLength(sent);
   });
 
   for (const disputes of [8, 10])

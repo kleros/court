@@ -54,7 +54,7 @@ describe("readVoteState (D-15, C12)", () => {
     expect(read.state.seats.map((seat) => seat.voteID)).toEqual([1n, 4n]);
     expect(calls.filter((call) => call.method === "eth_blockNumber")).toHaveLength(1);
     const ethCalls = calls.filter((call) => call.method === "eth_call");
-    expect(ethCalls.length).toBe(4);
+    expect(ethCalls).toHaveLength(4);
     expect(ethCalls.every((call) => call.block === "0xabc")).toBe(true);
     expect(ethCalls.filter((call) => call.to === MULTICALL3)).toHaveLength(1);
     expect(calls.some((call) => call.method === "eth_getLogs")).toBe(false);

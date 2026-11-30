@@ -254,10 +254,7 @@ export async function sendDeposit(
   const { account, amount } = plan;
   return locked<TokenSendResult>(
     session,
-    SIDE_CHAIN_ID,
-    account,
-    "deposit",
-    [],
+    { chainId: SIDE_CHAIN_ID, account, action: "deposit", courts: [] },
     async (progress) => {
       if (walletAccount(wallet) !== account) return { ok: false, error: "wrong-account", steps: [] };
       const xPnk = contractAddress(config, SIDE_CHAIN_ID, "rawPinakion");
@@ -343,10 +340,7 @@ export async function sendConvert(
   const { account, amount } = plan;
   return locked<TokenSendResult>(
     session,
-    SIDE_CHAIN_ID,
-    account,
-    "convert",
-    [],
+    { chainId: SIDE_CHAIN_ID, account, action: "convert", courts: [] },
     async (progress) => {
       if (walletAccount(wallet) !== account) return { ok: false, error: "wrong-account", steps: [] };
       const stPnk = contractAddress(config, SIDE_CHAIN_ID, "pinakion");

@@ -533,7 +533,7 @@ export function checkRuling(options: AnswerOptions, value: unknown, numberOfChoi
   return ok;
 }
 
-const UINT_TEXT = /^([0-9]+)(?:\.([0-9]+))?$/;
+const UINT_TEXT = /^(\d+)(?:\.(\d+))?$/;
 const HASH_TEXT = /^0x(?:[0-9a-f]{1,64}|[0-9A-F]{1,64})$/;
 
 type Built =

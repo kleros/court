@@ -296,7 +296,7 @@ describe("boot step 3: a percent-encoded chain segment", () => {
       const made = factories();
       boot(window, made);
       expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(after);
-      expect(window.history.length).toBe(length);
+      expect(window.history).toHaveLength(length);
       expect(window.history.state).toEqual({ kept: true });
       expect(made.render).toHaveBeenCalledTimes(1);
     });

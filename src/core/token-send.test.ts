@@ -437,7 +437,7 @@ describe("C14: one lock per chain and account for every staking and token send",
       ok: false,
       error: "in-flight",
     });
-    expect(log.length).toBe(held);
+    expect(log).toHaveLength(held);
     expect(stakeInFlight(t.session, 100, CHECKSUMMED)).toMatchObject({ action: "deposit", phase: "wallet" });
     expect(tokenInFlight(t.session, 100, ACCOUNT)).toMatchObject({ action: "deposit", phase: "wallet" });
     answer(await t.send(approveData(STPNK, 10n)));
@@ -487,7 +487,7 @@ describe("C14: one lock per chain and account for every staking and token send",
     const held = log.length;
     const convert: ConvertPlan = { chainId: 100, account: CHECKSUMMED, amount: 5n };
     expect(await sendConvert(session, config, wallet, convert)).toEqual({ ok: false, error: "in-flight", steps: [] });
-    expect(log.length).toBe(held);
+    expect(log).toHaveLength(held);
     releaseReceipt();
     expect(await first).toMatchObject({ ok: true, hash: hash(1) });
     log.length = 0;

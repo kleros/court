@@ -824,7 +824,7 @@ export function writeCachedEntry(
   };
   try {
     const text = JSON.stringify(stored);
-    // T22#2: an entry is never longer than the per-file cap of fetchFile (UTF-8 bytes).
+    // An entry is never longer than the per-file cap of fetchFile (UTF-8 bytes).
     if (utf8Length(text) > MAX_FILE_BYTES) return;
     session.storage?.setItem(cacheKey(chainId, facts.arbitrator, disputeId), text);
   } catch {
@@ -832,12 +832,15 @@ export function writeCachedEntry(
   }
 }
 
-/** UTF-8 byte length of JSON text (JSON.stringify output has no lone surrogates: a pair counts 2 + 2). */
+/** UTF-8 byte length of JSON text in constant extra space (JSON.stringify output has no lone surrogates: a pair
+ * counts 2 + 2). */
 function utf8Length(text: string): number {
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    bytes += code < 0x80 ? 1 : code < 0x800 || (code >= 0xd800 && code <= 0xdfff) ? 2 : 3;
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800 || (code >= 0xd800 && code <= 0xdfff)) bytes += 2;
+    else bytes += 3;
   }
   return bytes;
 }
@@ -904,7 +907,7 @@ function storedPosition(value: Record<string, unknown>): LogPosition | undefined
 }
 
 function storedUint(value: unknown): bigint | undefined {
-  return typeof value === "string" && /^(0|[1-9][0-9]*)$/.test(value) ? BigInt(value) : undefined;
+  return typeof value === "string" && /^(0|[1-9]\d*)$/.test(value) ? BigInt(value) : undefined;
 }
 
 function sameAddress(value: unknown, address: Address): boolean {

@@ -1,5 +1,6 @@
 import type { AnswerOptions } from "./answer-format.ts";
 import type { AppealReadError, AppealUnreadable, ExecutedRulingResult, FundingReason } from "./appeal-reads.ts";
+import { compareBigInt } from "./bigint-order.ts";
 import type { CourtChainId } from "./chains.ts";
 import type { CourtConfig } from "./config.ts";
 import {
@@ -78,7 +79,7 @@ function tallyOf(counts: ReadonlyMap<bigint, bigint>): SeatTally {
       holders = [choice];
     } else if (count === most) holders.push(choice);
   }
-  const listed = [...counts].filter(([, count]) => count > 0n).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) as [
+  const listed = [...counts].filter(([, count]) => count > 0n).sort(([a], [b]) => compareBigInt(a, b)) as [
     bigint,
     bigint,
   ][];
@@ -223,8 +224,8 @@ function readCauseInput(value: unknown): CauseRequest | undefined {
     const { votesLengths, votesInEachRound } = rounds as Record<string, unknown>;
     const lengths: unknown[] = Array.isArray(votesLengths) ? [...(votesLengths as unknown[])] : [];
     const counted: unknown[] = Array.isArray(votesInEachRound) ? [...(votesInEachRound as unknown[])] : [];
-    const seats = lengths[lengths.length - 1];
-    const votes = counted[counted.length - 1];
+    const seats = lengths.at(-1);
+    const votes = counted.at(-1);
     if (
       !isUint(disputeId) ||
       !isUint(numberOfChoices) ||
@@ -451,9 +452,7 @@ export function decisionFacts(input: DecisionFactsInput): DecisionFacts {
     const applied = execution(executed, courtRuling);
     if (applied === "inconsistent") return { status: "inconsistent" };
     const shown = applied.status === "applied" && !applied.sameAsCourt ? [courtRuling, applied.applied] : [courtRuling];
-    const numbered = shown
-      .filter((ruling) => needsNumber(lookAlikes, ruling))
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const numbered = shown.filter((ruling) => needsNumber(lookAlikes, ruling)).sort(compareBigInt);
     return {
       status: "facts",
       courtRuling,

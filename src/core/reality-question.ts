@@ -620,7 +620,7 @@ function readLocator(session: CaseFileSession, request: RealityRequest): Locator
     isBlock(stored.questionBlock) &&
     isBlock(stored.mappingBlock) &&
     typeof stored.templateId === "string" &&
-    /^(0|[1-9][0-9]*)$/.test(stored.templateId) &&
+    /^(0|[1-9]\d*)$/.test(stored.templateId) &&
     stored.realityChainId === request.entry.realityChainId &&
     stored.reality === request.entry.reality
   )

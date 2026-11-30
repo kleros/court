@@ -52,7 +52,7 @@ describe("createServices", () => {
     expect(services.caseFile.storage).toBe(storage);
     expect(services.claims.storage).toBe(storage);
     expect(services.atlas.storage).toBe(storage);
-    expect(storage.length).toBe(0);
+    expect(storage).toHaveLength(0);
     expect(markAllRead(services)).toEqual({ status: "ok" });
     expect(storage.length).toBeGreaterThan(0);
   });

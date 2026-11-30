@@ -66,7 +66,7 @@ export function classicScripts(scripts: readonly ClassicScript[]): Plugin {
       });
       server.middlewares.use((request, response, next) => {
         const script = scripts.find(
-          ({ path: served }) => new URL(request.url ?? "/", "http://dev.invalid").pathname === served,
+          ({ path: served }) => new URL(request.url ?? "/", "https://dev.invalid").pathname === served,
         );
         if (script === undefined) {
           next();

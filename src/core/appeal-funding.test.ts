@@ -63,7 +63,7 @@ const NON_CANONICAL: Record<string, [boolean, string, string]> = {
 describe("the funding readers on the oracle vectors", () => {
   it("send the recorded requests and reach the recorded funded rulings or the same failed check, on every vector", async () => {
     const counts = { funded: 0, unexpected: 0, rpc: 0, range: 0, overflow: 0, nonCanonical: 0 };
-    expect(appealOracle.readers.length).toBe(105);
+    expect(appealOracle.readers).toHaveLength(105);
     const families = new Set(appealOracle.readers.map((row) => row.family));
     expect(families.size).toBe(13);
     for (const row of appealOracle.readers) {

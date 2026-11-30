@@ -1412,6 +1412,30 @@ describe("loadCaseFile: per-file byte cap (T22#2)", () => {
     });
     expect(storage.items.has(KEY)).toBe(false);
   });
+
+  it("counts the 24 MiB cache cap in UTF-8 bytes, not in characters", () => {
+    const position = { blockNumber: 100n, logIndex: 0, transactionHash: topic(100000n) as `0x${string}` };
+    const write = (description: string) => {
+      const storage = memoryStorage();
+      writeCachedEntry(createCaseFileSession({ clock: fakeClock(), storage }), 1, 7n, {
+        status: "verified",
+        pointer: CREATION_URI,
+        facts: {
+          arbitrated: ARBITRABLE,
+          arbitrator: KL,
+          disputeLog: { ...position, blockNumber: 200n, metaEvidenceId: 3n, evidenceGroupId: 9n },
+          metaEvidence: { ...position, uri: CREATION_URI },
+          metaEvidenceCandidates: 1,
+        },
+        file: { ...CASE_LOADED, description },
+      });
+      return storage.items.has(KEY);
+    };
+    // Under the cap in UTF-16 code units, over it in bytes: 2 bytes per "é", 4 per emoji (a surrogate pair).
+    expect(write("é".repeat(CAP / 2))).toBe(false);
+    expect(write("😀".repeat(CAP / 4))).toBe(false);
+    expect(write("é".repeat(CAP / 4))).toBe(true);
+  });
 });
 
 describe("loadCaseFile: MetaEvidence log data (rule 2), one result in every engine", () => {

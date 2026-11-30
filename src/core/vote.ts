@@ -1,5 +1,6 @@
 import { encodeFunctionData, getAddress, isAddress, recoverMessageAddress, type Address, type Hex } from "viem";
 import { klerosLiquidAbi } from "./abis.ts";
+import { ascending } from "./bigint-order.ts";
 import {
   answerOptions,
   checkRuling,
@@ -463,8 +464,6 @@ export type VotePlanResult =
 export const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-const ascending = (ids: readonly bigint[]) => [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-
 /** Every check of a vote, before any wallet interaction (M-G1). No wallet is passed: it cannot ask one. */
 export async function planVote(session: VoteSession, request: VotePlanRequest): Promise<VotePlanResult> {
   try {
@@ -529,7 +528,7 @@ async function plan(session: VoteSession, request: VotePlanRequest, secret: Hex 
   if (answer.kind !== "committed") {
     const encoded = encodeAnswer(options, answer, n);
     if (!encoded.ok) return encoded;
-    if (salt === undefined || !salt.ok)
+    if (!salt?.ok)
       return {
         ok: true,
         plan: {
@@ -565,7 +564,7 @@ async function plan(session: VoteSession, request: VotePlanRequest, secret: Hex 
 
   // The Reveal button: the stored vote (C4, C16) or the recovery search (C8), per commit group (P11).
   const storedVote = readStoredVote(session.storage, state.account, state.disputeId);
-  if (salt === undefined || !salt.ok) {
+  if (!salt?.ok) {
     const shown =
       storedVote !== undefined && storedVote.ruling <= n
         ? [{ voteIDs: allOpen, ruling: storedVote.ruling, decoded: decode(storedVote.ruling) }]
@@ -758,7 +757,7 @@ function revealGuard(planned: VotePlan, group: VotePlanGroup, numberOfChoices: b
 export function chainNumber(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isSafeInteger(value)) return value;
   if (typeof value === "bigint" && value <= BigInt(Number.MAX_SAFE_INTEGER)) return Number(value);
-  if (typeof value === "string" && /^(0x[0-9a-fA-F]{1,13}|[0-9]{1,15})$/.test(value)) return Number(value);
+  if (typeof value === "string" && /^(0x[0-9a-fA-F]{1,13}|\d{1,15})$/.test(value)) return Number(value);
   return undefined;
 }
 
@@ -900,6 +899,149 @@ async function signAgain(
     : { kind: "salt-not-repeated", reason: "different" };
 }
 
+/** A transaction to send: its group, the calldata for a seat list (`encode`), and what a re-read seat says of it
+ * (`expect`; undefined while the seat shows nothing yet). */
+type Outgoing = {
+  group: VotePlanGroup;
+  encode: (voteIDs: readonly bigint[]) => Hex;
+  expect: (seat: { commit: Hex; voted: boolean; choice: bigint }) => GroupOutcome | undefined;
+};
+
+/** A castVote seat's outcome: not cast yet, cast with this ruling, or cast with another one. */
+const castOutcome =
+  (ruling: bigint) =>
+  (seat: { voted: boolean; choice: bigint }): GroupOutcome | undefined => {
+    if (!seat.voted) return undefined;
+    return seat.choice === ruling ? "done" : "cast-other-value";
+  };
+
+/** The transactions to send, each re-checked on the fresh state (M-G3); undefined when a check fails. */
+function outgoingTransactions(
+  planned: VotePlan,
+  fresh: VoteState,
+  status: ReturnType<typeof voteStatus>,
+  revealed: readonly VotePlanGroup[] | undefined,
+  saltHex: Hex | undefined,
+): Outgoing[] | undefined {
+  const outgoing: Outgoing[] = [];
+  const castVote = (ruling: bigint, saltValue: bigint) => (voteIDs: readonly bigint[]) =>
+    encodeFunctionData({
+      abi: klerosLiquidAbi,
+      functionName: "castVote",
+      args: [planned.disputeId, [...voteIDs], ruling, saltValue],
+    });
+  if (planned.action === "reveal") {
+    if (revealed === undefined || saltHex === undefined) return undefined;
+    for (const group of revealed)
+      outgoing.push({
+        group,
+        encode: castVote(group.ruling, BigInt(saltHex)),
+        expect: castOutcome(group.ruling),
+      });
+  } else {
+    const [planGroup] = planned.groups;
+    if (planGroup === undefined || !finalGuard(planned, planGroup, fresh.numberOfChoices)) return undefined;
+    const group = { ...planGroup, voteIDs: ascending(status.sendList) };
+    if (planned.action === "commit") {
+      if (saltHex === undefined) return undefined;
+      const hash = commitHash(group.ruling, saltHex);
+      if (!hash.ok) return undefined;
+      const commit = hash.commit;
+      outgoing.push({
+        group: { ...group, commit },
+        encode: (voteIDs) =>
+          encodeFunctionData({
+            abi: klerosLiquidAbi,
+            functionName: "castCommit",
+            args: [planned.disputeId, [...voteIDs], commit],
+          }),
+        expect: (seat) =>
+          seat.commit.toLowerCase() === commit
+            ? "done"
+            : /^0x0{64}$/i.test(seat.commit)
+              ? undefined
+              : "cast-other-value",
+      });
+    } else
+      outgoing.push({
+        group,
+        encode: castVote(group.ruling, 0n),
+        expect: castOutcome(group.ruling),
+      });
+  }
+  return outgoing;
+}
+
+/** A group after its request: its outcome once known, and its transaction hash when the wallet gave one. */
+type SentGroup = { group: VotePlanGroup; outcome?: GroupOutcome; hash?: Hex; expect: Outgoing["expect"] };
+
+/**
+ * Sets the outcome of each result still without one. Done = the seats show it (S-A5). A receipt with status 0 is a
+ * fast path to `reverted`: receipts are asked beside the seat re-reads (one request per transaction at a time), so a
+ * receipt that never comes holds nothing up. Each seat re-read is bounded by the deadline (confirmTimeoutMs): then
+ * `pending`, and the lock is released (M-G4).
+ */
+async function confirmSeats(
+  session: VoteSession,
+  config: CourtConfig,
+  planned: VotePlan,
+  results: SentGroup[],
+): Promise<void> {
+  const watching = () => results.filter((result) => result.outcome === undefined);
+  const deadline = session.clock.now() + session.timing.confirmTimeoutMs;
+  const client = readClient(config, planned.chainId);
+  const reverted = new Set<Hex>();
+  const asking = new Set<Hex>();
+  const askReceipt = (hash: Hex) => {
+    if (asking.has(hash)) return;
+    asking.add(hash);
+    void client
+      .request({ method: "eth_getTransactionReceipt", params: [hash] })
+      .then(
+        (receipt: unknown) => {
+          if (isPlainObject(receipt) && receipt.status === "0x0") reverted.add(hash);
+        },
+        () => {
+          // No receipt answer: the seats decide.
+        },
+      )
+      .finally(() => asking.delete(hash));
+  };
+  for (;;) {
+    const open = watching();
+    if (open.length === 0) break;
+    for (const result of open) if (result.hash !== undefined) askReceipt(result.hash);
+    const seats = await within(
+      session,
+      deadline - session.clock.now(),
+      readSlotVotes(
+        config,
+        planned.chainId,
+        planned.disputeId,
+        open.flatMap((result) => result.group.voteIDs.map((voteID) => ({ appeal: planned.round, voteID }))),
+      ),
+    );
+    // No answer in time (or a failed re-read): the seats are read again next round, until the deadline.
+    if (seats !== undefined)
+      for (const result of open) {
+        const outcomes = result.group.voteIDs.map((voteID) => {
+          const seat = seats.find((slot) => slot.voteID === voteID);
+          return seat === undefined ? undefined : result.expect(seat);
+        });
+        if (outcomes.every((outcome) => outcome !== undefined))
+          result.outcome = outcomes.every((outcome) => outcome === "done") ? "done" : "cast-other-value";
+      }
+    for (const result of watching())
+      if (result.hash !== undefined && reverted.has(result.hash)) result.outcome = "reverted";
+    if (watching().length === 0) break;
+    if (session.clock.now() >= deadline) {
+      for (const result of watching()) result.outcome = "pending";
+      break;
+    }
+    await session.clock.sleep(session.timing.pollIntervalMs);
+  }
+}
+
 async function send(
   session: VoteSession,
   config: CourtConfig,
@@ -1023,57 +1165,8 @@ async function send(
   if (salt !== undefined && !salt.ok) return fail("invalid-signature");
   const saltHex = salt?.ok ? salt.salt : undefined;
 
-  // The transactions to send, each re-checked on the fresh state (M-G3); `encode` gives the calldata for a seat list.
-  const outgoing: {
-    group: VotePlanGroup;
-    encode: (voteIDs: readonly bigint[]) => Hex;
-    expect: (seat: { commit: Hex; voted: boolean; choice: bigint }) => GroupOutcome | undefined;
-  }[] = [];
-  const castVote = (ruling: bigint, saltValue: bigint) => (voteIDs: readonly bigint[]) =>
-    encodeFunctionData({
-      abi: klerosLiquidAbi,
-      functionName: "castVote",
-      args: [planned.disputeId, [...voteIDs], ruling, saltValue],
-    });
-  if (planned.action === "reveal") {
-    if (!Array.isArray(revealed) || saltHex === undefined) return fail("check-failed");
-    for (const group of revealed)
-      outgoing.push({
-        group,
-        encode: castVote(group.ruling, BigInt(saltHex)),
-        expect: (seat) => (seat.voted ? (seat.choice === group.ruling ? "done" : "cast-other-value") : undefined),
-      });
-  } else {
-    const [planGroup] = planned.groups;
-    if (planGroup === undefined || !finalGuard(planned, planGroup, fresh.numberOfChoices)) return fail("check-failed");
-    const group = { ...planGroup, voteIDs: ascending(status.sendList) };
-    if (planned.action === "commit") {
-      if (saltHex === undefined) return fail("check-failed");
-      const hash = commitHash(group.ruling, saltHex);
-      if (!hash.ok) return fail("check-failed");
-      const commit = hash.commit;
-      outgoing.push({
-        group: { ...group, commit },
-        encode: (voteIDs) =>
-          encodeFunctionData({
-            abi: klerosLiquidAbi,
-            functionName: "castCommit",
-            args: [planned.disputeId, [...voteIDs], commit],
-          }),
-        expect: (seat) =>
-          seat.commit.toLowerCase() === commit
-            ? "done"
-            : /^0x0{64}$/i.test(seat.commit)
-              ? undefined
-              : "cast-other-value",
-      });
-    } else
-      outgoing.push({
-        group,
-        encode: castVote(group.ruling, 0n),
-        expect: (seat) => (seat.voted ? (seat.choice === group.ruling ? "done" : "cast-other-value") : undefined),
-      });
-  }
+  const outgoing = outgoingTransactions(planned, fresh, status, revealed, saltHex);
+  if (outgoing === undefined) return fail("check-failed");
 
   // The joined flow's first step (core/vote-flow.ts), after every check and the salt; never around a commit.
   const castHooks = planned.action === "commit" ? undefined : hooks;
@@ -1141,12 +1234,7 @@ async function send(
   // The requests: the wallet's chain (T27#2) and account (M-G3) right before each, with no await between the account
   // check and the request; the stored vote right before a commit request (C16).
   const to = contractAddress(config, planned.chainId, "klerosLiquid");
-  const results: {
-    group: VotePlanGroup;
-    outcome?: GroupOutcome;
-    hash?: Hex;
-    expect: (typeof outgoing)[number]["expect"];
-  }[] = [];
+  const results: SentGroup[] = [];
   let stopped: VoteSendError | undefined;
   let changed: VoteState | undefined;
   for (const [index, item] of outgoing.entries()) {
@@ -1220,63 +1308,8 @@ async function send(
     results.push({ group, expect: item.expect, ...(hash === undefined ? {} : { hash }) });
   }
 
-  // Done = the seats show it (S-A5). A receipt with status 0 is a fast path to `reverted`: receipts are asked beside
-  // the seat re-reads (one request per transaction at a time), so a receipt that never comes holds nothing up. Each
-  // seat re-read is bounded by the deadline (confirmTimeoutMs): then `pending`, and the lock is released (M-G4).
   update("confirming");
-  const watching = () => results.filter((result) => result.outcome === undefined);
-  const deadline = session.clock.now() + session.timing.confirmTimeoutMs;
-  const client = readClient(config, planned.chainId);
-  const reverted = new Set<Hex>();
-  const asking = new Set<Hex>();
-  const askReceipt = (hash: Hex) => {
-    if (asking.has(hash)) return;
-    asking.add(hash);
-    void client
-      .request({ method: "eth_getTransactionReceipt", params: [hash] })
-      .then(
-        (receipt: unknown) => {
-          if (isPlainObject(receipt) && receipt.status === "0x0") reverted.add(hash);
-        },
-        () => {
-          // No receipt answer: the seats decide.
-        },
-      )
-      .finally(() => asking.delete(hash));
-  };
-  for (;;) {
-    const open = watching();
-    if (open.length === 0) break;
-    for (const result of open) if (result.hash !== undefined) askReceipt(result.hash);
-    const seats = await within(
-      session,
-      deadline - session.clock.now(),
-      readSlotVotes(
-        config,
-        planned.chainId,
-        planned.disputeId,
-        open.flatMap((result) => result.group.voteIDs.map((voteID) => ({ appeal: planned.round, voteID }))),
-      ),
-    );
-    // No answer in time (or a failed re-read): the seats are read again next round, until the deadline.
-    if (seats !== undefined)
-      for (const result of open) {
-        const outcomes = result.group.voteIDs.map((voteID) => {
-          const seat = seats.find((slot) => slot.voteID === voteID);
-          return seat === undefined ? undefined : result.expect(seat);
-        });
-        if (outcomes.every((outcome) => outcome !== undefined))
-          result.outcome = outcomes.every((outcome) => outcome === "done") ? "done" : "cast-other-value";
-      }
-    for (const result of watching())
-      if (result.hash !== undefined && reverted.has(result.hash)) result.outcome = "reverted";
-    if (watching().length === 0) break;
-    if (session.clock.now() >= deadline) {
-      for (const result of watching()) result.outcome = "pending";
-      break;
-    }
-    await session.clock.sleep(session.timing.pollIntervalMs);
-  }
+  await confirmSeats(session, config, planned, results);
 
   const groups: VoteSendGroup[] = results.map((result) => ({
     voteIDs: result.group.voteIDs,
@@ -1354,8 +1387,7 @@ export async function recoverCommittedVote(
     const distinct = new Set(values.map((value) => value.ruling));
     const found = values.find((value) => value.source === "search");
     const storedAlready = values.some((value) => value.source === "stored");
-    if (distinct.size !== 1 || found === undefined || found.source !== "search" || storedAlready)
-      return { ok: true, groups, warnings };
+    if (distinct.size !== 1 || found?.source !== "search" || storedAlready) return { ok: true, groups, warnings };
     const write = writeStoredVote(session.storage, state.account, state.disputeId, found.ruling, found.shape);
     if (write) return { ok: true, groups, warnings: [...warnings, write] };
     return { ok: true, groups, stored: found.ruling, warnings };

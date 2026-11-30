@@ -325,9 +325,9 @@ describe("fetchRealityQuestion: disputes found by a search", () => {
       reason: "budget",
       retry: false,
     });
-    expect(fake.calls.length).toBe(40);
+    expect(fake.calls).toHaveLength(40);
     expect(await lookup(ENTRIES.single, 9n, { budget })).toMatchObject({ reason: "budget" });
-    expect(fake.calls.length).toBe(40);
+    expect(fake.calls).toHaveLength(40);
   });
 
   it("is unavailable (deadline) once the attempt's deadline passed, before any request; another attempt may run", async () => {

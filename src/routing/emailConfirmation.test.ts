@@ -58,7 +58,7 @@ describe("boot step 2: the email confirmation link", () => {
     it(`${url.replace(ADDRESS, "A").replace(TOKEN, "T")}: address bar ${cleaned}, ${held === undefined ? "nothing held" : held.ok ? "the link held" : "a link without values held"}`, async () => {
       const { lengthBefore } = captureAt(url);
       expect(here()).toBe(cleaned);
-      expect(window.history.length).toBe(lengthBefore);
+      expect(window.history).toHaveLength(lengthBefore);
       expect(window.history.state).toEqual({ prior: "entry state" });
       expect(JSON.stringify(window.history.state)).not.toContain(TOKEN);
       expect(window.location.href).not.toContain(TOKEN);

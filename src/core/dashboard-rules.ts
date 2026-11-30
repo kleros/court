@@ -1,4 +1,5 @@
 import { isAddressEqual, zeroHash, type Address } from "viem";
+import { compareBigInt } from "./bigint-order.ts";
 import type { CourtChainId } from "./chains.ts";
 import type { Subcourt } from "./courts.ts";
 import { Period, periodDeadline, type VoteSlot } from "./dispute.ts";
@@ -84,14 +85,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** A decimal uint256 string (no sign, no leading zeros): its value, else undefined. */
 function uint(value: unknown): bigint | undefined {
-  if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,77})$/.test(value)) return undefined;
+  if (typeof value !== "string" || !/^(0|[1-9]\d{0,77})$/.test(value)) return undefined;
   const parsed = BigInt(value);
   return parsed <= MAX_UINT256 ? parsed : undefined;
 }
 
 /** A decimal int256 string: its value, else undefined. */
 function int(value: unknown): bigint | undefined {
-  if (typeof value !== "string" || !/^-?(0|[1-9][0-9]{0,77})$/.test(value) || value === "-0") return undefined;
+  if (typeof value !== "string" || !/^-?(0|[1-9]\d{0,77})$/.test(value) || value === "-0") return undefined;
   const parsed = BigInt(value);
   return parsed >= MIN_INT256 && parsed <= MAX_INT256 ? parsed : undefined;
 }
@@ -361,7 +362,7 @@ export function ongoingOrder(
       if (b.deadlineMs === null) return -1;
       return a.deadlineMs - b.deadlineMs;
     }
-    return a.facts.disputeId > b.facts.disputeId ? -1 : a.facts.disputeId < b.facts.disputeId ? 1 : 0;
+    return compareBigInt(b.facts.disputeId, a.facts.disputeId);
   });
 }
 

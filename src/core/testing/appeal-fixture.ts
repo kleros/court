@@ -23,7 +23,7 @@ export const ARBITRATORS = {
 /** A config for chains 1, 100 and 11155111 on `transport`; the RPC URLs are never contacted. */
 export function appealConfig(transport: (url: string, chainId: number) => Transport): CourtConfig {
   return {
-    rpcUrls: { 1: "http://rpc.invalid/1", 100: "http://rpc.invalid/100", 11155111: "http://rpc.invalid/11155111" },
+    rpcUrls: { 1: "https://rpc.invalid/1", 100: "https://rpc.invalid/100", 11155111: "https://rpc.invalid/11155111" },
     contracts: {
       1: { klerosLiquid: ARBITRATORS[1] },
       100: { klerosLiquid: ARBITRATORS[100] },

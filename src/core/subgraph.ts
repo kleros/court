@@ -156,7 +156,7 @@ async function readPages<Row extends { readonly id: string }>(
     rows.push(...(page as Row[]));
     if (page.length < PAGE_SIZE) return rows;
     const next: unknown = (page[PAGE_SIZE - 1] as Partial<Row> | null)?.id;
-    if (typeof next !== "string" || !(next > lastId))
+    if (typeof next !== "string" || next <= lastId)
       throw new Error(`The display subgraph of chain ${chainId} returned a ${field} page that does not advance`);
     lastId = next;
   }

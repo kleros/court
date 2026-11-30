@@ -11,7 +11,7 @@ export const ATLAS_CONFIG: CourtConfig = { rpcUrls: {}, contracts: {}, atlasUrl:
 /** A token as Atlas issues them, made up: header.<base64url of the payload's JSON>.signature (only the payload is
  * ever read). */
 export function token(payload: unknown): string {
-  const encoded = btoa(JSON.stringify(payload)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const encoded = btoa(JSON.stringify(payload)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
   return `header.${encoded}.signature`;
 }
 

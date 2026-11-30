@@ -533,10 +533,7 @@ describe("one lock per chain and account, shared with the staking and token send
     let release: () => void = () => {};
     const holding = locked(
       t.session,
-      1,
-      CHECKSUMMED,
-      "stake",
-      [7n],
+      { chainId: 1, account: CHECKSUMMED, action: "stake", courts: [7n] },
       () => new Promise<string>((resolve) => (release = () => resolve("done"))),
       () => "busy",
       () => "failed",
@@ -561,14 +558,10 @@ describe("one lock per chain and account, shared with the staking and token send
     const other = "0x0000000000000000000000000000000000000b0b";
     const holding = locked(
       t.session,
-      1,
-      other,
-      "pass-period",
-      [],
+      { chainId: 1, account: other, action: "pass-period", courts: [], disputeId: 9n },
       async () => "x",
       () => "busy",
       () => "failed",
-      9n,
     );
     const { wallet } = recordingWallet(ACCOUNT, { chainId: async () => 1, send: t.send });
     expect(await sendPeriodAction(t.session, t.config, wallet, planned)).toMatchObject({ ok: true });

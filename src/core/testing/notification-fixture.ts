@@ -183,7 +183,7 @@ export function notificationChain(chain: NotificationChain, answers: readonly An
   };
   const { transport, calls } = rpcFixture(answers, { blockNumber: BigInt(chain.latest), handle });
   const config: CourtConfig = {
-    rpcUrls: { 1: "http://rpc.invalid/1", 100: "http://rpc.invalid/100" },
+    rpcUrls: { 1: "https://rpc.invalid/1", 100: "https://rpc.invalid/100" },
     contracts: addresses,
     transport,
   };

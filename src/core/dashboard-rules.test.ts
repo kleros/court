@@ -349,7 +349,7 @@ describe("ongoingOrder (D-48)", () => {
     expect(order.map((entry) => entry.facts.disputeId)).toEqual([1002n, 1001n, 1003n, 1004n]);
     expect(order.map((entry) => entry.action)).toEqual(["vote", "vote", null, null]);
     expect(order.map((entry) => entry.deadlineMs)).toEqual([1_200_000, 1_300_000, 200_000, 900_000]);
-    expect(order.length).toBe(4);
+    expect(order).toHaveLength(4);
     expect(ONGOING_CARD_LIMIT).toBe(3);
   });
 
@@ -383,7 +383,7 @@ describe("ongoingOrder (D-48)", () => {
       open(8n, { period: 0, seats: [] }),
     ];
     const byId = new Map(ongoingOrder(cases, subject).map((entry) => [entry.facts.disputeId, entry]));
-    expect([...byId.keys()].length).toBe(8);
+    expect(byId.size).toBe(8);
     expect(byId.get(1n)).toMatchObject({ action: "commit", stage: "voting" });
     expect(byId.get(2n)).toMatchObject({ action: null, stage: "voting" });
     expect(byId.get(3n)).toMatchObject({ action: "reveal", stage: "voting" });

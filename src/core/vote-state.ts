@@ -1,4 +1,5 @@
 import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { compareBigInt } from "./bigint-order.ts";
 import { isCourtChainId, type CourtChainId } from "./chains.ts";
 import { readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
@@ -92,7 +93,7 @@ export async function readVoteState(
       readDispute(config, chainId, disputeId, at),
       readDisputeRounds(config, chainId, disputeId, at),
     ]);
-    const roundSize = rounds.votesLengths[rounds.votesLengths.length - 1];
+    const roundSize = rounds.votesLengths.at(-1);
     if (roundSize === undefined) return { ok: false, error: "read-failed" };
     const [court, seats] = await Promise.all([
       readCourtParams(config, chainId, dispute.subcourtID, at),
@@ -230,17 +231,11 @@ export function voteStatus(state: VoteState): VoteStatus {
 }
 
 function statusOf(state: VoteState): VoteStatus {
-  const seats = [...state.seats].sort((a, b) => (a.voteID < b.voteID ? -1 : a.voteID > b.voteID ? 1 : 0));
+  const seats = [...state.seats].sort((a, b) => compareBigInt(a.voteID, b.voteID));
   const drawn = seats.length > 0;
-  const action: VoteAction | null = !drawn
-    ? null
-    : state.period === Period.commit
-      ? "commit"
-      : state.period === Period.vote
-        ? state.hiddenVotes
-          ? "reveal"
-          : "vote"
-        : null;
+  let action: VoteAction | null = null;
+  if (drawn && state.period === Period.commit) action = "commit";
+  else if (drawn && state.period === Period.vote) action = state.hiddenVotes ? "reveal" : "vote";
   const open = seats.filter((seat) => !seat.voted);
   const committedOpen = open.filter(isCommitted);
   const groups = new Map<string, { commit: Hex; voteIDs: bigint[] }>();
