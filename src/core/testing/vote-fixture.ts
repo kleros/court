@@ -74,6 +74,8 @@ export type WalletLog =
       readonly chainId: number;
       readonly to: string;
       readonly data: Hex;
+      /** Logged only when the request carries a value. */
+      readonly value?: bigint;
     };
 
 /** A wallet whose answers the test sets; every request is logged in order. */
@@ -97,8 +99,15 @@ export function recordingWallet(
       log.push({ method: "getChainId" });
       return answers.chainId ? answers.chainId() : 1;
     },
-    sendTransaction: async ({ account: from, chainId, to, data }) => {
-      log.push({ method: "sendTransaction", account: from, chainId, to, data });
+    sendTransaction: async ({ account: from, chainId, to, data, value }) => {
+      log.push({
+        method: "sendTransaction",
+        account: from,
+        chainId,
+        to,
+        data,
+        ...(value === undefined ? {} : { value }),
+      });
       if (!answers.send) throw new Error("no transaction answer");
       return answers.send(data);
     },

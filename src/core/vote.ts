@@ -76,7 +76,8 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
  * - voteInFlight, VoteInFlight: the panel's locked controls and progress (T19#2, T21#2).
  * - obtainSaltSecret, SaltSecretResult: the joined flow's salt step (core/vote-flow.ts; hidden reveal: the salt
  *   signature before the justification signatures, REVEAL ORDER).
- * Internal to core (core/vote-flow.ts, core/justification.ts, core/staking-send.ts; not re-exported by core/index.ts):
+ * Internal to core (core/vote-flow.ts, core/justification.ts, core/staking-send.ts, core/token-send.ts,
+ * core/buy-pnk.ts; not re-exported by core/index.ts):
  * sendVoteWith, CastHooks (the justification steps around each castVote), obtainDerivedSecret, callWallet,
  * walletAccount, chainCheck, within.
  * - recoverCommittedVote, RecoveryResult: the case page on view (committed, not voted, nothing stored, options
@@ -195,12 +196,14 @@ export interface VoteWallet {
   signMessage(request: { readonly account: Address; readonly message: string }): Promise<unknown>;
   /** The chain the wallet is on now. */
   getChainId(): Promise<unknown>;
-  /** Sends a transaction; resolves to its hash (some wallets answer with an id that is never mined). */
+  /** Sends a transaction; resolves to its hash (some wallets answer with an id that is never mined). `value` (wei) is
+   * set only by a send that pays the native coin (Buy PNK's swap, core/buy-pnk.ts); absent = no value. */
   sendTransaction(request: {
     readonly account: Address;
     readonly chainId: number;
     readonly to: Address;
     readonly data: Hex;
+    readonly value?: bigint;
   }): Promise<unknown>;
 }
 

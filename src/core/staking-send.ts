@@ -32,14 +32,15 @@ import {
  * wallet call, the chain check and the timing are core/vote.ts's.
  *
  * - planStake: checkStake on the form's read; a blocked request has no plan.
- * - sendStake, in order: the plan's account is the wallet's (C9); one send per chain and account at a time (the lock,
- *   held until the result); a fresh readStaking and checkStake right before any wallet request (blocked now = nothing
- *   sent; another queued flag, prediction or warnings = `state-changed` with the fresh check); the wallet's chain right
- *   before the request (T27#2); setStake(court, value) with the absolute value; the receipt, watched until
- *   confirmTimeoutMs (none = `pending`, check again; status 0 = `reverted`); then the outcome at the receipt's block:
- *   `applied` (a StakeSet log of KlerosLiquid for this account, court and value, and KlerosLiquid.stakeOf = value),
- *   `queued` (an item for this account, court and value at an index above the queue end read before the send), else
- *   `unknown` with the receipt; then readStaking again (D-33). A failed re-read is a value next to the outcome.
+ * - sendStake, in order: the plan's account is the wallet's (C9); one send per chain and account at a time, staking
+ *   and token sends alike (the lock, held until the result, C14); a fresh readStaking and checkStake right before any
+ *   wallet request (blocked now = nothing sent; another queued flag, prediction or warnings = `state-changed` with the
+ *   fresh check); the wallet's chain right before the request (T27#2); setStake(court, value) with the absolute
+ *   value; the receipt, watched until confirmTimeoutMs (none = `pending`, check again; status 0 = `reverted`); then
+ *   the outcome at the receipt's block: `applied` (a StakeSet log of KlerosLiquid for this account, court and value,
+ *   and KlerosLiquid.stakeOf = value), `queued` (an item for this account, court and value at an index above the
+ *   queue end read before the send), else `unknown` with the receipt; then readStaking again (D-33). A failed re-read
+ *   is a value next to the outcome.
  * - Unstake All: per court, the Courts page card's button is planStake(read, court, 0n) and sendStake. planUnstakeAll
  *   and sendUnstakeAll send setStake(court, 0) for every court of the ExtraViews list (in list order, as the cards are
  *   shown), each its own request and outcome; one failure never stops the next. The contract refuses 0 only for a
@@ -53,11 +54,17 @@ import {
  *   stake applies later only if still valid then).
  * - planUnstakeAll, sendUnstakeAll, UnstakeAllPlan, UnstakeAllPlanResult, UnstakeAllResult, UnstakeAllCourt: one action
  *   for every listed court (05.1, 05.2).
- * - stakeInFlight, StakeInFlight: the buttons' lock and progress (P2).
+ * - stakeInFlight, StakeInFlight: the buttons' lock and progress (P2): the send in flight for a chain and account,
+ *   whatever its action.
+ * Internal to core (core/token-send.ts, core/buy-pnk.ts; not re-exported by core/index.ts): locked, Progress,
+ * waitForReceipt.
  */
 
 export interface StakeInFlight {
-  readonly action: "stake" | "unstake-all";
+  /** The send holding the lock: every send (stake, Unstake All and the token sends of core/token-send.ts and
+   * core/buy-pnk.ts) shares one lock per chain and account (C14). */
+  readonly action: "stake" | "unstake-all" | "deposit" | "convert" | "buy-pnk";
+  /** The setStake courts; empty for a token send. */
   readonly courts: readonly bigint[];
   /** clock.now() when the send started. */
   readonly since: number;
@@ -85,9 +92,11 @@ export function createStakeSession(
 /** The connected wallet: VoteWallet's account, chain and transaction parts. */
 export type StakeWallet = Pick<VoteWallet, "account" | "getChainId" | "sendTransaction">;
 
-const lockKey = (chainId: number, account: string) => `${chainId}/${account.toLowerCase()}`;
+/** The one lock of a chain and account, for every send (C14): the account in EIP-55, so any casing is the same lock.
+ * Throws for a string that is not an address. */
+const lockKey = (chainId: number, account: string) => `${chainId}/${getAddress(account)}`;
 
-/** The send in flight for this chain and account, if any. */
+/** The send in flight for this chain and account, if any, whatever its action (`action` names it). */
 export function stakeInFlight(session: StakeSession, chainId: unknown, account: unknown): StakeInFlight | undefined {
   if (typeof chainId !== "number" || typeof account !== "string") return undefined;
   try {
@@ -125,7 +134,7 @@ export type StakeOutcome = "applied" | "queued" | "unknown";
 
 export type StakeSendError =
   | "invalid-plan"
-  /** A send for this chain and account is in flight (stakeInFlight). */
+  /** A send for this chain and account is in flight, of any action (stakeInFlight): nothing sent. */
   | "in-flight"
   /** The wallet's account is not the plan's: plan again. */
   | "wrong-account"
@@ -216,10 +225,12 @@ const sameCheck = (a: StakeCheck, b: StakeCheck) => {
   return text(a) === text(b);
 };
 
-type Progress = { readonly update: (phase: StakeInFlight["phase"]) => void; readonly hashes: string[] };
+export type Progress = { readonly update: (phase: StakeInFlight["phase"]) => void; readonly hashes: string[] };
 
-/** Runs `body` holding the chain and account's lock; never rejects. */
-async function locked<T>(
+/** Runs `body` holding the lock of the chain and account (lockKey; `action` and `courts` name the send in flight);
+ * a send already holding it = busy(), before anything else. Never rejects. Internal to core (the token sends use it
+ * too). */
+export async function locked<T>(
   session: StakeSession,
   chainId: number,
   account: string,
@@ -371,15 +382,15 @@ function readReceipt(value: unknown): StakeReceipt | undefined {
 
 const STAKE_SET = toEventSelector(klerosLiquidEventsAbi[0]);
 
-/** The receipt, polled until `deadline` (session clock), then the outcome at its block (C7). */
-async function confirm(
-  session: StakeSession,
+/** The transaction's receipt, polled every pollIntervalMs until `deadline` (session clock); undefined when none came.
+ * Never rejects. Internal to core (the token sends use it too). */
+export async function waitForReceipt(
+  session: Pick<StakeSession, "clock" | "timing">,
   config: CourtConfig,
   chainId: CourtChainId,
   hash: Hex,
   deadline: number,
-  expected: Expected,
-): Promise<Confirmed> {
+): Promise<StakeReceipt | undefined> {
   const client = readClient(config, chainId);
   let receipt: StakeReceipt | undefined;
   for (;;) {
@@ -393,6 +404,19 @@ async function confirm(
     if (receipt !== undefined || session.clock.now() >= deadline) break;
     await session.clock.sleep(session.timing.pollIntervalMs);
   }
+  return receipt;
+}
+
+/** The receipt, polled until `deadline` (session clock), then the outcome at its block (C7). */
+async function confirm(
+  session: StakeSession,
+  config: CourtConfig,
+  chainId: CourtChainId,
+  hash: Hex,
+  deadline: number,
+  expected: Expected,
+): Promise<Confirmed> {
+  const receipt = await waitForReceipt(session, config, chainId, hash, deadline);
   if (receipt === undefined) return { ok: false, error: "pending" };
   if (receipt.status !== "0x1") return receipt.status === "0x0" ? { ok: false, error: "reverted" } : unknownAt(receipt);
   const found = await within(

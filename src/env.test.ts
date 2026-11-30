@@ -14,6 +14,8 @@ const names = {
   REACT_APP_KLEROS_LIQUID_EXTRA_VIEWS_ADDRESS: "ev-1",
   REACT_APP_PINAKION_ADDRESS: "pnk-1",
   REACT_APP_POLICY_REGISTRY_ADDRESS: "pr-1",
+  REACT_APP_UNISWAP_V2_ROUTER_02_ADDRESS: "router-1",
+  REACT_APP_UNISWAP_V2_FACTORY_ADDRESS: "factory-1",
   REACT_APP_KLEROS_LIQUID_XDAI_ADDRESS: "kl-100",
   REACT_APP_KLEROS_LIQUID_EXTRA_VIEWS_XDAI_ADDRESS: "ev-100",
   REACT_APP_PINAKION_XDAI_ADDRESS: "pnk-100",
@@ -67,7 +69,14 @@ describe("courtConfig", () => {
       11155111: "subgraph-11155111",
     });
     expect(courtConfig.contracts).toEqual({
-      1: { klerosLiquid: "kl-1", klerosLiquidExtraViews: "ev-1", pinakion: "pnk-1", policyRegistry: "pr-1" },
+      1: {
+        klerosLiquid: "kl-1",
+        klerosLiquidExtraViews: "ev-1",
+        pinakion: "pnk-1",
+        policyRegistry: "pr-1",
+        uniswapV2Router02: "router-1",
+        uniswapV2Factory: "factory-1",
+      },
       100: {
         klerosLiquid: "kl-100",
         klerosLiquidExtraViews: "ev-100",
@@ -95,6 +104,7 @@ describe("courtConfig", () => {
       REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL: "  ",
       REACT_APP_WEB3_FALLBACK_POLYGON_HTTPS_URL: "",
       REACT_APP_PINAKION_ADDRESS: "",
+      REACT_APP_UNISWAP_V2_ROUTER_02_ADDRESS: " ",
       REACT_APP_SUBGRAPH_CHIADO_DISPLAY: " ",
       REACT_APP_METAEVIDENCE_URL: "",
       REACT_APP_JUSTIFICATIONS_URL: "   ",
@@ -102,6 +112,7 @@ describe("courtConfig", () => {
     expect(courtConfig.rpcUrls[100]).toBeUndefined();
     expect(courtConfig.rpcUrls[137]).toBeUndefined();
     expect(courtConfig.contracts[1]?.pinakion).toBeUndefined();
+    expect(courtConfig.contracts[1]?.uniswapV2Router02).toBeUndefined();
     expect(courtConfig.displaySubgraphUrls?.[10200]).toBeUndefined();
     expect(courtConfig.metaEvidenceUrl).toBeUndefined();
     expect(courtConfig.justificationsUrl).toBeUndefined();

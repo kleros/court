@@ -2,6 +2,22 @@
 // --experimental-strip-types (the lab proof imports this file directly).
 export * from "./answer-format.ts";
 export {
+  BUY_PNK_CHAIN_ID,
+  BUY_PNK_DEADLINE_SECONDS,
+  BUY_PNK_MAX_COST_PER_MILLE,
+  checkBuyPnk,
+  planBuyPnk,
+  readBuyPnkQuote,
+  sendBuyPnk,
+  type BuyPnkCheck,
+  type BuyPnkError,
+  type BuyPnkPlan,
+  type BuyPnkPlanResult,
+  type BuyPnkQuote,
+  type BuyPnkQuoteResult,
+  type BuyPnkSendResult,
+} from "./buy-pnk.ts";
+export {
   createCaseFileSession,
   type BindingFacts,
   type CaseFileClock,
@@ -72,6 +88,24 @@ export {
   type UnstakeAllResult,
 } from "./staking-send.ts";
 export * from "./subgraph.ts";
+export * from "./tokens.ts";
+export {
+  planConvert,
+  planDeposit,
+  sendConvert,
+  sendDeposit,
+  tokenInFlight,
+  type ConvertPlan,
+  type ConvertPlanResult,
+  type DepositPlan,
+  type DepositPlanResult,
+  type TokenAction,
+  type TokenSendError,
+  type TokenSendResult,
+  type TokenStep,
+  type TokenStepName,
+  type TokenStepOutcome,
+} from "./token-send.ts";
 export * from "./contract-wallet.ts";
 export { RECOVERY_MASK_LIMIT, type RecoveredValue, type RevealGroup } from "./vote-recovery.ts";
 export {

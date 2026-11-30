@@ -43,14 +43,14 @@ describe("stake form rules against master's (outside the staking phase)", () => 
     expect(rows.length).toBe(1354);
   });
 
-  it("computes master's available amount and minimum change", () => {
+  it("C6: computes the oracle's available amount and minimum change", () => {
     for (const c of stakingOracle.rules) {
       expect(availableToStake(BigInt(c.balance), BigInt(c.stakedTokens))).toBe(BigInt(c.max));
       expect(BigInt(c.minStake) - BigInt(c.stake)).toBe(BigInt(c.min));
     }
   });
 
-  it("sends master's value for every string toWei accepts, and refuses every string it refuses", () => {
+  it("C4: sends the oracle's value for every string toWei accepts and refuses every string it refuses", () => {
     for (const { c, row } of rows) {
       const [input, , , sent] = row;
       const ours = newStakeFrom(BigInt(c.stake), input);

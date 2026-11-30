@@ -26,13 +26,14 @@ export const env = {
  * What the core reads with: the read RPCs above (the court chains', and the Reality.eth chains the question lookup
  * reads: a missing one makes that lookup unavailable, core/reality-question.ts) and the contract addresses master
  * binds per chain (src/bootstrap/drizzle.js, src/api/side-chain/create-side-chain-api.js). A missing setting is left
- * out here; the read that needs it fails then (core/config.ts), as master's getReadOnlyRpcUrl does for RPCs. The
- * display subgraph URLs are master's displaySubgraph (src/bootstrap/subgraph.js); a missing one fails its query
- * (core/subgraph.ts). The IPFS gateway is master's constant (src/utils/ipfs.js:1): no setting, as on master. The case
- * file service is master's REACT_APP_METAEVIDENCE_URL (src/bootstrap/dataloader.js:212); a missing one fails the case
- * file load (core/casefile.ts). The justification service is master's REACT_APP_JUSTIFICATIONS_URL
- * (src/bootstrap/api.js:7); a missing one makes justifications unavailable, and the vote goes on without them
- * (core/justification.ts).
+ * out here; the read that needs it fails then (core/config.ts), as master's getReadOnlyRpcUrl does for RPCs. Buy PNK's
+ * Uniswap V2 router and factory are master's Ethereum ones (src/bootstrap/drizzle.js:56-73; Buy PNK runs on Ethereum
+ * only, src/components/buy-pnk-card.js:11), read by core/buy-pnk.ts. The display subgraph URLs are master's
+ * displaySubgraph (src/bootstrap/subgraph.js); a missing one fails its query (core/subgraph.ts). The IPFS gateway is
+ * master's constant (src/utils/ipfs.js:1): no setting, as on master. The case file service is master's
+ * REACT_APP_METAEVIDENCE_URL (src/bootstrap/dataloader.js:212); a missing one fails the case file load
+ * (core/casefile.ts). The justification service is master's REACT_APP_JUSTIFICATIONS_URL (src/bootstrap/api.js:7); a
+ * missing one makes justifications unavailable, and the vote goes on without them (core/justification.ts).
  */
 export const courtConfig: CourtConfig = {
   rpcUrls: env.rpcUrls,
@@ -51,6 +52,8 @@ export const courtConfig: CourtConfig = {
       klerosLiquidExtraViews: setting(import.meta.env.REACT_APP_KLEROS_LIQUID_EXTRA_VIEWS_ADDRESS),
       pinakion: setting(import.meta.env.REACT_APP_PINAKION_ADDRESS),
       policyRegistry: setting(import.meta.env.REACT_APP_POLICY_REGISTRY_ADDRESS),
+      uniswapV2Router02: setting(import.meta.env.REACT_APP_UNISWAP_V2_ROUTER_02_ADDRESS),
+      uniswapV2Factory: setting(import.meta.env.REACT_APP_UNISWAP_V2_FACTORY_ADDRESS),
     },
     100: {
       klerosLiquid: setting(import.meta.env.REACT_APP_KLEROS_LIQUID_XDAI_ADDRESS),

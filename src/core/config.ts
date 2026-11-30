@@ -13,13 +13,22 @@ import type { CourtChainId } from "./chains.ts";
  *   metaEvidenceUrl: the case file service GET (core/casefile.ts, 02.3.3); its justificationsUrl: the vote panel's
  *   justification POST and round history's justifications (core/justification.ts, 07.2-07.3, 06.10.5).
  * - readRpcUrl: readClient below; later the dynamic-script runner's per-chain RPC (02.1, 02.3.4).
- * - contractAddress: every core read; later the wallet actions (setStake 05.4, votes 07, deposit 05.9).
+ * - contractAddress: every core read and wallet action (setStake 05.4, votes 07, deposit 05.9, Convert 08.9, Buy PNK
+ *   08.2).
  */
 
 /** Contract slots, named after master's env names (KLEROS_LIQUID*, KLEROS_LIQUID_EXTRA_VIEWS*, PINAKION*,
- * POLICY_REGISTRY*, RAW_PINAKION_XDAI). `pinakion` is PNK on Ethereum and stPNK (WrappedPinakion) on Gnosis;
- * `rawPinakion` is xPNK, Gnosis only. */
-export type ContractName = "klerosLiquid" | "klerosLiquidExtraViews" | "pinakion" | "policyRegistry" | "rawPinakion";
+ * POLICY_REGISTRY*, RAW_PINAKION_XDAI, UNISWAP_V2_ROUTER_02, UNISWAP_V2_FACTORY). `pinakion` is PNK on Ethereum and
+ * stPNK (WrappedPinakion) on Gnosis; `rawPinakion` is xPNK, Gnosis only; the Uniswap V2 router and factory are Buy
+ * PNK's, Ethereum only. */
+export type ContractName =
+  | "klerosLiquid"
+  | "klerosLiquidExtraViews"
+  | "pinakion"
+  | "policyRegistry"
+  | "rawPinakion"
+  | "uniswapV2Router02"
+  | "uniswapV2Factory";
 
 export type CourtContracts = Readonly<Partial<Record<ContractName, string>>>;
 
