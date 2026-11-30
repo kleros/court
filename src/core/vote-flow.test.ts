@@ -1127,7 +1127,7 @@ describe("the plan's account for the justification key (M-G3: the wallet's accou
   });
 });
 
-describe("errors as values: every L5b export, for objects whose fields cannot be read", () => {
+describe("errors as values: the vote, justification and look-alike exports, for objects whose fields cannot be read", () => {
   const x = () =>
     new Proxy(
       {},

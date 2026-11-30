@@ -43,9 +43,9 @@ import {
  * Some format characters have a visible glyph (U+0600, for one): removing them only adds look-alikes. U+0085 (next
  * line) is White_Space and a control character, and it is removed on purpose: CSS does not treat it as document white
  * space, so it is not shown as a gap between words. skeleton = UTS #39
- * section 4: NFD, each character replaced by its prototype, NFD, then spaces collapsed and trimmed again (the table maps
- * blank characters to a space). fold = toUpperCase then toLowerCase (full case mapping: "ß" and "SS" fold alike), then
- * NFD, spaces collapsed and trimmed again.
+ * section 4: NFD, each character replaced by its prototype, NFD, then spaces collapsed and trimmed again (the table
+ * maps blank characters to a space). fold = toUpperCase then toLowerCase (full case mapping: "ß" and "SS" fold alike),
+ * then NFD, spaces collapsed and trimmed again.
  *   fold(skeleton(t)), fold(skeleton(fold(t))), fold(skeleton(upper(t)))
  * A pair equal under skeleton(t), skeleton(fold(t)) or fold(skeleton(t)) is equal under the first two keys (fold is a
  * function, applied last). Folding is never applied before every skeleton: the table maps "I" -> "l", "1" -> "l",
@@ -67,7 +67,7 @@ import {
  * caps. Never throws: any failure, and a table that does not load (reject, hang past LOOK_ALIKE_LOAD_TIMEOUT_MS,
  * malformed data), give "every ruling shows its number", never "none".
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - classifyLookAlikes, LookAlikeResult, LOOK_ALIKE_LOAD_TIMEOUT_MS: every read-only echo of a ruling ("You voted
  *   for", "You committed to", the decision box, the evidence timeline, round history; 03.6, 06.8, 06.10-06.12) on the
  *   final options each time they load (not stored with the case file), and core/vote-flow.ts for the D-12 vote check.

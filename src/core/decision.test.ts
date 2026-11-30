@@ -20,8 +20,8 @@ import * as confusables from "./unicode-confusables.ts";
 
 // D-31 cause facts and the decision box's facts. The vectors are the D-31 test cases (Gnosis 900, 939, 772; Mainnet
 // 1495, 1678, 1215) and Mainnet 1684 and 1325: rounds, votes, commits, court rulings and getVoteCounter answers as the
-// L3a lab read them with cast on the lab's chain copies; the seats are one assignment that gives those counts (the
-// rounds' real seats were not read). Applied rulings: 939, 1495, 1678, 1215 as the L7a lab read their Ruling logs
+// lab read them with cast on the lab's chain copies; the seats are one assignment that gives those counts (the
+// rounds' real seats were not read). Applied rulings: 939, 1495, 1678, 1215 as the lab read their Ruling logs
 // with cast; 900 from the recorded Curate fixture (applied 0); 772 taken from the D-31 test row (box unchanged = the
 // court's ruling applied), not read from the chain.
 
@@ -809,8 +809,8 @@ describe("decisionFacts: numbers, states and checks", () => {
 describe("optionsKnown: whether a ruling can be named or said not to be one of the options", () => {
   const titles = (n: number) => Array.from({ length: n }, (_, i) => `Option ${i + 1}`);
   // Each row's expected value = master's hasRulingOptions on master's sanitizeRulingOptions of the same options
-  // (src/helpers/appeal-display.js:51-52, src/temp/reality-ruling-options.js:14-31, evaluated as written in the L7b
-  // oracle check), except where noted.
+  // (src/helpers/appeal-display.js:51-52, src/temp/reality-ruling-options.js:14-31, evaluated as written in the oracle
+  // check), except where noted.
   const rows: readonly (readonly [name: string, raw: unknown, reality: boolean, known: boolean])[] = [
     ["absent", undefined, false, false],
     ["null", null, false, false],

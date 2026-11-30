@@ -35,9 +35,9 @@ import { commitHash, committedCaseFile, readCommitRecord, voteSalt, writeCommitR
 import { readVoteState } from "./vote-state.ts";
 import { createVoteSession, planVote, recoverCommittedVote } from "./vote.ts";
 
-// The Reality step of the case file load for registry disputes (L4a): expected values are written from master's
+// The Reality step of the case file load for registry disputes: expected values are written from master's
 // getMetaEvidence Reality branch (src/bootstrap/dataloader.js:237-243, :313-333), its tests
-// (src/bootstrap/dataloader.test.js:179-232) and the Reality case-file rules.
+// (src/bootstrap/dataloader.test.js:179-232) and core/casefile.ts's registry rules.
 
 const KL = addresses[1].klerosLiquid;
 const RPC = "http://rpc.invalid/1";
@@ -357,7 +357,7 @@ describe("loadCaseFile: registry Reality disputes on the case page", () => {
     expect(http.files).toHaveLength(1);
   });
 
-  it("while unverifiable, each lookup retry repeats the service GET first (as L3c), never the file GET", async () => {
+  it("while unverifiable, each lookup retry repeats the service GET first, never the file GET", async () => {
     let failures = 3;
     const { config, session, clock, http, questionGetLogs } = world({
       logs: realityLogs(),
@@ -416,7 +416,8 @@ describe("loadCaseFile: registry Reality disputes on the case page", () => {
       realityQuestion: { status: "unavailable", reason: "rpc-error", divergent: false },
     });
     // Attempts end at 2.5 s + 7.5 s * (k - 1); the next starts only while less than 120 s have passed. Attempts that
-    // start after 90 s still send: each attempt has its own 90 s deadline; the load's attempts share one request budget.
+    // start after 90 s still send: each attempt has its own 90 s deadline; the load's attempts share one request
+    // budget.
     expect(questionGetLogs()).toBe(16 * 3);
     expect(clock.now()).toBe(120000);
     expect(storage.items.size).toBe(0);
@@ -504,7 +505,7 @@ describe("loadCaseFile: registry Reality disputes on cards", () => {
   });
 });
 
-describe("loadCaseFile: other arbitrables keep L3c's steps", () => {
+describe("loadCaseFile: other arbitrables get no Reality lookup", () => {
   it("a non-registry file with a script link: the script step, no lookup, not cached", async () => {
     const other = getAddress("0x00000000000000000000000000000000000ab1e0");
     const storage = memoryStorage();

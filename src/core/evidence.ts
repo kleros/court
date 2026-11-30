@@ -17,9 +17,8 @@ import { fetchFileText, isContentAddressed, isFileTooLarge, parseJsonLikeAxios, 
 import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
 
 /**
- * A dispute's evidence, by pages (the evidence-page rules (a)-(f); rows
- * T02#2, D-16; master's evidenceFetcher, src/bootstrap/dataloader.js:412-483, spec 02.6, 06.8, for the GET, the
- * parsing, the PoH `evidence` copy and the error texts).
+ * A dispute's evidence, by pages (rows T02#2, D-16; master's evidenceFetcher, src/bootstrap/dataloader.js:412-483, spec
+ * 02.6, 06.8, for the GET, the parsing, the PoH `evidence` copy and the error texts).
  *
  * The list is read first and held as small facts per entry (EvidenceEntry: URI text, time, sender, log position),
  * newest first: the bound list (C3 rule 7, core/binding.ts) newer blocks first with chain order kept inside a block;
@@ -51,7 +50,7 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * mark) or the subgraph answered a full first page (SUBGRAPH_FIRST_PAGE rows). A ruled dispute with a case-file cache
  * entry takes its facts from the entry (core/binding.ts). No block is read: times are the subgraph rows'.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - readBoundEvidence, loadBoundEvidence, loadEvidencePage, EvidenceList, BoundEvidenceLoad, EvidenceEntry,
  *   EvidenceItem, EvidenceCardFields, EvidenceItemListener, EvidencePageOptions, EVIDENCE_PAGE_SIZE: the case page
  *   Evidence card, its count, timeline, evidence cards and item states (06.8).
@@ -61,12 +60,12 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * - EVIDENCE_STOPPED_ERROR: the error of an item a stopped page load did not settle.
  */
 
-/** Entries per page: every real court list (31 logs at most in the L3c census) fits one, as master's 100 rows. */
+/** Entries per page: every real court list (31 logs at most) fits one, as master's 100 rows. */
 export const EVIDENCE_PAGE_SIZE = 100;
 
 /**
  * The most bytes read of one evidence file (64 KiB). 11x the largest real court evidence file measured, 5,871 bytes
- * (240 of the 249 golden evidence files of the L3b lab captures; the other 9 were not in the capture); real lists
+ * (240 of the 249 golden evidence files of the lab captures; the other 9 were not in the capture); real lists
  * hold at most 31 entries. A loaded item keeps only card fields of scalars, whose text comes from distinct bytes of
  * its file, so a held page of 100 loaded items holds at most 100 x 64 KiB characters (12.5 MiB as two-byte strings);
  * a file over the cap is never read past it nor parsed.

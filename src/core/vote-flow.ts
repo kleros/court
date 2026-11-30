@@ -25,7 +25,7 @@ import {
 } from "./vote.ts";
 
 /**
- * The full vote flow (L5b): the D-12 vote check's data, then the send with the justification steps. Every outcome is a
+ * The full vote flow: the D-12 vote check's data, then the send with the justification steps. Every outcome is a
  * value; a justification never stops a vote (C9, C10, D-50).
  *
  * Order (M-G1, REVEAL ORDER, C18): every check runs before the first wallet interaction (planVote's checks, the
@@ -44,7 +44,7 @@ import {
  * `wrong-account`). The draft is cleared once the vote lands, unless a reveal left a commit group unsent (that group's
  * reveal needs the text too).
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - prepareVote, VoteCheckRequest, VoteCheck, JustificationCheck: the vote panel's Commit, Vote, Reveal and Refuse
  *   buttons and the D-12 vote check (07.1-07.3): the decoded values, the rulings shown with their number (look-alikes,
  *   D-11), the signatures still needed (salt; derived key = the first justification in this browser, D-50) and the

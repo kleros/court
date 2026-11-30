@@ -39,8 +39,8 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
 
 /**
  * The vote flow's chain steps: plan (every check, no wallet), then send (salt, transaction, confirmation), each
- * outcome a value. Hidden courts commit then reveal; open courts vote with salt 0. Justifications are core/vote-flow.ts's
- * steps around each castVote (sendVoteWith, CastHooks); sendVote sends none.
+ * outcome a value. Hidden courts commit then reveal; open courts vote with salt 0. Justifications are
+ * core/vote-flow.ts's steps around each castVote (sendVoteWith, CastHooks); sendVote sends none.
  *
  * Order (M-G1, M-G2, M-G3, REVEAL ORDER):
  * - planVote runs every check before any wallet interaction and returns the check dialog's data (D-12, M-G2: each
@@ -75,7 +75,7 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
  *   storage warning); a send in flight for a chain, account and dispute holds a lock, released on every outcome, so a
  *   later send (Refuse included) always works without a reload.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - createVoteSession, VoteSession, VoteClock, VoteTiming: one per page session (case page 07); DEFAULT_VOTE_TIMING:
  *   the panel's wording of how long a wallet prompt and a pending send are waited for (07.2, 07.3).
  * - VoteWallet: what the page passes for the connected wallet (wagmi's wallet client, adapted).
@@ -437,7 +437,7 @@ export interface VotePlan {
   /** Commit: the stored vote's form (C16). */
   readonly storedShape?: StoredShape;
   readonly caseFile?: CommitRecordInput;
-  /** L5b: the look-alike classifier's answer for this dialog (rulings shown with their number). Unset here. */
+  /** The look-alike classifier's answer for this dialog (rulings shown with their number). Unset here. */
   readonly lookAlike?: readonly bigint[];
 }
 

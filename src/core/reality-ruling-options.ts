@@ -21,8 +21,8 @@ import {
  * `unresolvable` = no trustworthy options: a single-select with no titles and no reserved answer, so only Refuse.
  * `reason` = the first cause: the safe render's, else why the rendered question gave no options, else
  * `invalid-text-encoding`; `derivation-error` = an error was thrown inside the derivation (any class, an engine's own
- * included): unresolvable, so the derivation never throws. `divergent` = the comparison render (unsafePopulate below) gives other options than ours, or
- * options too deeply nested to compare; never for unresolvable.
+ * included): unresolvable, so the derivation never throws. `divergent` = the comparison render (unsafePopulate below)
+ * gives other options than ours, or options too deeply nested to compare; never for unresolvable.
  *
  * Exports and the screens that use them (spec 03.3, 03.7):
  * - deriveRealityRulingOptions, RealityDerivation, RealityQuestionInfo, RealityQuestionSource: core/casefile.ts (the

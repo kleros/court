@@ -53,7 +53,8 @@ import { Period, type Dispute } from "./dispute.ts";
  * and only logs of blocks dated at or after the start count. When the provider refuses that range, block 1 must be
  * before the start, the first block at or after the start is searched (interpolation alternating with bisection), and
  * every block from it to 7 days after the start (or the head) is scanned in windows that must all answer. Exactly one
- * distinct value is the applied ruling (any uint256, C14). Budget per call: 30 s and 1500 requests (core/appeal-rpc.ts).
+ * distinct value is the applied ruling (any uint256, C14). Budget per call: 30 s and 1500 requests
+ * (core/appeal-rpc.ts).
  *
  * Verified rulings (C7): the applied ruling of a full read is kept in memory for the page session (at most 256, per
  * chain, KlerosLiquid and dispute, used only for the same arbitrable and execution start), so a later call needs no log
@@ -61,7 +62,7 @@ import { Period, type Dispute } from "./dispute.ts";
  * session, and the page's storage is never read or written. The funding confirmation is never kept: when the applied
  * ruling differs from the court's it is read again on every call.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - createAppealSession, AppealSession: one per page session, passed to both reads (case page).
  * - readLoserDeadline, LoserDeadlineInput, LoserDeadlineResult: the losing side's deadline notice below the timeline
  *   during the appeal period (06.9).

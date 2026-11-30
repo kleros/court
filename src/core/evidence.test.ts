@@ -4,7 +4,7 @@ import type { CourtConfig } from "./config.ts";
 import { loadEvidence } from "./evidence.ts";
 
 // Expected values are written from master's evidenceFetcher and normalizeEvidenceJSON
-// (src/bootstrap/dataloader.js:412-483) as the evidence-page rules (a)-(f) change them
+// (src/bootstrap/dataloader.js:412-483) as core/evidence.ts's page rules change them
 // (newest first, one page, item states, the card's fields, the 65,536-byte cap, 6 GETs at a time); a live subgraph and
 // gateway are the lab stage's oracle, not this file's.
 

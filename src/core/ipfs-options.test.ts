@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchFile, isFileTooLarge, MAX_FILE_BYTES } from "./ipfs.ts";
 
-// fetchFile's opt-in limits for one caller (core/evidence.ts, EVIDENCE PAGES (b)): `maxBytes` caps a successful body
+// fetchFile's opt-in limits for one caller (core/evidence.ts): `maxBytes` caps a successful body
 // (a declared length over it refused before reading, the stream cancelled at it); a refused answer keeps the general
 // MAX_FILE_BYTES cap; `signal` reaches fetch. Without options nothing changes (ipfs.test.ts, ipfs-size.test.ts).
 
@@ -53,7 +53,6 @@ describe("fetchFile options", () => {
     expect(counter.pulled).toBeLessThanOrEqual(LIMIT + 4096 * 2);
   });
 
-  // red = mutant cap-at-limit (a body of exactly maxBytes refused)
   it("maxBytes lets a 2xx body of exactly that many bytes through", async () => {
     serve(() => new Response(`"${"a".repeat(LIMIT - 2)}"`));
     expect((await fetchFile("u", { maxBytes: LIMIT })).data).toHaveLength(LIMIT - 2);
@@ -68,7 +67,6 @@ describe("fetchFile options", () => {
     expect(counter.pulled).toBeLessThanOrEqual(4096);
   });
 
-  // red = mutant cap-every-status (maxBytes applied to a refused answer too)
   it("a refused answer keeps the general cap: a 404 body above maxBytes is a status error, not a size error", async () => {
     serve(() => new Response("x".repeat(LIMIT * 2), { status: 404 }));
     const error = await rejection(fetchFile("u", { maxBytes: LIMIT }));

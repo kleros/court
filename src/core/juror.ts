@@ -8,7 +8,7 @@ import { contractAddress, type CourtConfig } from "./config.ts";
  * A juror's courts, stakes, locked tokens and PNK balances, read as master reads them. Amounts are wei (bigint).
  * Master reads with 0x000…0 when no wallet is connected (02.9); callers pass that address the same way.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - readJuror: Courts page list and empty state (05.1), dashboard Courts card (04.4), stake modal "Total
  *   Staked" and "Available to Stake" (05.4), PNK balance card Staked and Locked (05.7), four-court cap (D-26).
  * - readCourtStake: court card "Current Stake" (05.2), dashboard Courts card rows (04.4), stake modal current

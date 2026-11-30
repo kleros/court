@@ -218,8 +218,8 @@ describe("safePopulatedJSONForTemplate", () => {
   });
 
   it("never throws for a template type nested deeper than the runtime can compare (type-mismatch where it parses)", () => {
-    // Ascending depths: which ones the parser reads and which ones JSON.stringify refuses depends on the runtime, so the
-    // test asserts the result for every depth rather than one depth.
+    // Ascending depths: which ones the parser reads and which ones JSON.stringify refuses depends on the runtime, so
+    // the test asserts the result for every depth rather than one depth.
     for (let depth = 1000; depth <= 9000; depth += 250) {
       const nested = `${"[".repeat(depth)}${"]".repeat(depth)}`;
       const result = safePopulatedJSONForTemplate(`{"title": "%s", "type": ${nested}}`, "Q");

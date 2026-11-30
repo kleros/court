@@ -10,7 +10,7 @@ import { contractAddress, type CourtConfig } from "./config.ts";
  * its own contract address and its own eth_call, so one failing or unconfigured read does not fail the others.
  * Fetching and checking the policy JSON behind the URI: core/policy.ts.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - readCourtParams: court card Coherence Reward feeForJuror (05.2); stake modal minStake (05.4); Join Court
  *   footer minStake, alpha, hiddenVotes, feeForJuror (05.3); Court Details parent walk (05.5); the vote panel's
  *   hiddenVotes of the dispute's current court (core/vote-state.ts, 07).

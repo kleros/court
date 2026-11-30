@@ -13,7 +13,7 @@
 // - questionOverride: whether the script replaces the MetaEvidence question with the question title ("title") or
 //   with "<title>. <description>" ("title-description").
 //
-// Exports and the screens that use them (spec):
+// Exports and the screens that use them:
 // - getRealityProxy, RealityProxy: core/casefile.ts (case page 06.5 question line and options, notice 03.7; case
 //   cards 06.2 skip the lookup for these disputes), core/reality-question.ts (the lookup, 03.2).
 // - REALITY_PROXIES: the registry test only.

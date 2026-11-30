@@ -9,7 +9,7 @@ import { Period } from "./dispute.ts";
  * delegated account); a failed read counts as not a contract. The code is read on the court's read RPC. Nothing is
  * blocked by it.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - isContractWallet: the app-wide contract-wallet banner (01) and the vote panel's line (07.2).
  * - showSameBrowserLine: the vote panel's "Reveal from this same browser" line before a hidden-court commit (D-20,
  *   07.2).

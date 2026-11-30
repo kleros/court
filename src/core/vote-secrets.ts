@@ -33,7 +33,7 @@ import { toIpfsPath } from "./ipfs.ts";
  *   time does not come back as the same bytes (core/vote.ts `salt-not-stored`: signing again may not give the same
  *   salt).
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - VoteStorage: core/vote.ts createVoteSession (the app passes window.localStorage).
  * - SALT_MESSAGE: the salt signature request (07.2, 07.3) and the D-12 vote check's signature notice.
  * - voteSalt, commitHash: core/vote.ts send step (07.2, 07.3) and the lab proof (M-CUT functions half).
@@ -110,7 +110,7 @@ function checksummed(account: unknown): Address | undefined {
  * The value under `key` in any letter case: the exact key, then the all-lowercase key, then any other key equal to it
  * ignoring case, in storage order; the first value `parse` accepts. Storage errors count as nothing stored.
  */
-export function readAnyCase<T>(
+function readAnyCase<T>(
   storage: VoteStorage | undefined,
   key: string,
   parse: (text: string) => T | undefined,
@@ -145,7 +145,7 @@ export function readAnyCase<T>(
   return undefined;
 }
 
-export function writeItem(
+function writeItem(
   storage: VoteStorage | undefined,
   key: string,
   text: string,

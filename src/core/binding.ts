@@ -21,8 +21,7 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
  * Events (kleros/erc-792 contracts/erc-1497/IEvidence.sol, sha256 b66d737f…): MetaEvidence(uint256 indexed
  * _metaEvidenceID, string _evidence) :22; Evidence(address indexed _arbitrator, uint256 indexed _evidenceGroupID,
  * address indexed _party, string _evidence) :31-36; Dispute(address indexed _arbitrator, uint256 indexed _disputeID,
- * uint256 _metaEvidenceID, uint256 _evidenceGroupID) :45-50. topic0 values checked
- * on real logs.
+ * uint256 _metaEvidenceID, uint256 _evidenceGroupID) :45-50. topic0 values: checked on real logs.
  *
  * Rules:
  * 1. The binding Dispute log is the one Dispute log emitted by `arbitrated` with topics [Dispute, KlerosLiquid, id];
@@ -59,7 +58,7 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
  * Then unverifiable (`cap-reached` once the caller's attempts are spent). A provider range error ends the read at
  * once as unverifiable: no windowed or chunked scan (within these caps a scan cannot cover the range).
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - createCaseFileSession, CaseFileSession, CaseFileStorage, CaseFileClock: one per page session, passed to
  *   loadCaseFile (case page 06.5, case cards 06.2, Ongoing Cases 04.7, round history 06.10) and loadBoundEvidence
  *   (case page Evidence card 06.8).
@@ -84,10 +83,11 @@ const MAX_ATTEMPTS = 2;
 const LOG_DATA_MAX_BYTES = 64 * 1024;
 /**
  * Longest evidence URI the Evidence read decodes and holds, in bytes, and the longest evidence URI and gateway URL
- * core/evidence.ts fetches, in characters (EVIDENCE PAGES (e)).
+ * core/evidence.ts fetches, in characters.
  */
 export const EVIDENCE_URI_MAX_LENGTH = 8_192;
-/** Wait before a second attempt: the first retry delay of master's chain log reads (src/temp/reality-question.js:44). */
+/** Wait before a second attempt: the first retry delay of master's chain log reads
+ * (src/temp/reality-question.js:44). */
 const RETRY_DELAY_MS = 500;
 /** Per-request timeout of master's chain log reads (src/temp/reality-question.js:41). */
 const LOG_REQUEST_TIMEOUT_MS = 20_000;
@@ -159,7 +159,8 @@ export type BindingRead =
 export interface EvidenceLog extends LogPosition {
   /** `_party`, lowercase hex. */
   readonly party: string;
-  /** `_evidence`, the evidence file URI as emitted; undefined when longer than EVIDENCE_URI_MAX_LENGTH bytes (not decoded). */
+  /** `_evidence`, the evidence file URI as emitted; undefined when longer than EVIDENCE_URI_MAX_LENGTH bytes (not
+   * decoded). */
   readonly uri: string | undefined;
 }
 
@@ -294,11 +295,11 @@ const capReached = (): BindingRead => ({ ok: false, reason: "cap-reached", ignor
 
 /**
  * The binding facts of a dispute (rules 1-4) under the caps above. Facts and rule 1 / rule 2 (`invalid-log`) / rule 4
- * outcomes are kept for the session; a load while a read is in progress shares it; a load whose budget is spent gets `cap-reached` with no
- * request. Card loads take every kept outcome. A case page load takes facts and its own reads' outcomes; after a card
- * read it shared ends unverifiable, it checks again and reads itself. A card read waits for a card slot only when it
- * would send requests, and checks again once it has one, so a queued card whose dispute was read meanwhile sends
- * nothing.
+ * outcomes are kept for the session; a load while a read is in progress shares it; a load whose budget is spent gets
+ * `cap-reached` with no request. Card loads take every kept outcome. A case page load takes facts and its own reads'
+ * outcomes; after a card read it shared ends unverifiable, it checks again and reads itself. A card read waits for a
+ * card slot only when it would send requests, and checks again once it has one, so a queued card whose dispute was read
+ * meanwhile sends nothing.
  */
 export async function readBinding(
   config: CourtConfig,
@@ -683,7 +684,7 @@ function stringLength(data: Hex): bigint | undefined {
 
 /**
  * Evidence data: decodeStringData, except that a URI longer than EVIDENCE_URI_MAX_LENGTH bytes (the length word, in
- * UTF-8 bytes) is not decoded and its text is undefined (EVIDENCE PAGES (e)), so the read holds at most that much text
+ * UTF-8 bytes) is not decoded and its text is undefined, so the read holds at most that much text
  * per log. A URI over that many characters is always over that many bytes; one of fewer characters but more bytes
  * (text outside ASCII) is refused as well.
  */

@@ -10,7 +10,8 @@ import { voteStatus, type VoteAction } from "./vote-state.ts";
  *
  * - Rows: parseDraws and parseShifts read the display subgraph rows (core/subgraph.ts) field by field: every number a
  *   decimal string (tokenAmount and ETHAmount may be negative), every row's address the account's (any letter case),
- *   no seat or row id twice. Any row that breaks a rule makes the whole list unusable (undefined), never a shorter list.
+ *   no seat or row id twice. Any row that breaks a rule makes the whole list unusable (undefined), never a shorter
+ *   list.
  * - Coherence Rewards (P25 NO): the sum of every shift's ETHAmount and of every shift's tokenAmount, PNK lost included
  *   as negative tokenAmount (master reward-card.js:192-198).
  * - Voting Performance (D-39, C3, C4): one count per (dispute, round) the account holds seats in and whose payout has
@@ -20,7 +21,7 @@ import { voteStatus, type VoteAction } from "./vote-state.ts";
  *   winningChoice, or the last round is tied (KlerosLiquid.sol:628-631). A round counts as coherent only when every
  *   seat of the account in it is coherent. COUNT_UNVOTED_ROUNDS: true counts every paid round (a round with no vote is
  *   not coherent); false counts only paid rounds where at least one seat of the account voted. The figure does not
- *   depend on the order rounds were paid in. performancePercent is master's arithmetic (performance-card.js:57).
+ *   depend on the order rounds were paid in.
  * - Cases card (master cases-list-card.js:41-79, C23, C26, D-38): one entry per dispute; Closed in the execution
  *   period; in the commit and vote periods the case is judged by every seat of the account in the current round
  *   (highest round by number). Vote Pending when any of those seats still needs its step: in the commit period no
@@ -99,7 +100,8 @@ function int(value: unknown): bigint | undefined {
 const sameAccount = (address: unknown, account: Address) =>
   typeof address === "string" && address.toLowerCase() === account.toLowerCase();
 
-/** The account's Draw rows as seats, in returned order; undefined when any row breaks a rule (see the module comment). */
+/** The account's Draw rows as seats, in returned order; undefined when any row breaks a rule (see the module
+ * comment). */
 export function parseDraws(rows: unknown, account: Address): Seat[] | undefined {
   try {
     if (!Array.isArray(rows)) return undefined;

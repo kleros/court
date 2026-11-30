@@ -26,7 +26,7 @@ import { SIDE_CHAIN_ID } from "./juror.ts";
  *   (stakePressAction). Nothing here opens a window by itself.
  * - Convert (P18): an amount above 0 and at most convertAvailable, compared exactly in wei.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - TokenId, stakeTokenId: which token a chain stakes, for the page's unit labels (05.4, 05.7, 08.9; C15).
  * - readTokens, TokenReadResult, TokenRead, EthereumTokens, GnosisTokens: the PNK balance card (05.7), the Gnosis PNK
  *   actions (05.9), the Ethereum "Court on Gnosis" offer reading Gnosis balances (05.10), the Convert card (08.9);

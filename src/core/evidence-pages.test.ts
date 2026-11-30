@@ -15,7 +15,7 @@ import { fakeClock } from "./testing/http-fixture.ts";
 import { disputeLog, evidenceLog, logChain, metaEvidenceLog, type RawLog } from "./testing/log-fixture.ts";
 import { addresses, word } from "./testing/rpc-fixture.ts";
 
-// Expected values are written from the evidence-page rules (a)-(f):
+// Expected values are written from core/evidence.ts's page rules:
 // pages of 100 newest first, only the shown page's files fetched and held, a 65,536-byte evidence file cap (11x the
 // largest real court evidence file, 5,871 bytes), every log an item with its state, 6 GETs at a time, each URI once per
 // page, 20 s per file, items settling one by one, the 8,192-character URI limit, and reloads kept only when loaded.

@@ -7,14 +7,15 @@ import type { CourtConfig } from "./config.ts";
  * CourtConfig ipfsGateway (master's constant IPFS_GATEWAY is the app's value, set in src/env.ts); core never falls back
  * to it, so a config without one (a lab run) cannot reach the production gateway by accident.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - DEFAULT_IPFS_GATEWAY: src/env.ts courtConfig (the app's gateway, master's value).
  * - toHttpUrl: the evidence card attachment href and its "flagged as unsafe" tooltip (06.7, 06.8), the case file
  *   attachment (06.5), the evidence display URL and "Go to the Arbitrable Application" link (06.6, 02.2); loadPolicy
  *   and loadEvidence here; later the case file and dynamic script GETs (02.3.3, 02.3.4).
  * - isContentAddressed: the attachment enable rule (06.7, with isSafeNavigationUrl); loadPolicy (05.6) and
  *   loadEvidence (06.8) here; later the case file and dynamic script URI checks (02.3.3, 02.3.4).
- * - isSafeNavigationUrl: the attachment enable rule (06.7); the evidence display iframe and arbitrable link (06.6, 02.2).
+ * - isSafeNavigationUrl: the attachment enable rule (06.7); the evidence display iframe and arbitrable link (06.6,
+ *   02.2).
  * - fetchFile, GatewayFile, MAX_FILE_BYTES: loadPolicy here; the case file service and gateway GETs (core/casefile.ts,
  *   02.3.3); later the dynamic script GET (02.3.4).
  * - fetchFileText, FetchFileOptions, parseJsonLikeAxios: the evidence file GETs (core/evidence.ts), with their own cap
@@ -229,7 +230,7 @@ async function readCapped(response: Response, limit: number): Promise<Uint8Array
  * as a broken string. Not ported: XHR's XML rule (an XML Content-Type, or none, without a charset reads the XML
  * declaration's encoding), which only changes the text of a body that starts with such a declaration and is not JSON
  * either way; and the charset labels of the replacement encoding (iso-2022-kr and the like, only a gateway header can
- * carry them), which turn any body into U+FFFD on master and are read here as UTF-8.
+ * carry them), read here as UTF-8.
  */
 function decodeLikeXhr(bytes: Uint8Array, contentType: string | null): string {
   return new TextDecoder(bomEncoding(bytes) ?? declaredEncoding(contentType)).decode(bytes);

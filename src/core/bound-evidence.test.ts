@@ -20,7 +20,7 @@ import {
 } from "./testing/log-fixture.ts";
 import { addresses, calldata, word, words } from "./testing/rpc-fixture.ts";
 
-// Expected values are written from binding rule 7 and from
+// Expected values are written from rule 7 of core/binding.ts and from
 // master's evidenceFetcher (src/bootstrap/dataloader.js:412-483) for the per-item results and the unverifiable list.
 
 const KL = addresses[1].klerosLiquid;

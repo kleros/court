@@ -20,8 +20,8 @@ import { callWallet, chainCheck, walletAccount, type WalletError } from "./vote.
  * The Gnosis token sends: the deposit (xPNK to stPNK, D-49) and Convert (stPNK to xPNK, P18), each a plan (no wallet)
  * then a send, every outcome a value (P2, C14). The session, the lock and the receipt watch are core/staking-send.ts's
  * (one StakeSession per page serves stake, token and period sends; every send, staking, token or period, holds the one
- * lock of its chain and account, so a second send there is `in-flight` and sends nothing until the first ends); the wallet
- * interface, the bounded wallet call and the chain check are core/vote.ts's.
+ * lock of its chain and account, so a second send there is `in-flight` and sends nothing until the first ends); the
+ * wallet interface, the bounded wallet call and the chain check are core/vote.ts's.
  *
  * - Deposit (C13): the plan's amount is the whole xPNK balance as read. The send, in order: the wallet's account is the
  *   plan's; a fresh readTokens right before the requests (an xPNK balance below the amount = `state-changed`, nothing
@@ -37,9 +37,10 @@ import { callWallet, chainCheck, walletAccount, type WalletError } from "./vote.
  *   other status = `unknown` with the receipt). After the last request, readTokens again (D-33); a failed re-read is a
  *   value next to the outcome.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - planDeposit, DepositPlan, DepositPlanResult: the Gnosis deposit window's Deposit button (05.9; D-49).
- * - sendDeposit: its send; planConvert, ConvertPlan, ConvertPlanResult, sendConvert: the Convert card's button (08.9.2).
+ * - sendDeposit: its send; planConvert, ConvertPlan, ConvertPlanResult, sendConvert: the Convert card's button
+ *   (08.9.2).
  * - TokenSendResult, TokenSendError, TokenStep, TokenStepName, TokenStepOutcome: their steps and result text (P2).
  * - tokenInFlight, TokenAction: each button's lock and progress (P2, T27#1): the send in flight for a chain and
  *   account, whatever its action (TokenAction names the token sends).

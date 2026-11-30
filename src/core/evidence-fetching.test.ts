@@ -16,9 +16,9 @@ import { fakeClock } from "./testing/http-fixture.ts";
 import { disputeLog, evidenceLog, logChain, metaEvidenceLog, type RawLog } from "./testing/log-fixture.ts";
 import { addresses } from "./testing/rpc-fixture.ts";
 
-// Expected values are written from the evidence-page rules (a) and (d):
+// Expected values are written from core/evidence.ts's page rules:
 // only the shown page's files are fetched, another page replaces them, at most 6 files at a time, 20 s per file; and
-// the file cap of (b): a successful (2xx) answer over 65,536 bytes is too-large, any other answer keeps fetchFile's
+// the file cap: a successful (2xx) answer over 65,536 bytes is too-large, any other answer keeps fetchFile's
 // general cap (24 MiB) and fails.
 
 const KL = addresses[1].klerosLiquid;

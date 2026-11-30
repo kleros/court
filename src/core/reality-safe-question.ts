@@ -335,7 +335,8 @@ const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 function encodeValueParam(param: string): string | null {
   const trimmed = param.trim();
-  if (JSON_NUMBER.test(trimmed) || ["true", "false", "null"].includes(trimmed)) return trimmed; // keep number text as-is
+  // keep number text as-is
+  if (JSON_NUMBER.test(trimmed) || ["true", "false", "null"].includes(trimmed)) return trimmed;
   if (trimmed.startsWith('"')) {
     try {
       const value: unknown = JSON.parse(trimmed);

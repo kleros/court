@@ -4,7 +4,7 @@ import { readRpcUrl, type CourtConfig } from "./config.ts";
 /**
  * One viem read client per config and chain, on the chain's configured read RPC.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - readClient: every core read (court tree 05.1-05.5, juror 05.1-05.7, balances 05.7-05.10, token stats 05.12);
  *   later the case reads (06, 07).
  */

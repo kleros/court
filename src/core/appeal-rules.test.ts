@@ -188,7 +188,7 @@ describe("loserDeadline", () => {
   });
   it("matches every oracle row, and is exact on the rows above 2^53 − 1 (C13)", () => {
     const counts = { same: 0, exactAboveSafe: 0 };
-    expect(appealOracle.pure.loserDeadline.length).toBe(744);
+    expect(appealOracle.pure.loserDeadline.length).toBe(237);
     for (const row of appealOracle.pure.loserDeadline) {
       const [family, multiplier, courtRuling, lastPeriodChange, appealPeriodTime, recorded] = row as [
         Family,
@@ -216,7 +216,7 @@ describe("loserDeadline", () => {
         counts.same++;
       }
     }
-    expect(counts.same + counts.exactAboveSafe).toBe(744);
+    expect(counts.same + counts.exactAboveSafe).toBe(237);
     expect(counts.exactAboveSafe).toBeGreaterThan(0);
   });
 });

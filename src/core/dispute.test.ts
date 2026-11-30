@@ -187,8 +187,7 @@ const getVoteData = (id: bigint, appeal: number, voteIDs: readonly number[]) =>
   }));
 
 describe("readAccountVoteSlots", () => {
-  // D-15 (L5a): the getVote reads go out in Multicall3 aggregate3 bundles at one block instead of one eth_call per
-  // slot (L3a); the call counts below changed for that reason only, the decoded slots are the same.
+  // D-15: the getVote reads go out in Multicall3 aggregate3 bundles at one block.
   // Dispute 456, rounds of 3 and 7 slots. Round 1 is the current round, still drawing: slots 4-6 hold the zero
   // address (drawJurors fills slots in order, KlerosLiquid.sol:478-504).
   const id = 456n;

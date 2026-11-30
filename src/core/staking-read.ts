@@ -22,7 +22,7 @@ import type { QueuedStake, StakingCourt, StakingRead } from "./staking.ts";
  *   `queue.own` is absent (checkStake then predicts "unknown").
  * - Personal reads only: the zero address is refused (C12), as is anything that is not an address.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - readStaking, StakingReadResult: the stake form (05.4) and the Courts page cards and Unstake All (05.1, 05.2), read
  *   again after each setStake (D-33, core/staking-send.ts) and right before each send.
  * - MAX_QUEUE_SCAN: the bound above.

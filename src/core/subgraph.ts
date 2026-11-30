@@ -17,7 +17,7 @@ import type { CourtConfig } from "./config.ts";
  * order. A request past the time limit, a list that needs more pages, or a cursor that does not advance throws: the
  * rows read so far are never returned.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - readDraws(account): My Cases list, tabs and case cards (06.1, 06.2), dashboard Cases card (04.5), Ongoing Cases
  *   card (04.7). Master: src/hooks/use-get-draws.js in containers/cases.js, cases-list-card.js, ongoing-cases-card.js.
  * - readDraws(account, disputeId): case page header (PNK locked, phase and deadline, Pass Period, Execute Ruling,
@@ -165,10 +165,9 @@ async function readPages<Row extends { readonly id: string }>(
 }
 
 /**
- * One GraphQL POST. An answer without `data` throws with its GraphQL errors; errors next to `data` are ignored, as
- * master reads `res.data.data` without looking at them. Error messages name the chain, never the URL (a subgraph
- * URL can carry an API key). When the answer and its body have not arrived within SUBGRAPH_TIMEOUT_MS, the request
- * is aborted and this throws.
+ * One GraphQL POST. An answer without `data` throws with its GraphQL errors; errors next to `data` are ignored, as on
+ * master. Error messages name the chain, never the URL (a subgraph URL can carry an API key). When the answer and its
+ * body have not arrived within SUBGRAPH_TIMEOUT_MS, the request is aborted and this throws.
  */
 async function post(
   config: CourtConfig,

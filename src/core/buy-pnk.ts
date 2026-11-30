@@ -12,13 +12,14 @@ import { walletAccount } from "./vote.ts";
  * Buy PNK with ETH on Ethereum (C10; master src/components/buy-pnk-card.js): an exact-output Uniswap V2 swap
  * of ETH for PNK to the buyer's own account. Amounts are wei.
  *
- * - readBuyPnkQuote: one block (eth_blockNumber uncached, every call at that block): router.WETH(); factory.getPair(WETH,
- *   PNK); then, in one Multicall3 aggregate3 call, PNK.balanceOf(pair) (the pair's liquidity) and, for an amount above
- *   0, router.getAmountsIn(amount, [WETH, PNK]) whose first element is the ETH cost; and the account's ETH balance
- *   when an account is given. A failed request or a failed balanceOf is `read-failed` (P21); getAmountsIn failing while
- *   balanceOf succeeds in the same aggregate is the router refusing to quote, a value (no `cost`). The router and
- *   factory are REACT_APP_UNISWAP_V2_ROUTER_02_ADDRESS and REACT_APP_UNISWAP_V2_FACTORY_ADDRESS, PNK is
- *   REACT_APP_PINAKION_ADDRESS (master src/bootstrap/drizzle.js:38-73). Other chains are `unsupported-chain` (C16).
+ * - readBuyPnkQuote: one block (eth_blockNumber uncached, every call at that block): router.WETH();
+ *   factory.getPair(WETH, PNK); then, in one Multicall3 aggregate3 call, PNK.balanceOf(pair) (the pair's liquidity)
+ *   and, for an amount above 0, router.getAmountsIn(amount, [WETH, PNK]) whose first element is the ETH cost; and the
+ *   account's ETH balance when an account is given. A failed request or a failed balanceOf is `read-failed` (P21);
+ *   getAmountsIn failing while balanceOf succeeds in the same aggregate is the router refusing to quote, a value (no
+ *   `cost`). The router and factory are REACT_APP_UNISWAP_V2_ROUTER_02_ADDRESS and
+ *   REACT_APP_UNISWAP_V2_FACTORY_ADDRESS, PNK is REACT_APP_PINAKION_ADDRESS (master src/bootstrap/drizzle.js:38-73).
+ *   Other chains are `unsupported-chain` (C16).
  * - The maximum ETH sent is the cost × 1005 / 1000, rounded down (master :67-73).
  * - checkBuyPnk: master's three rules, in its order (:107-152): the amount is above 0; the maximum ETH is strictly
  *   below the ETH balance (checked once the cost is known); the amount is strictly below the pair's liquidity. Then
@@ -33,7 +34,7 @@ import { walletAccount } from "./vote.ts";
  *   buffer and the router decide. The wallet's account is checked again after the WETH read (C9). The receipt is
  *   watched as for the Gnosis sends (core/token-send.ts); then the PNK balance and the quote are read again (D-33).
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - readBuyPnkQuote, BuyPnkQuote, BuyPnkQuoteResult, BUY_PNK_CHAIN_ID: the Buy PNK card's price box and ETH field
  *   (08.3).
  * - checkBuyPnk, BuyPnkCheck, BuyPnkError: its field rules and Buy button (08.4, 08.5).

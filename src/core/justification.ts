@@ -24,34 +24,35 @@ import {
  *   String.prototype.trim removes). Text that is not needed is never refused for its length.
  * - Counted characters (the vote panel's counter): the graphemes (Intl.Segmenter) of a cleaned copy of the text: the
  *   characters read as no text removed (as core/look-alike.ts: Default_Ignorable_Code_Point, Bidi_Control, format
- *   characters (Cf), control characters (Cc) other than tab, line feed, vertical tab, form feed and carriage return, and
- *   U+FFFC), but U+200D between a pictograph (with the marks after it) and a pictograph, which joins an emoji sequence
- *   into one grapheme; every run of blank characters (White_Space, U+2800) one space; none at either end. Where no
- *   grapheme segmenter is available: each character of that copy with what joins it by UAX #29 (marks: Extend and
- *   SpacingMark; the pictograph after a U+200D; the second regional indicator of a pair), never fewer than its
+ *   characters (Cf), control characters (Cc) other than tab, line feed, vertical tab, form feed and carriage return,
+ *   and U+FFFC), but U+200D between a pictograph (with the marks after it) and a pictograph, which joins an emoji
+ *   sequence into one grapheme; every run of blank characters (White_Space, U+2800) one space; none at either end.
+ *   Where no grapheme segmenter is available: each character of that copy with what joins it by UAX #29 (marks: Extend
+ *   and SpacingMark; the pictograph after a U+200D; the second regional indicator of a pair), never fewer than its
  *   graphemes (conjoining jamo, a prepended letter and a conjunct count as more). Only the count uses this copy: text
  *   other than whitespace goes with a vote or reveal as typed, whether needed or not, and the round read shows rows of
  *   any length.
- * - Derived key (D-50, M-CUT; master src/temp/web3-derive-account.js): privateKeyToAccount(keccak256(secret)), the secret
- *   being the stored or new signature of DERIVED_KEY_MESSAGE (core/vote.ts obtainDerivedSecret).
+ * - Derived key (D-50, M-CUT; master src/temp/web3-derive-account.js): privateKeyToAccount(keccak256(secret)), the
+ *   secret being the stored or new signature of DERIVED_KEY_MESSAGE (core/vote.ts obtainDerivedSecret).
  * - POST (master src/bootstrap/api.js): `<justificationsUrl>/put-justification` with the JSON body
  *   {account (EIP-55), chainId, justification, signature}; justification = {appeal: the round as a number, disputeID:
- *   decimal text, justification: the text as typed, voteIDs: decimal texts ascending}, and signature = the derived key's
- *   signMessage of exactly that object's JSON text, which the body carries byte for byte (C18: voteIDs = the seats of
- *   the castVote that follows; D-32: the text is the box at vote time, sent again on every attempt).
+ *   decimal text, justification: the text as typed, voteIDs: decimal texts ascending}, and signature = the derived
+ *   key's signMessage of exactly that object's JSON text, which the body carries byte for byte (C18: voteIDs = the
+ *   seats of the castVote that follows; D-32: the text is the box at vote time, sent again on every attempt).
  * - Registration (C10): only when the POST answers 400 with an error text that contains 'derived' (with the single
  *   quotes: no key registered for the account) or equals SENDER_MISMATCH (another key registered), the account signs
  *   registrationMessage(derived address) and the POST is sent again with {account, chainId, derived, derivedSignature,
  *   justification, signature}, at most once per send; the signature is asked only while the wallet shows that account
  *   (M-G3: else `invalid-wallet`, nothing asked). Any other answer, a 5xx, a timeout or a failure: no second
  *   signature, a value.
- * - Timeout (C9): every request is bounded by JUSTIFICATION_TIMEOUT_MS on the session clock; the request is aborted then.
+ * - Timeout (C9): every request is bounded by JUSTIFICATION_TIMEOUT_MS on the session clock; the request is aborted
+ *   then.
  * - Round read (C13, D-35): `<justificationsUrl>/get-justifications?chainId=&disputeId=&round=`, only for a round
  *   whose tally is final (core/dispute.ts isRoundTallyFinal; else nothing is requested); rows checked one by one, at
  *   most one per seat (the latest by created_at, every digit of its fraction); an error is a value distinct from an
  *   empty round.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - REQUIRE_JUSTIFICATION, REQUIRE_TEXT_FOR_REFUSE, MIN_JUSTIFICATION_LENGTH, justificationRule, JustificationRule,
  *   JustificationRules: the vote panel's Vote, Reveal and Refuse buttons (disabled with a reason while the text is
  *   missing or short), its counter (counted characters and the minimum) and core/vote-flow.ts.
@@ -66,7 +67,7 @@ import {
 /** D-51: a vote or reveal needs a justification. One-line switch. */
 export const REQUIRE_JUSTIFICATION = true;
 
-/** C17 (decided 2026-11-17): Refuse to Arbitrate needs one too (only while REQUIRE_JUSTIFICATION). One-line switch. */
+/** C17: Refuse to Arbitrate needs one too (only while REQUIRE_JUSTIFICATION). One-line switch. */
 export const REQUIRE_TEXT_FOR_REFUSE = true;
 
 /** D-51: counted characters a needed justification must have (see the module comment); 0 = off. One-line switch. */

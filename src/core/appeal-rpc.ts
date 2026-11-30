@@ -15,8 +15,8 @@ import type { CourtConfig } from "./config.ts";
 
 /**
  * The JSON-RPC layer of the appeal reads (core/appeal-reads.ts, core/appeal-funding.ts): master's createRpc, getLogs,
- * findLogs, findAllLogs and getBlockHeader (src/temp/reality-question.js, origin/master 6df637a) on the court's read RPC
- * through core/binding.ts logClient, with these rules on top:
+ * findLogs, findAllLogs and getBlockHeader (src/temp/reality-question.js, origin/master 6df637a) on the court's read
+ * RPC through core/binding.ts logClient, with these rules on top:
  * - One read context per read: at most 1500 requests (retries included) and 30 s, checked before each request; each
  *   request has the log client's 20 s timeout. Errors other than a log search refused for its range are retried after
  *   500 ms and 2000 ms.
@@ -34,8 +34,8 @@ import type { CourtConfig } from "./config.ts";
  *
  * Exports (used by core/appeal-reads.ts and core/appeal-funding.ts only; not re-exported by core/index.ts): createRpc,
  * Rpc, AppealClock, UnreadableError, UnreadableReason, ReadErrorKind, readFailure, isRangeLimitError, getBlockHeader,
- * BlockHeader, getLogs, findLogs, findAllLogs, LogFilter, Log, callFunction, callRaw, decodeAnswer, getCode, getStorage,
- * uintTopic, addressTopic.
+ * BlockHeader, getLogs, findLogs, findAllLogs, LogFilter, Log, callFunction, callRaw, decodeAnswer, getCode,
+ * getStorage, uintTopic, addressTopic.
  */
 
 const APPEAL_READ_LIMITS = {
@@ -269,8 +269,8 @@ export async function getLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, to
 /**
  * Master's findLogs: the logs matching `filter` in [fromBlock, toBlock]. The whole range is tried in one request first;
  * if the provider refuses it for its range or size, the range is scanned backwards (newest blocks first) in windows
- * fetched `concurrency` at a time, shrinking the windows while they are refused, and the scan stops at the newest window
- * with matching logs. Other errors are thrown, never split.
+ * fetched `concurrency` at a time, shrinking the windows while they are refused, and the scan stops at the newest
+ * window with matching logs. Other errors are thrown, never split.
  */
 export async function findLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, toBlock: number): Promise<Log[]> {
   if (toBlock < fromBlock) return [];

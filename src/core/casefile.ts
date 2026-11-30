@@ -30,7 +30,7 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * binding of S-B-bind (core/binding.ts), the boundary schema of T01#0 and a cache of bound files of ruled disputes
  * (T10#0, T16#5). What a screen shows for each status is the page's decision: core returns the file and the status.
  *
- * Status and the file loaded (binding rules 5-6):
+ * Status and the file loaded:
  * - verified: the binding read, and the service's pointer names the creation-time file (master's toIpfsPath on both;
  *   an http(s) URL whose path starts with /ipfs/<CID>, as written and as the URL standard parses it, counts as that
  *   path, for this comparison only).
@@ -58,7 +58,7 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * question line from it (core/reality-ruling-options.ts; a file's own `realityQuestion` is replaced, T15#2), and
  * finishCaseFile runs on the derived file (T13#3). A lookup that fails for a transport reason (an attempt's spent 90 s
  * deadline included) is tried again every 5 s inside the same 120 s window, with one request budget for the load: only
- * the lookup, after the service GET while unverifiable (as L3c's loop); never the binding read or the file GET. A
+ * the lookup, after the service GET while unverifiable; never the binding read or the file GET. A
  * failure a retry cannot change (`invalid`), a missing read RPC or a spent budget ends it at once; then `reality` says
  * why and the file keeps no ruling options (never the tamper notice; the display is the page's). Card loads read no
  * question (cards show title and category only) and drop the file's own `realityQuestion`. Every other dispute's
@@ -74,11 +74,11 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * Read only for ruled disputes. A cached copy is accepted when its
  * stored facts name the same chain, KlerosLiquid, dispute id and the caller's fresh `disputes(id).arbitrated`, its
  * stored status agrees with its stored pointer, and its file passes the same steps, sanitize and schema as a fresh one
- * (finishCaseFile, where L5 adds M-B3 for fresh, cached and merged files alike). The logs themselves are not read
+ * (finishCaseFile: M-B3 for fresh, cached and merged files alike). The logs themselves are not read
  * again: the stored facts are what this code wrote after reading them; the read checks them against the dispute, it
  * does not prove them.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - loadCaseFile, CaseFileRequest, CaseFileLoad, CaseFileStatus, CaseFileFallback, ScriptStep, RealityStep: the case
  *   page title, question, description, attachment, ruling options, Reality notice inputs, evidence display and
  *   arbitrable link (06.5, 06.6, 06.11, 03.7), case cards (06.2), the Ongoing Cases card (04.7), round history option
@@ -391,7 +391,7 @@ function withoutRealityQuestion(file: unknown): unknown {
 
 /**
  * The Reality step of a case page load: the lookup (core/reality-question.ts), tried again every 5 s after a transport
- * failure while less than 120 s have passed since `start` (L3c's window), `beforeRetry` running before each new
+ * failure while less than 120 s have passed since `start`, `beforeRetry` running before each new
  * attempt; then the derivation. Never throws.
  */
 async function realityStep(
@@ -620,11 +620,11 @@ function optionText(value: unknown): string {
 }
 
 /**
- * Fields master's consumers render as text: title (case-card.js:247, case-details-card.jsx:741, case-summary-card.js:53),
- * category (case-card.js:242), description (case-details-card.jsx:754), question (case-details-card.jsx:606), fileURI
- * (case-details-card.jsx:509-512, attachment.js:43 splits it), fileTypeExtension (case-details-card.jsx:514),
- * evidenceDisplayInterfaceURI (case-details-card.jsx:544-549) and arbitrableInterfaceURI (case-details-card.jsx:579-580),
- * both turned into URLs.
+ * Fields master's consumers render as text: title (case-card.js:247, case-details-card.jsx:741,
+ * case-summary-card.js:53), category (case-card.js:242), description (case-details-card.jsx:754), question
+ * (case-details-card.jsx:606), fileURI (case-details-card.jsx:509-512, attachment.js:43 splits it), fileTypeExtension
+ * (case-details-card.jsx:514), evidenceDisplayInterfaceURI (case-details-card.jsx:544-549) and arbitrableInterfaceURI
+ * (case-details-card.jsx:579-580), both turned into URLs.
  */
 const TEXT_FIELDS = [
   "title",
@@ -643,8 +643,8 @@ const CHAIN_ID_FIELDS = ["arbitratorChainID", "arbitrableChainID"] as const;
 
 /**
  * The boundary schema (T01#0): only the fields master's consumers read, each as the type they use it as. Absent and
- * null are fine for every field (master renders nothing); fields no consumer reads, and `_v` (case-details-card.jsx:551,
- * any value works), are not checked.
+ * null are fine for every field (master renders nothing); fields no consumer reads, and `_v`
+ * (case-details-card.jsx:551, any value works), are not checked.
  * - The file: an object with a truthy title or rulingOptions (master's validity rule, dataloader.js:48-52; its
  *   rulingOptions.type is read at case-details-card.jsx:686).
  * - TEXT_FIELDS: strings. CHAIN_ID_FIELDS: a non-negative integer or a string of decimal digits.

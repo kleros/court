@@ -178,7 +178,7 @@ describe("readDraws", () => {
     await expect(readDraws(config, 1, juror)).rejects.toThrow();
   });
 
-  it("uses the list when GraphQL errors come next to it, as master reads data without looking at errors", async () => {
+  it("uses the list when GraphQL errors come next to it, as master", async () => {
     const page = [draw(5, 0, 1)];
     fakeFetch({ body: { errors: [{ message: "store error" }], data: { draws: page } } });
     expect(await readDraws(config, 1, juror)).toEqual(page);
@@ -282,7 +282,8 @@ describe("page limit, cursor progress and time limit (C9)", () => {
     vi.useRealTimers();
   });
 
-  /** `count` full pages of draws in five-digit disputes from 10000 up: each page's ids come after the previous page's. */
+  /** `count` full pages of draws in five-digit disputes from 10000 up: each page's ids come after the previous
+   * page's. */
   const fullPages = (count: number) =>
     Array.from({ length: count }, (_, page) => ({ body: { data: { draws: drawPage(10000 + page * 1000, 1000) } } }));
 

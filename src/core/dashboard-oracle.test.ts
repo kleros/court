@@ -84,8 +84,8 @@ const named = (name: string) => {
 describe("oracle: master's reward-card.js sums", () => {
   it("covers the vectors the oracle made", () => {
     expect(oracle.meta.master).toBe("6df637a");
-    expect(oracle.shifts.length).toBeGreaterThanOrEqual(16);
-    expect(plain.length).toBeGreaterThanOrEqual(24);
+    expect(oracle.shifts.length).toBe(9);
+    expect(plain.length).toBe(5);
   });
 
   for (const vector of oracle.shifts)

@@ -5,10 +5,10 @@ import { fetchFile, isContentAddressed, toHttpUrl } from "./ipfs.ts";
  * Court policies: master's loadPolicy (src/bootstrap/dataloader.js:348-372, spec 02.5, 05.6) for a URI from
  * readPolicyUri (core/courts.ts), plus a schema check of the policy body (C3). The check only reports: the policy
  * value is master's in every case, so a policy master shows today is never hidden here; what a screen does with a
- * problem is the page's decision (and a product decision, where it differs from today). Memoizing per session, as master's
- * Dataloader does (02.4, quirk DATA-QM1: no retry until reload), is the page hook's.
+ * problem is the page's decision. Memoizing per session, as master's Dataloader does (02.4, quirk DATA-QM1: no retry
+ * until reload), is the page hook's.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - loadPolicy: the court name on the court card (05.2), the stake modal title (05.4), the dashboard Courts card
  *   (04.4); Join Court labels, Description, Summary and Required Skills (05.3); Court Details drawer breadcrumbs,
  *   Description and Summary (05.5); the case page court breadcrumbs and Policies drawer (06.5).

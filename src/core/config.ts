@@ -6,7 +6,7 @@ import type { CourtChainId } from "./chains.ts";
  * import.meta.env; the app builds this in src/env.ts from the same REACT_APP_* names as master, and the lab
  * builds it from a session.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - CourtConfig, CourtContracts, ContractName: every core read (this piece) and the later pieces; its
  *   displaySubgraphUrls: the display subgraph queries (core/subgraph.ts); its ipfsGateway: IPFS URLs and gateway
  *   files (core/ipfs.ts, policy.ts, evidence.ts, casefile.ts; later scripts and reward snapshots); its

@@ -36,9 +36,9 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 type Receipt = { status: string; blockNumber: string; logs: [] } | null;
 
 /**
- * Mainnet dispute 1685 in court 23 whose state the sends change: passPeriod moves it to the next period and executeRuling
- * marks it ruled, each mined at block 0x101 with `status` (default 1) unless `unmined`; `effect: false` mines with no
- * change. The clock starts at NOW_S.
+ * Mainnet dispute 1685 in court 23 whose state the sends change: passPeriod moves it to the next period and
+ * executeRuling marks it ruled, each mined at block 0x101 with `status` (default 1) unless `unmined`; `effect: false`
+ * mines with no change. The clock starts at NOW_S.
  */
 function setup(spec: Partial<DisputeSpec> = {}) {
   const dispute: DisputeSpec = {

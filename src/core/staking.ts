@@ -25,7 +25,7 @@ import type { CourtChainId } from "./chains.ts";
  *   stake when executed (the simulated final stake differs from the value sent; this includes leaving a court whose
  *   only stake is still queued), and one that the simulation drops.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - availableToStake: stake form "Available to Stake" and rule 2's bound (05.4).
  * - meetsMinStake: stake form rule 1 (05.4), with D-42's 0.
  * - withinAvailable: stake form rule 2 (05.4).

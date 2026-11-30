@@ -33,7 +33,7 @@ import { needsNumber, type LookAlikeResult } from "./look-alike.ts";
  *   and the box's rulings that show their number (D-11 (b), needsNumber).
  * Neither throws or rejects; every result keeps "not final", unreadable and error apart (P21).
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - readRoundCause, RoundCauseInput, RoundCauseResult, RoundCause: the decision box's cause sentence (06.12, D-31 (b),
  *   (c)) and the evidence timeline's "Jurors ruled" or "Court's ruling" pill (06.8.3-4, D-31 (a)).
  * - decisionFacts, DecisionFactsInput, DecisionFacts, DecisionExecution: the decision box in the execution period
@@ -287,7 +287,8 @@ function fromTally(request: CauseRequest, tally: SeatTally, source: "counter" | 
   return known(request, tally.tied ? "tied" : "most-votes", source);
 }
 
-/** getVoteCounter's answer checked against itself: numberOfChoices + 1 counts, and the tie and winner its counts give. */
+/** getVoteCounter's answer checked against itself: numberOfChoices + 1 counts, and the tie and winner its counts
+ * give. */
 function counterTally(request: CauseRequest, counter: VoteCounter): SeatTally | undefined {
   if (BigInt(counter.counts.length) !== request.numberOfChoices + 1n) return undefined;
   const tally = tallyOf(new Map(counter.counts.map((count, choice) => [BigInt(choice), count] as const)));

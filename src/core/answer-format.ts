@@ -12,8 +12,9 @@ import { realityPrecision } from "./reality-safe-question.ts";
  * (ruling 0 = Refuse to Arbitrate); for the same answer the ruling equals master's and the library's encoding, every
  * type, except a uint with precision 0, which reads the typed number as decimal (M-A3). Rules on top:
  * - Options (answerOptions): reserved keys only as canonical uint256 values (parseRuling); "", "0" and anything else
- *   dropped (M-R2, T04#1); creator titles and reserved labels kept as written (A3). A case file's single- or multiple-select
- *   with more than 255 titles, and a Reality-derived one with more than 128, offers only Refuse (A1, D5, C7). A uint or int precision counts only as an integer 0..77 (M-A3); without one, a case file's uint has
+ *   dropped (M-R2, T04#1); creator titles and reserved labels kept as written (A3). A case file's single- or
+ *   multiple-select with more than 255 titles, and a Reality-derived one with more than 128, offers only Refuse (A1,
+ *   D5, C7). A uint or int precision counts only as an integer 0..77 (M-A3); without one, a case file's uint has
  *   precision 18 (A2), a Reality-derived uint and an int 0. Options that offer only Refuse say why (`problem`) and
  *   carry no option or reserved answer.
  * - Encoding (encodeAnswer): single-select position p -> ruling p + 1; multiple-select by position, bit p = option p,
@@ -21,22 +22,22 @@ import { realityPrecision } from "./reality-safe-question.ts";
  *   most 2^256 - 3 before the + 1 (M-A3); datetime = Date.UTC of the picked calendar day / 1000 + 1 (M-A4); hash =
  *   0x + 1..64 hex digits of one case + 1; a reserved answer = its canonical value; Refuse = 0. Then the final checks:
  *   0 or 1..numberOfChoices (M-A1) and the ruling decodes back to the input.
- * - Decoding (decodeRuling): every type, exact values (no rounding), ruling 0 as Refuse whether "0" or 0, multiple-select
- *   bits past the list named by option number, ruling 1 of a multiple-select = "None of the options", and 2^256 - 1
- *   with both its echo text and the reserved label, when the options reserve it (the page picks).
+ * - Decoding (decodeRuling): every type, exact values (no rounding), ruling 0 as Refuse whether "0" or 0,
+ *   multiple-select bits past the list named by option number, ruling 1 of a multiple-select = "None of the options",
+ *   and 2^256 - 1 with both its echo text and the reserved label, when the options reserve it (the page picks).
  * Pages and later pieces read ruling options only through answerOptions: the case file keeps them as loaded.
  *
- * Exports and the screens that use them (spec):
- * - answerOptions, AnswerOptions, AnswerOption, ReservedAnswer, InputType, AnswerOptionsProblem, DroppedReserved: the case
- *   page vote form (option buttons, checkboxes, number, date and hash inputs, reserved buttons, the unsupported and
- *   Refuse-only cases; 07.1-07.3, 03.5), round history option labels (06.10).
+ * Exports and the screens that use them:
+ * - answerOptions, AnswerOptions, AnswerOption, ReservedAnswer, InputType, AnswerOptionsProblem, DroppedReserved: the
+ *   case page vote form (option buttons, checkboxes, number, date and hash inputs, reserved buttons, the unsupported
+ *   and Refuse-only cases; 07.1-07.3, 03.5), round history option labels (06.10).
  * - encodeAnswer, AnswerInput, AnswerResult, AnswerError: the vote form's send step and its pre-send check dialog
- *   (07.1-07.3, A5); L5's commit and cast.
- * - checkRuling: the vote form's per-answer bound (M-A1: an answer above numberOfChoices is not offered); L5's final
+ *   (07.1-07.3, A5); the commit and cast (core/vote.ts).
+ * - checkRuling: the vote form's per-answer bound (M-A1: an answer above numberOfChoices is not offered); the final
  *   check on a stored or recovered vote before reveal (07.3).
  * - decodeRuling, DecodedRuling, NumberDisplay: every vote echo ("You voted for", "You committed to", the decision box,
  *   the evidence timeline; 03.6, 06.8, 06.11-06.12), round history (06.10, A7), the check dialog (A5).
- * - parseRuling: L5's commit hash over canonical values (M-R3) and stored votes.
+ * - parseRuling: the commit hash over canonical values (M-R3) and stored votes.
  * - REFUSE_LABEL, NONE_OF_THE_OPTIONS_LABEL: the vote form's Refuse and "None of the options" buttons (07.1, A6).
  */
 

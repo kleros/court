@@ -14,7 +14,7 @@ import type { Subcourt } from "./courts.ts";
  * (bigint) except where a name says ms; the period is a number (master compares strings). `at.blockNumber` reads at
  * that block (core/vote-state.ts reads a dispute, its rounds, its court and the slots at one block); absent = latest.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - Period: every period branch: My Cases tabs (06.1.4), case card period block (06.2.5), case header (06.4),
  *   timeline (06.9), round history (06.10), vote panel (07.1-07.3), dashboard Cases and Ongoing Cases (04.5, 04.7).
  * - readDispute: case page 404 on any failure (06.3.1), header phase, deadline, Pass Period, Execute Ruling,
@@ -30,7 +30,8 @@ import type { Subcourt } from "./courts.ts";
  * - readAccountVoteSlots (S-A5 / D-15): the account's vote slots from the chain: vote panel drawn or not, vote IDs,
  *   committed, voted, and "success only when every slot is cast" (06.11, 07.1) with "current"; header PNK Locked
  *   (06.4.1) with "all"; core/vote-state.ts readVoteState (D-15: the vote panel's seats, re-read when drawing
- *   completes, at each period change and right before a commit or vote is sent). The list screens keep L2 readDraws.
+ *   completes, at each period change and right before a commit or vote is sent). The list screens keep readDraws
+ *   (core/subgraph.ts).
  * - readVoteCounter: round history vote counts (06.10.4); gated as master gates it, so a call that would revert is
  *   never sent.
  * - isRoundTallyFinal: round history "<cast> of <drawn> votes cast" (06.10.4).

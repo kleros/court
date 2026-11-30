@@ -37,9 +37,8 @@ import { readVoteState } from "./vote-state.ts";
 import { createVoteSession, recoverCommittedVote } from "./vote.ts";
 
 // Expected values are written from master's getMetaEvidence (src/bootstrap/dataloader.js:200-347), its
-// sanitizeRulingOptions tests (src/temp/reality-ruling-options.test.js:83-101) and the binding
-// rules. Real logs and master's loader on real data are the lab stage's
-// oracle, not this file's.
+// sanitizeRulingOptions tests (src/temp/reality-ruling-options.test.js:83-101) and the binding rules of core/binding.ts
+// and core/casefile.ts. Real logs and master's loader on real data are the lab stage's oracle, not this file's.
 
 const KL = addresses[1].klerosLiquid;
 const ARBITRABLE = getAddress("0x00000000000000000000000000000000000ab1e0");
@@ -1333,7 +1332,8 @@ describe("loadCaseFile: per-file byte cap (T22#2)", () => {
   const CAP = 24 * 1024 * 1024;
   const KEY = `@@kleros/court/case-file/v1/1/${KL.toLowerCase()}/7`;
 
-  /** A case file padded with spaces to one byte above the cap; `status` is the gateway's for the first `failing` GETs. */
+  /** A case file padded with spaces to one byte above the cap; `status` is the gateway's for the first `failing`
+   * GETs. */
   function oversizeFile(inner: typeof globalThis.fetch, { status = 200, failing = Infinity } = {}) {
     const body = new Uint8Array(CAP + 1).fill(0x20);
     body.set(new TextEncoder().encode(JSON.stringify(CASE)));
@@ -1367,7 +1367,7 @@ describe("loadCaseFile: per-file byte cap (T22#2)", () => {
       expect(storage.items.size).toBe(0);
     });
 
-  it("repeats a failed file GET whose error body is above 24 MiB, as any failed GET (red = mutant mark-any-status)", async () => {
+  it("repeats a failed file GET whose error body is above 24 MiB, as any failed GET", async () => {
     const { clock, config, session } = world();
     const seen = oversizeFile(globalThis.fetch, { status: 503, failing: 1 });
     const result = await loadCaseFile(config, session, request());
@@ -1377,7 +1377,7 @@ describe("loadCaseFile: per-file byte cap (T22#2)", () => {
     expect(clock.now()).toBe(5000);
   });
 
-  it("repeats a service answer above 24 MiB while unverifiable, as any failed service GET (red = mutant final-in-loop-catch)", async () => {
+  it("repeats a service answer above 24 MiB while unverifiable, as any failed service GET", async () => {
     const { clock, config, http, session } = world({ logs: [] });
     const inner = globalThis.fetch;
     let serviceGets = 0;

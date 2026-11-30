@@ -225,7 +225,8 @@ describe("look-alikes: numbers shown on read-only displays (D-11, C15, M-B3)", (
 describe("invisible and blank characters: a text with them reads as the text without them (D-11)", () => {
   const hex = (character: string) =>
     `U+${(character.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, "0")}`;
-  // [a text, the options that hold it as the variant, their classification]: another answer, built-in answers, controls.
+  // [a text, the options that hold it as the variant, their classification]: another answer, built-in answers,
+  // controls.
   const targets: [string, (variant: string) => ReturnType<typeof single>, (bigint | string)[]][] = [
     ["Yes please", (variant) => single("Other", "Yes please", variant), [2n, 3n]],
     ["Refuse to Arbitrate", (variant) => single("Yes", variant), [0n, 2n]],

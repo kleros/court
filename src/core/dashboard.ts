@@ -37,7 +37,7 @@ import { readDraws, readShifts } from "./subgraph.ts";
 import type { VoteAction } from "./vote-state.ts";
 
 /**
- * The dashboard numbers, the My Cases results and the Ongoing Cases card for one account on one chain (L9a). The rules
+ * The dashboard numbers, the My Cases results and the Ongoing Cases card for one account on one chain. The rules
  * are core/dashboard-rules.ts's; this module reads their inputs: the display subgraph's lists (core/subgraph.ts, A10:
  * which cases and seats the account has, and its shifts) and the chain where the subgraph lacks the data, every chain
  * value of one read at one block (eth_blockNumber uncached, then Multicall3 aggregate3 bundles, viem multicall stock).
@@ -83,7 +83,7 @@ import type { VoteAction } from "./vote-state.ts";
  * (viem http: 10 s per request); an Ongoing title load DASHBOARD_TITLE_TIMEOUT_MS (then `unavailable`; the case file
  * GET it started is not cancelled); policy files DASHBOARD_POLICY_TIMEOUT_MS.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - createDashboardSession, DashboardSession: one per page session (Dashboard 04, My Cases 06.1-06.2, case page 06.4).
  * - readRewards, RewardsResult: Coherence Rewards card totals (04.3).
  * - readVotingPerformance, VotingPerformanceResult: Voting Performance card (04.6, D-39).

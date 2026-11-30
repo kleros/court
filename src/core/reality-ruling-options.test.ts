@@ -231,7 +231,8 @@ describe("deriveRealityRulingOptions", () => {
     });
   });
 
-  /** An engine whose JSON.stringify gives up on deep values with its own error class (as SpiderMonkey's InternalError). */
+  /** An engine whose JSON.stringify gives up on deep values with its own error class (as SpiderMonkey's
+   * InternalError). */
   class InternalError extends Error {}
   const depthOf = (value: unknown) => {
     let deepest = 0;

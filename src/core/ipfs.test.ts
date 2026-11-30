@@ -358,7 +358,7 @@ describe("fetchFile", () => {
 
   it("decodes the body as master's XHR responseText does: byte-order mark, then Content-Type charset, then UTF-8", async () => {
     // Expected values: master's axios.get (axios 1.5.1, XHR adapter) run in headless Chromium, Firefox and WebKit on
-    // the same bytes and headers (the L3b fix stage's browser differential).
+    // the same bytes and headers.
     const text = '{"name":"Corte Española","summary":"ñ €"}';
     const policy = { name: "Corte Española", summary: "ñ €" };
     const utf16le = (s: string) =>

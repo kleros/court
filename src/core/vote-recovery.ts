@@ -20,7 +20,7 @@ import { commitHash, type StoredShape } from "./vote-secrets.ts";
  * juror (core/vote.ts checks it against the commit before any transaction), never "cannot be recovered". Options that
  * count as not loaded (loadedOptions) only order the search: a commit it does not find is `no-case-file`.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - RECOVERY_MASK_LIMIT: the vote panel's re-entry notice (07.3).
  * - RevealGroup, RecoveredValue: core/vote.ts results (recoverCommittedVote, reveal plans), the panel's per-group
  *   status (07.3).

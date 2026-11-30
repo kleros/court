@@ -25,10 +25,10 @@ import { toHttpUrl } from "./ipfs.ts";
  *   rules: chain keys "1" and "100" only, each entry `<CID>/<file>.json` (its ENTRY pattern) whose file starts with the
  *   chain's prefix ("snapshot-", "xdai-snapshot-"). A list that breaks a rule is `invalid-manifest` for that chain.
  *   Chains 1 and 100 only (C14).
- * - Files (C8): `<gateway>/ipfs/<entry>` per week, each abandoned after 30 s, at most 6 in flight per session. A failed,
- *   non-2xx, non-JSON or malformed answer, or one past the time limit, leaves that week `unchecked`: never 0, never
- *   absent, never cached, fetched again on the next read. The entry is looked up under the EIP-55 account (C11); any
- *   letter case is accepted as input. An entry of null, false or "" names nothing (the week reads as one without an
+ * - Files (C8): `<gateway>/ipfs/<entry>` per week, each abandoned after 30 s, at most 6 in flight per session. A
+ *   failed, non-2xx, non-JSON or malformed answer, or one past the time limit, leaves that week `unchecked`: never 0,
+ *   never absent, never cached, fetched again on the next read. The entry is looked up under the EIP-55 account (C11);
+ *   any letter case is accepted as input. An entry of null, false or "" names nothing (the week reads as one without an
  *   entry); an entry of 0 leaves the week `unchecked`.
  * - Chain (C6, C2): claimStatus(account, begin, end) and merkleRoots(begin, end), both ends inclusive, in chunks of
  *   CLAIM_READ_WEEKS weeks, every chunk at one block (eth_blockNumber first, uncached) on the court's read client. Any
@@ -70,7 +70,7 @@ import { toHttpUrl } from "./ipfs.ts";
  *   then stopped the same way (`superseded`) and a new one starts, at the receipt's block or later. Every result names
  *   its chain and account.
  *
- * Exports and the screens that use them (spec):
+ * Exports and the screens that use them:
  * - CLAIM_CHAIN_IDS, isClaimChainId: the dashboard's claim window and Claim PNK button mount only on these (04.1.6,
  *   04.11; C14).
  * - createClaimSession, ClaimSession, ClaimSessionOptions, ClaimStorage, SnapshotFetch: one per page session (dashboard

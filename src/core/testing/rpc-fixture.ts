@@ -59,7 +59,8 @@ const AGGREGATE3 = toFunctionSelector("aggregate3((address,bool,bytes)[])");
 export interface FixtureOptions {
   /** eth_blockNumber's answer (default 0x100). */
   readonly blockNumber?: bigint;
-  /** Answers another method (eth_getCode, eth_getTransactionReceipt...); undefined = not handled (the fixture throws). */
+  /** Answers another method (eth_getCode, eth_getTransactionReceipt...); undefined = not handled (the fixture
+   * throws). */
   readonly handle?: (request: { chainId: number; method: string; params: readonly unknown[] }) => unknown;
   /** Fails the n-th (0-based) aggregate3 request as a whole, as a transport error would. */
   readonly failAggregate?: (index: number) => boolean;
