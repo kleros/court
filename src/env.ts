@@ -1,5 +1,4 @@
-import { KLEROSBOARD_URLS, MERKLE_REDEEM_ADDRESSES, type CourtConfig } from "./core/config.ts";
-import { DEFAULT_IPFS_GATEWAY } from "./core/ipfs.ts";
+import { DEFAULT_IPFS_GATEWAY, KLEROSBOARD_URLS, MERKLE_REDEEM_ADDRESSES, type CourtConfig } from "./core/index.ts";
 
 /** A setting from .env, or undefined when it is missing or blank. */
 function setting(value: string | undefined): string | undefined {
@@ -7,13 +6,13 @@ function setting(value: string | undefined): string | undefined {
   return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
-/** A block number setting read as master reads it (Number of the text); undefined when missing or blank. */
+/** A block number setting as Number of its text (NaN when the text is not a number); undefined when missing or blank. */
 function blockNumber(value: string | undefined): number | undefined {
   const text = setting(value);
   return text === undefined ? undefined : Number(text);
 }
 
-/** Build-time settings, under the same names as the current app. */
+/** Build-time settings from .env, under the names the deployed site already sets, so a deploy needs no new settings. */
 export const env = {
   walletConnectProjectId: setting(import.meta.env.REACT_APP_WALLETCONNECT_PROJECT_ID),
   rpcUrls: {
@@ -29,24 +28,16 @@ export const env = {
 } as const;
 
 /**
- * What the core reads with: the read RPCs above (the court chains', and the Reality.eth chains the question lookup
- * reads: a missing one makes that lookup unavailable, core/reality-question.ts) and the contract addresses master
- * binds per chain (src/bootstrap/drizzle.js, src/api/side-chain/create-side-chain-api.js). A missing setting is left
- * out here; the read that needs it fails then (core/config.ts), as master's getReadOnlyRpcUrl does for RPCs. Buy PNK's
- * Uniswap V2 router and factory are master's Ethereum ones (src/bootstrap/drizzle.js:56-73; Buy PNK runs on Ethereum
- * only, src/components/buy-pnk-card.js:11), read by core/buy-pnk.ts. The display subgraph URLs are master's
- * displaySubgraph (src/bootstrap/subgraph.js); a missing one fails its query (core/subgraph.ts). The IPFS gateway is
- * master's constant (src/utils/ipfs.js:1): no setting, as on master. The case file service is master's
- * REACT_APP_METAEVIDENCE_URL (src/bootstrap/dataloader.js:212); a missing one fails the case file load
- * (core/casefile.ts). The justification service is master's REACT_APP_JUSTIFICATIONS_URL (src/bootstrap/api.js:7); a
- * missing one makes justifications unavailable, and the vote goes on without them (core/justification.ts). The Atlas
- * API is REACT_APP_ATLAS_URI, used as is; a missing one makes the email notification settings and the email
- * confirmation answer `not-configured`, and the rest of the app runs (core/atlas.ts). The reward
- * claims' MerkleRedeem is master's constant per chain (src/components/claim-modal.js:103, :109): no setting, as on
- * master; Ethereum and Gnosis only. KlerosLiquid's deploy blocks are master's REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER
- * and its XDAI, CHIADO and SEPOLIA forms (src/bootstrap/use-notifications.js:11-40): the notification scan's earliest
- * block, from the first block when missing (core/notifications.ts). klerosboard's subgraphs are master's constants
- * (src/bootstrap/subgraph.js:8-11): no setting, as on master (core/apy.ts).
+ * What core reads with: the read RPCs above (the court chains', and the Reality.eth chains the question lookup reads;
+ * a missing one makes that lookup unavailable, core/reality-question.ts) and the contract addresses per chain. A
+ * missing setting is left out here, and the read that needs it fails then (core/config.ts): a missing display subgraph
+ * URL fails its query (core/subgraph.ts), a missing case file service URL fails the case file load (core/casefile.ts),
+ * a missing justification service URL makes justifications unavailable and the vote goes on without them
+ * (core/justification.ts), and a missing Atlas URL makes the email notification settings and the email confirmation
+ * answer `not-configured` while the rest of the app runs (core/atlas.ts). KlerosLiquid's deploy blocks are the
+ * notification scan's earliest block, from the first block when missing (core/notifications.ts). Buy PNK's Uniswap V2
+ * router and factory are Ethereum only (core/buy-pnk.ts). The IPFS gateway, the reward claims' MerkleRedeem addresses
+ * (Ethereum and Gnosis only) and klerosboard's subgraphs (core/apy.ts) are constants, not settings.
  */
 export const courtConfig: CourtConfig = {
   rpcUrls: env.rpcUrls,

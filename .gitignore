@@ -30,3 +30,6 @@
 !.env.example
 
 .vim*
+
+# The module list vite-plugins/moduleIds.ts writes for scripts/check-bundle.mjs, kept out of the published build
+/build-meta/

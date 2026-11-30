@@ -23,17 +23,62 @@ const WAGMI_READ_ACTIONS = [
   "getBlockNumber",
   "getClient",
 ];
-const WAGMI_READS_MESSAGE =
-  "Chain reads go through core; only the wallet adapter (src/wallet/adapter*) uses wagmi reads.";
+const WAGMI_READS_MESSAGE = "Chain reads go through core, never through wagmi's read hooks or actions.";
 
 const ADDRESS = "/^0x[0-9a-fA-F]{40}$/";
 const ADDRESS_MESSAGE = "Contract and account addresses come from core, not literals.";
 
+/** Browser globals core runs without: the app passes core what it needs (storage, fetch, location values). */
+const CORE_GLOBALS = [
+  "window",
+  "document",
+  "localStorage",
+  "sessionStorage",
+  "location",
+  "history",
+  "navigator",
+  "self",
+  "top",
+  "parent",
+  "frames",
+];
+
+/** A directory's imports from outside it: only its index. */
+function indexOnly(directory) {
+  return {
+    patterns: [
+      {
+        regex: String.raw`^\.{0,2}/(?:.*/)?${directory}/(?!index(?:\.ts)?$)`,
+        caseSensitive: true,
+        message: `Outside src/${directory}, import it through its index, src/${directory}/index.ts.`,
+      },
+    ],
+  };
+}
+
 /**
- * The import table: each restriction applies to every shipped file except where a scope below lifts it. `patterns`
- * cover import and export declarations and, through the selectors built from them, import() expressions with a
- * string source; `paths` cover declarations only; `syntax` entries are no-restricted-syntax selectors. Relative paths
- * and paths from the project root (/src/...) are both matched.
+ * What a directory's shipped files may import: the packages `packages` matches, their own directory, and the modules of
+ * src `modules` matches (paths from src, e.g. core/index). Import paths are matched as written, not resolved, so a row
+ * is built for the files `depth` folders below the directory: a relative path climbing at most `depth` folders stays
+ * in the directory, one climbing one more reaches src and is judged by what follows its run of ../, and one climbing
+ * further leaves src. A path from the project root is judged by what follows /src/.
+ */
+function importRow(directory, packages, modules, message, depth) {
+  return {
+    patterns: [
+      { regex: String.raw`^(?![./])(?!${packages})`, caseSensitive: true, message },
+      { regex: String.raw`^(?:\./)?(?:\.\./){${depth + 1}}(?!\.\./)(?!${modules})`, caseSensitive: true, message },
+      { regex: String.raw`^(?:\./)?(?:\.\./){${depth + 2},}`, caseSensitive: true, message },
+      { regex: String.raw`^/src/(?!${modules}|${directory}/)`, caseSensitive: true, message },
+    ],
+  };
+}
+
+/**
+ * The import table: each restriction applies to every shipped file except where a scope below lifts it, and a scope
+ * can add restrictions of its own. `patterns` cover import and export declarations and, through the selectors built
+ * from them, import() expressions with a string source; `paths` cover declarations only; `syntax` entries are
+ * no-restricted-syntax selectors. Relative paths and paths from the project root (/src/...) are both matched.
  */
 const RESTRICTIONS = {
   coreBarrel: {
@@ -75,8 +120,8 @@ const RESTRICTIONS = {
         message: WAGMI_READS_MESSAGE,
       })),
     ],
-    // import() yields the whole module, so the names it is used for cannot be checked: outside the adapter these
-    // modules are imported statically.
+    // import() yields the whole module, so the names it is used for cannot be checked: these modules are imported
+    // statically.
     syntax: [
       {
         selector: String.raw`ImportExpression[source.value=/^(?:wagmi|wagmi\x2Factions|@wagmi\x2Fcore|@wagmi\x2Fcore\x2Factions)$/]`,
@@ -93,7 +138,68 @@ const RESTRICTIONS = {
       },
     ],
   },
+  importMetaEnv: {
+    syntax: [
+      {
+        selector: 'MemberExpression[object.type="MetaProperty"][property.name="env"]',
+        message: "Only src/env.ts reads import.meta.env; other code takes its settings from there.",
+      },
+    ],
+  },
+  walletIndex: indexOnly("wallet"),
+  dataIndex: indexOnly("data"),
 };
+
+/** Added in src/core. */
+const CORE_LIBRARIES = {
+  patterns: [
+    {
+      regex: String.raw`^(?:react(?:-dom)?|wagmi)(?:/|$)|^@(?:wagmi|reown|tanstack)/|^@kleros/ui-components-library(?:/|$)`,
+      caseSensitive: true,
+      message: "Core is plain TypeScript over viem: no React, wagmi, Reown, TanStack or the UI library.",
+    },
+  ],
+  syntax: [
+    {
+      selector: 'MetaProperty[meta.name="import"]',
+      message: "Core reads no import.meta: the app passes its settings in (src/env.ts).",
+    },
+  ],
+};
+
+const walletRow = (depth) =>
+  importRow(
+    "wallet",
+    String.raw`(?:wagmi|wagmi/actions)$|@reown/`,
+    String.raw`(?:core/index|env)(?:\.ts)?$`,
+    "src/wallet imports only core (through its index), src/env.ts, wagmi, wagmi/actions and @reown packages.",
+    depth,
+  );
+
+const dataRow = (depth) =>
+  importRow(
+    "data",
+    String.raw`@tanstack/react-query$`,
+    String.raw`(?:(?:core|wallet|runner)/index|env)(?:\.ts)?$`,
+    "src/data imports only core, the wallet layer and the runner (each through its index), src/env.ts and TanStack Query.",
+    depth,
+  );
+
+/** How many folders below src/wallet and src/data a file can sit and still get the row of its own depth. */
+const NESTING = 2;
+
+/**
+ * A directory's scopes, each adding `row` built for the depth of its files: one for every file of the directory, then
+ * one for the files exactly each depth from 1 to NESTING below it. A file deeper than NESTING keeps the row of the
+ * directory's own files, which reports every import the row of its depth would, and more.
+ */
+function directoryScopes(directory, lifts, row) {
+  return Array.from({ length: NESTING + 1 }, (_, depth) => ({
+    files: [depth === 0 ? `src/${directory}/**` : `src/${directory}/${"*/".repeat(depth)}*`],
+    lifts,
+    adds: [row(depth)],
+  }));
+}
 
 /** The selector for import() of a source the pattern's regex matches. Selector regexes cannot hold "/", so it is escaped. */
 function dynamicImportSyntax({ regex, message }) {
@@ -101,23 +207,25 @@ function dynamicImportSyntax({ regex, message }) {
 }
 
 /**
- * Where a restriction is lifted. ESLint gives a file the rule options of the last block that matches it, so each scope
- * lists everything it lifts, the scopes of its parent directories included, and comes after them.
+ * Where a restriction is lifted or added. ESLint gives a file the rule options of the last block that matches it, so
+ * each scope lists everything it lifts, the scopes of its parent directories included, and comes after them.
  */
 const SCOPES = [
   { files: SHIPPED, lifts: [] },
-  { files: ["src/core/**"], lifts: ["coreBarrel", "addressLiteral"] },
-  // src/env.ts builds the core config from core's own modules.
-  { files: ["src/env.ts"], lifts: ["coreBarrel"] },
-  { files: ["src/wallet.ts", "src/wallet/**"], lifts: ["reown"] },
-  { files: ["src/wallet/adapter*"], lifts: ["reown", "wagmiReads"] },
+  { files: ["src/core/**"], lifts: ["coreBarrel", "addressLiteral"], adds: [CORE_LIBRARIES] },
+  ...directoryScopes("wallet", ["reown", "walletIndex"], walletRow),
+  ...directoryScopes("data", ["dataIndex"], dataRow),
+  { files: ["src/env.ts"], lifts: ["importMetaEnv"] },
   { files: ["src/shell/sentry.ts"], lifts: ["sentry"] },
 ];
 
-const importTable = SCOPES.map(({ files, lifts }) => {
-  const applied = Object.entries(RESTRICTIONS)
-    .filter(([name]) => !lifts.includes(name))
-    .map(([, restriction]) => restriction);
+const importTable = SCOPES.map(({ files, lifts, adds = [] }) => {
+  const applied = [
+    ...Object.entries(RESTRICTIONS)
+      .filter(([name]) => !lifts.includes(name))
+      .map(([, restriction]) => restriction),
+    ...adds,
+  ];
   const patterns = applied.flatMap((restriction) => restriction.patterns ?? []);
   const paths = applied.flatMap((restriction) => restriction.paths ?? []);
   const syntax = [...patterns.map(dynamicImportSyntax), ...applied.flatMap((restriction) => restriction.syntax ?? [])];
@@ -132,7 +240,7 @@ const importTable = SCOPES.map(({ files, lifts }) => {
 });
 
 export default tseslint.config(
-  { ignores: ["build", "dist", "coverage", "node_modules", "public", "src/test/lint-fixtures"] },
+  { ignores: ["build", "build-meta", "dist", "coverage", "node_modules", "public", "src/test/lint-fixtures"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -142,6 +250,24 @@ export default tseslint.config(
     rules: reactHooks.configs.recommended.rules,
   },
   ...importTable,
+  {
+    files: SHIPPED,
+    ignores: TEST_CODE,
+    rules: { "no-eval": "error", "no-implied-eval": "error", "no-new-func": "error" },
+  },
+  {
+    files: ["src/core/**"],
+    ignores: TEST_CODE,
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        ...CORE_GLOBALS.map((name) => ({
+          name,
+          message: "Core runs without a browser: the app passes it what it needs.",
+        })),
+      ],
+    },
+  },
   {
     files: ["scripts/**/*.js"],
     languageOptions: { globals: globals.node, sourceType: "commonjs" },

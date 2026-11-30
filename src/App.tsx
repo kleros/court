@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
-import type { Wallet } from "./wallet";
+import type { Wallet } from "./wallet/index.ts";
 
 const queryClient = new QueryClient();
 

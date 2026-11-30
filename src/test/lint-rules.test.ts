@@ -32,8 +32,10 @@ interface RuleCase {
   readonly reports: readonly string[];
   /** A shipped file the rule applies to. */
   readonly at: string;
-  /** Shipped files where the rule is lifted. */
+  /** Shipped files where the rule is lifted or does not apply. */
   readonly allowedAt: readonly string[];
+  /** The rule also holds in tests and test support (default: they may break it). */
+  readonly alsoInTests?: boolean;
 }
 
 const CASES: readonly RuleCase[] = [
@@ -42,7 +44,7 @@ const CASES: readonly RuleCase[] = [
     fixture: "core-barrel",
     reports: ["no-restricted-imports", "no-restricted-syntax"],
     at: "src/pages/case/Votes.tsx",
-    allowedAt: ["src/core/dispute.ts", "src/env.ts"],
+    allowedAt: ["src/core/dispute.ts"],
   },
   {
     name: "shipped code never imports src/test or src/core/testing",
@@ -56,7 +58,7 @@ const CASES: readonly RuleCase[] = [
     fixture: "reown",
     reports: ["no-restricted-imports", "no-restricted-syntax"],
     at: "src/shell/Header.tsx",
-    allowedAt: ["src/wallet.ts", "src/wallet/setup.ts", "src/wallet/adapter.ts"],
+    allowedAt: ["src/wallet/setup.ts", "src/wallet/adapter.ts"],
   },
   {
     name: "only src/shell/sentry.ts imports @sentry/browser",
@@ -66,11 +68,11 @@ const CASES: readonly RuleCase[] = [
     allowedAt: ["src/shell/sentry.ts"],
   },
   {
-    name: "wagmi read hooks and read actions are used only in src/wallet/adapter*",
+    name: "shipped code uses no wagmi read hook or read action",
     fixture: "wagmi-reads",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
-    at: "src/wallet/setup.ts",
-    allowedAt: ["src/wallet/adapter.ts", "src/wallet/adapterReads.ts"],
+    at: "src/pages/case/Votes.tsx",
+    allowedAt: [],
   },
   {
     name: "outside src/core, shipped code holds no address literal",
@@ -79,10 +81,76 @@ const CASES: readonly RuleCase[] = [
     at: "src/pages/tokens/Tokens.tsx",
     allowedAt: ["src/core/chains.ts"],
   },
+  {
+    name: "outside src/wallet, the wallet layer is imported only through src/wallet/index.ts",
+    fixture: "wallet-index",
+    reports: ["no-restricted-imports", "no-restricted-syntax"],
+    at: "src/pages/case/Votes.tsx",
+    allowedAt: [],
+  },
+  {
+    name: "outside src/data, the data layer is imported only through src/data/index.ts",
+    fixture: "data-index",
+    reports: ["no-restricted-imports", "no-restricted-syntax"],
+    at: "src/pages/case/Votes.tsx",
+    allowedAt: [],
+  },
+  {
+    name: "src/wallet imports only core, src/env.ts, wagmi, wagmi/actions and @reown packages",
+    fixture: "wallet-imports",
+    reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
+    at: "src/wallet/connect/Connect.ts",
+    allowedAt: ["src/shell/Header.tsx"],
+  },
+  {
+    name: "src/data imports only core, the wallet layer, the runner, src/env.ts and TanStack Query",
+    fixture: "data-imports",
+    reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
+    at: "src/data/sends/stake.ts",
+    allowedAt: ["src/shell/Header.tsx"],
+  },
+  {
+    name: "src/core uses no React, wagmi, Reown, TanStack, UI library, browser global or import.meta",
+    fixture: "core-libraries",
+    reports: [
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-syntax",
+      "no-restricted-globals",
+      "no-restricted-globals",
+      "no-restricted-globals",
+      "no-restricted-syntax",
+    ],
+    at: "src/core/rules/vote.ts",
+    allowedAt: ["src/shell/Header.tsx"],
+  },
+  {
+    name: "only src/env.ts reads import.meta.env",
+    fixture: "import-meta-env",
+    reports: ["no-restricted-syntax"],
+    at: "src/pages/case/Votes.tsx",
+    allowedAt: ["src/env.ts"],
+  },
+  {
+    name: "shipped code runs no code from text",
+    fixture: "eval",
+    reports: ["no-eval", "no-new-func", "no-implied-eval"],
+    at: "src/pages/case/Votes.tsx",
+    allowedAt: [],
+  },
+  {
+    name: "no value is typed any",
+    fixture: "explicit-any",
+    reports: ["@typescript-eslint/no-explicit-any"],
+    at: "src/pages/case/Votes.tsx",
+    allowedAt: [],
+    alsoInTests: true,
+  },
 ];
 
 describe("lint rules of the import table", () => {
-  for (const { name, fixture, reports, at, allowedAt } of CASES) {
+  for (const { name, fixture, reports, at, allowedAt, alsoInTests = false } of CASES) {
     describe(name, () => {
       it(`reports each break in ${fixture}.fail.ts`, async () => {
         expect(await reported(`${fixture}.fail.ts`, at)).toEqual(reports);
@@ -108,11 +176,12 @@ describe("lint rules of the import table", () => {
         });
       }
 
-      it(`accepts ${fixture}.fail.ts in a test file and in test support`, async () => {
+      it(`${alsoInTests ? "reports" : "accepts"} ${fixture}.fail.ts in a test file and in test support`, async () => {
         const test = at.replace(/\.(tsx?)$/, ".test.$1");
-        expect(await reported(`${fixture}.fail.ts`, test)).toEqual([]);
-        expect(await reported(`${fixture}.fail.ts`, "src/test/wallet/doubles.ts")).toEqual([]);
-        expect(await reported(`${fixture}.fail.ts`, "src/core/testing/vote-fixture.ts")).toEqual([]);
+        const expected = alsoInTests ? reports : [];
+        expect(await reported(`${fixture}.fail.ts`, test)).toEqual(expected);
+        expect(await reported(`${fixture}.fail.ts`, "src/test/wallet/doubles.ts")).toEqual(expected);
+        expect(await reported(`${fixture}.fail.ts`, "src/core/testing/vote-fixture.ts")).toEqual(expected);
       });
     });
   }
@@ -128,6 +197,82 @@ describe("lint rules of the import table", () => {
       await reportedFor('export { words } from "/src/core/testing/rpc-fixture.ts";\n', "src/core/rules/vote.ts"),
     ).toEqual(["no-restricted-imports"]);
     expect(await reportedFor('export { words } from "/src/core/index.ts";\n', at)).toEqual([]);
+  });
+
+  it("applies the wallet and data rows to the files directly in those directories", async () => {
+    expect(await reportedFor('export { createServices } from "../data/index.ts";\n', "src/wallet/adapter.ts")).toEqual([
+      "no-restricted-imports",
+    ]);
+    expect(
+      await reportedFor(
+        'export { readClient } from "../core/index.ts";\nexport { env } from "../env.ts";\n',
+        "src/wallet/adapter.ts",
+      ),
+    ).toEqual([]);
+    expect(await reportedFor('export { App } from "../App.tsx";\n', "src/data/services.ts")).toEqual([
+      "no-restricted-imports",
+    ]);
+    expect(
+      await reportedFor('export { createCoreWallet } from "../wallet/index.ts";\n', "src/data/services.ts"),
+    ).toEqual([]);
+  });
+
+  it("lets a file in a folder below src/wallet or src/data import its own directory through ../, and judges what leaves it", async () => {
+    const at = { wallet: "src/wallet/connect/Connect.ts", data: "src/data/sends/stake.ts" };
+    expect(await reportedFor('export { createCoreWallet } from "../adapter.ts";\n', at.wallet)).toEqual([]);
+    expect(await reportedFor('export { createServices } from "../services.ts";\n', at.data)).toEqual([]);
+    expect(await reportedFor('export const load = () => import("../services.ts");\n', at.data)).toEqual([]);
+    expect(
+      await reportedFor('export { createServices } from "../../services.ts";\n', "src/data/sends/votes/commit.ts"),
+    ).toEqual([]);
+    expect(await reportedFor('export { readClient } from "../../core/index.ts";\n', at.data)).toEqual([]);
+    expect(await reportedFor('export { App } from "../../App.tsx";\n', at.data)).toEqual(["no-restricted-imports"]);
+    expect(await reportedFor('export const load = () => import("../../App.tsx");\n', at.data)).toEqual([
+      "no-restricted-syntax",
+    ]);
+    expect(await reportedFor('export { env } from "../../../env.ts";\n', at.wallet)).toEqual(["no-restricted-imports"]);
+    // Deeper than the rows reach: held to the directory's own row, which reports more.
+    expect(
+      await reportedFor('export { createServices } from "../../../services.ts";\n', "src/data/sends/votes/a/commit.ts"),
+    ).toEqual(["no-restricted-imports"]);
+  });
+
+  it("keeps every other rule in the folders below src/wallet and src/data", async () => {
+    for (const at of [
+      "src/wallet/connect/Connect.ts",
+      "src/wallet/connect/votes/Connect.ts",
+      "src/data/sends/stake.ts",
+      "src/data/sends/votes/commit.ts",
+    ]) {
+      const up = "../".repeat(at.split("/").length - 2);
+      // The core barrel and test-code rules, and the directory's row, each report these.
+      expect(await reportedFor(`export { castVote } from "${up}core/vote.ts";\n`, at)).toEqual([
+        "no-restricted-imports",
+        "no-restricted-imports",
+      ]);
+      expect(await reportedFor(`export { TEST_ENV } from "${up}test/env.ts";\n`, at)).toEqual([
+        "no-restricted-imports",
+        "no-restricted-imports",
+      ]);
+      expect(await reported("address-literal.fail.ts", at)).toEqual(["no-restricted-syntax", "no-restricted-syntax"]);
+      expect(await reported("import-meta-env.fail.ts", at)).toEqual(["no-restricted-syntax"]);
+    }
+    for (const at of ["src/wallet/connect/Connect.ts", "src/wallet/connect/votes/Connect.ts"]) {
+      expect(await reportedFor('export { readContract } from "wagmi/actions";\n', at)).toEqual([
+        "no-restricted-imports",
+      ]);
+      expect(await reportedFor('export { getAccount } from "wagmi/actions";\n', at)).toEqual([]);
+    }
+  });
+
+  it("holds src/env.ts to the core barrel and src/wallet to wagmi's non-read actions too", async () => {
+    expect(await reported("core-barrel.fail.ts", "src/env.ts")).toEqual([
+      "no-restricted-imports",
+      "no-restricted-syntax",
+    ]);
+    expect(await reportedFor('export { readContract } from "wagmi/actions";\n', "src/wallet/adapter.ts")).toEqual([
+      "no-restricted-imports",
+    ]);
   });
 
   it("uses every fixture file", () => {

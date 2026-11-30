@@ -1,13 +1,15 @@
 /**
- * Checks a production build. Usage, after `yarn build`: node scripts/check-bundle.mjs [distDirectory]
- * The directory defaults to dist/. Exit code 0 when the build is clean, 1 with one line per problem otherwise.
+ * Checks a production build. Usage, after `yarn build`: node scripts/check-bundle.mjs [distDirectory] [moduleIdsFile]
+ * The directory defaults to dist/ and the module list to build-meta/module-ids.json, both in this script's project.
+ * Exit code 0 when the build is clean, 1 with one line per problem otherwise.
  *
  * Fails when:
  * - any chunk bundles a module from src/test or src/core/testing (judged by module identity, not by text);
  * - dist/index.html has an inline script, or a script, module preload or stylesheet from another origin.
  * It also fails when dist/ or dist/index.html is missing, or when the module list that vite-plugins/moduleIds.ts writes
  * is missing, unreadable or not a module list, because then there is nothing to check (so a build without the plugin
- * cannot pass).
+ * cannot pass); and when the list is not this build's: it names a chunk the dist directory lacks, or leaves out a module
+ * entry dist/index.html loads.
  */
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -16,9 +18,11 @@ import { JSDOM } from "jsdom";
 
 const DEFAULT_DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
-/** The same path as MODULE_IDS_FILE in vite-plugins/moduleIds.ts, written out so the script loads without Node's
- * TypeScript support; the real-build test fails if the two differ. */
-export const MODULE_IDS_FILE = ".vite/module-ids.json";
+/** The same path as MODULE_IDS_FILE in vite-plugins/moduleIds.ts, relative to the project root, written out so the
+ * script loads without Node's TypeScript support; the real-build test fails if the two differ. */
+export const MODULE_IDS_FILE = "build-meta/module-ids.json";
+
+const DEFAULT_MODULE_IDS = fileURLToPath(new URL(`../${MODULE_IDS_FILE}`, import.meta.url));
 
 const TEST_MODULE = /^src\/(?:test|core\/testing)\//;
 
@@ -38,18 +42,18 @@ function isOtherOrigin(reference, base) {
   }
 }
 
+function isModuleList(list) {
+  const chunks = list?.chunks;
+  return (
+    Array.isArray(chunks) && chunks.every((chunk) => typeof chunk?.file === "string" && Array.isArray(chunk.modules))
+  );
+}
+
 /** Problems with the parsed module list. */
 export function moduleListProblems(list) {
-  const where = `dist/${MODULE_IDS_FILE}`;
-  const chunks = list?.chunks;
-  if (
-    !Array.isArray(chunks) ||
-    chunks.some((chunk) => typeof chunk?.file !== "string" || !Array.isArray(chunk.modules))
-  ) {
-    return [`${where} is not a module list.`];
-  }
+  if (!isModuleList(list)) return [`${MODULE_IDS_FILE} is not a module list.`];
   const problems = [];
-  for (const chunk of chunks) {
+  for (const chunk of list.chunks) {
     for (const module of chunk.modules.filter((id) => TEST_MODULE.test(id))) {
       problems.push(`dist/${chunk.file} bundles the test module ${module}.`);
     }
@@ -83,6 +87,42 @@ export function indexHtmlProblems(html) {
   return problems;
 }
 
+/** The module scripts dist/index.html loads from its own origin, as paths in the dist directory. */
+function moduleEntries(html) {
+  const { document } = new JSDOM(html, { url: PAGE.href }).window;
+  const entries = [];
+  for (const script of document.querySelectorAll('script[type="module"][src]')) {
+    if (isOtherOrigin(script.getAttribute("src"), document.baseURI)) continue;
+    entries.push(decodeURIComponent(new URL(script.getAttribute("src"), document.baseURI).pathname).replace(/^\//, ""));
+  }
+  return entries;
+}
+
+/**
+ * Problems that show the list is another build's: a chunk it names that the dist directory lacks, or a module entry
+ * dist/index.html loads that it does not name. Not every file of the dist directory is a chunk (classic scripts are
+ * not), so files the list leaves out are not judged.
+ */
+async function staleListProblems(list, distDirectory, html) {
+  const problems = [];
+  for (const { file } of list.chunks) {
+    const exists = await stat(path.join(distDirectory, file)).then(
+      (info) => info.isFile(),
+      () => false,
+    );
+    if (!exists)
+      problems.push(`${MODULE_IDS_FILE} names dist/${file}, which this build lacks: the list is another build's.`);
+  }
+  const listed = new Set(list.chunks.map((chunk) => chunk.file));
+  for (const entry of html === undefined ? [] : moduleEntries(html)) {
+    if (!listed.has(entry))
+      problems.push(
+        `dist/index.html loads dist/${entry}, which ${MODULE_IDS_FILE} does not name: the list is another build's.`,
+      );
+  }
+  return problems;
+}
+
 async function readText(file) {
   try {
     return await readFile(file, "utf8");
@@ -91,7 +131,7 @@ async function readText(file) {
   }
 }
 
-export async function checkBundle(distDirectory = DEFAULT_DIST) {
+export async function checkBundle(distDirectory, moduleIdsFile) {
   const isDirectory = await stat(distDirectory).then(
     (info) => info.isDirectory(),
     () => false,
@@ -100,10 +140,11 @@ export async function checkBundle(distDirectory = DEFAULT_DIST) {
   const problems = [];
   let chunks = 0;
   let modules = 0;
+  const html = await readText(path.join(distDirectory, "index.html"));
 
-  const listText = await readText(path.join(distDirectory, MODULE_IDS_FILE));
+  const listText = await readText(moduleIdsFile);
   if (listText === undefined) {
-    problems.push(`dist/${MODULE_IDS_FILE} is missing: the build ran without vite-plugins/moduleIds.ts.`);
+    problems.push(`${MODULE_IDS_FILE} is missing: the build ran without vite-plugins/moduleIds.ts.`);
   } else {
     let list;
     try {
@@ -112,35 +153,43 @@ export async function checkBundle(distDirectory = DEFAULT_DIST) {
       list = undefined;
     }
     problems.push(...moduleListProblems(list));
-    if (Array.isArray(list?.chunks)) {
+    if (isModuleList(list)) {
       chunks = list.chunks.length;
-      modules = new Set(list.chunks.flatMap((chunk) => (Array.isArray(chunk?.modules) ? chunk.modules : []))).size;
+      modules = new Set(list.chunks.flatMap((chunk) => chunk.modules)).size;
+      problems.push(...(await staleListProblems(list, distDirectory, html)));
     }
   }
 
-  const html = await readText(path.join(distDirectory, "index.html"));
   if (html === undefined) problems.push("dist/index.html is missing.");
   else problems.push(...indexHtmlProblems(html));
 
   return { problems, chunks, modules };
 }
 
+/** What the command checks for its arguments, each one left out taking its default; undefined for more arguments. */
+export function commandPaths(args) {
+  const [distArgument, listArgument, ...extra] = args;
+  if (extra.length > 0) return undefined;
+  return {
+    distDirectory: distArgument === undefined ? DEFAULT_DIST : path.resolve(distArgument),
+    moduleIdsFile: listArgument === undefined ? DEFAULT_MODULE_IDS : path.resolve(listArgument),
+  };
+}
+
 async function main() {
-  const [argument, ...extra] = process.argv.slice(2);
-  if (extra.length > 0) {
-    console.error("Usage: node scripts/check-bundle.mjs [distDirectory]");
+  const paths = commandPaths(process.argv.slice(2));
+  if (paths === undefined) {
+    console.error("Usage: node scripts/check-bundle.mjs [distDirectory] [moduleIdsFile]");
     return 1;
   }
-  const { problems, chunks, modules } = await checkBundle(
-    argument === undefined ? DEFAULT_DIST : path.resolve(argument),
-  );
+  const { problems, chunks, modules } = await checkBundle(paths.distDirectory, paths.moduleIdsFile);
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem);
     console.error(`Bundle check failed: ${String(problems.length)} problem(s).`);
     return 1;
   }
   console.info(
-    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, no test module, no inline script, no script, module preload or stylesheet from another origin.`,
+    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inline script, no script, module preload or stylesheet from another origin.`,
   );
   return 0;
 }

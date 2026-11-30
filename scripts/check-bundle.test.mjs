@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,9 +8,10 @@ import { promisify } from "node:util";
 import { build } from "vite";
 import { afterAll, describe, expect, it } from "vitest";
 import { moduleIds } from "../vite-plugins/moduleIds.ts";
-import { checkBundle, indexHtmlProblems, MODULE_IDS_FILE, moduleListProblems } from "./check-bundle.mjs";
+import { checkBundle, commandPaths, indexHtmlProblems, MODULE_IDS_FILE, moduleListProblems } from "./check-bundle.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check-bundle.mjs", import.meta.url));
+const PROJECT = fileURLToPath(new URL("..", import.meta.url));
 
 const INDEX_HTML = `<!doctype html>
 <html lang="en">
@@ -39,15 +40,31 @@ const scratch = await mkdtemp(path.join(tmpdir(), "check-bundle-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 let counter = 0;
 
-/** A dist directory with the given index.html and module list; `null` leaves that file out. */
-async function makeDist({ html = INDEX_HTML, list = CLEAN_LIST } = {}) {
+/**
+ * A build: a dist directory with the given index.html and chunk files (by default the clean list's), and its module list
+ * beside it; `null` leaves that file out.
+ */
+async function makeBuild({
+  html = INDEX_HTML,
+  list = CLEAN_LIST,
+  files = CLEAN_LIST.chunks.map((chunk) => chunk.file),
+} = {}) {
   counter += 1;
-  const dist = path.join(scratch, `dist-${String(counter)}`);
-  await mkdir(path.join(dist, path.dirname(MODULE_IDS_FILE)), { recursive: true });
+  const root = path.join(scratch, `build-${String(counter)}`);
+  const dist = path.join(root, "dist");
+  const listFile = path.join(root, MODULE_IDS_FILE);
+  await mkdir(path.dirname(listFile), { recursive: true });
+  await mkdir(path.join(dist, "assets"), { recursive: true });
+  for (const file of files) await writeFile(path.join(dist, file), 'console.log("chunk");\n');
   if (html !== null) await writeFile(path.join(dist, "index.html"), html);
-  if (list !== null)
-    await writeFile(path.join(dist, MODULE_IDS_FILE), typeof list === "string" ? list : JSON.stringify(list));
-  return dist;
+  if (list !== null) await writeFile(listFile, typeof list === "string" ? list : JSON.stringify(list));
+  return { dist, listFile };
+}
+
+/** checkBundle of a made build. */
+async function checkMade(options) {
+  const { dist, listFile } = await makeBuild(options);
+  return checkBundle(dist, listFile);
 }
 
 function withChunkModules(file, modules) {
@@ -91,7 +108,7 @@ describe("the module list", () => {
 
   it("rejects something that is not a module list", () => {
     for (const list of [undefined, null, [], {}, { chunks: [{ file: "a.js" }] }, { chunks: [{ modules: [] }] }]) {
-      expect(moduleListProblems(list)).toEqual([`dist/${MODULE_IDS_FILE} is not a module list.`]);
+      expect(moduleListProblems(list)).toEqual([`${MODULE_IDS_FILE} is not a module list.`]);
     }
   });
 });
@@ -177,36 +194,59 @@ describe("dist/index.html", () => {
 });
 
 describe("checkBundle", () => {
-  it("accepts a clean dist directory", async () => {
-    expect(await checkBundle(await makeDist())).toEqual({ problems: [], chunks: 2, modules: 4 });
+  it("accepts a clean build", async () => {
+    expect(await checkMade()).toEqual({ problems: [], chunks: 2, modules: 4 });
   });
 
-  it("rejects a dist directory without a module list, so a build without the plugin cannot pass", async () => {
-    const { problems } = await checkBundle(await makeDist({ list: null }));
-    expect(problems).toEqual([`dist/${MODULE_IDS_FILE} is missing: the build ran without vite-plugins/moduleIds.ts.`]);
+  it("rejects a build without a module list, so a build without the plugin cannot pass", async () => {
+    const { problems } = await checkMade({ list: null });
+    expect(problems).toEqual([`${MODULE_IDS_FILE} is missing: the build ran without vite-plugins/moduleIds.ts.`]);
   });
 
   it("rejects a module list that is not JSON", async () => {
-    const { problems } = await checkBundle(await makeDist({ list: "{" }));
-    expect(problems).toEqual([`dist/${MODULE_IDS_FILE} is not a module list.`]);
+    const { problems } = await checkMade({ list: "{" });
+    expect(problems).toEqual([`${MODULE_IDS_FILE} is not a module list.`]);
   });
 
   it("rejects a dist directory without index.html", async () => {
-    expect((await checkBundle(await makeDist({ html: null }))).problems).toEqual(["dist/index.html is missing."]);
+    expect((await checkMade({ html: null })).problems).toEqual(["dist/index.html is missing."]);
+  });
+
+  it("rejects a module list that names a chunk the dist directory lacks: the list is another build's", async () => {
+    const { problems } = await checkMade({ files: ["assets/index-abc.js"] });
+    expect(problems).toEqual([
+      `${MODULE_IDS_FILE} names dist/assets/lazy-abc.js, which this build lacks: the list is another build's.`,
+    ]);
+  });
+
+  it("rejects a module list that leaves out the module entry index.html loads: the list is another build's", async () => {
+    const html = INDEX_HTML.replace("/assets/index-abc.js", "/assets/index-new.js");
+    const { problems } = await checkMade({
+      html,
+      files: ["assets/index-abc.js", "assets/lazy-abc.js", "assets/index-new.js"],
+    });
+    expect(problems).toEqual([
+      `dist/index.html loads dist/assets/index-new.js, which ${MODULE_IDS_FILE} does not name: the list is another build's.`,
+    ]);
+  });
+
+  it("accepts files in dist that the module list does not name, as classic scripts are", async () => {
+    const files = [...CLEAN_LIST.chunks.map((chunk) => chunk.file), "theme-init.js"];
+    expect((await checkMade({ files, html: headWith('<script src="/theme-init.js"></script>') })).problems).toEqual([]);
   });
 
   it("rejects a missing dist directory", async () => {
-    expect((await checkBundle(path.join(scratch, "nowhere"))).problems).toEqual([
+    expect((await checkBundle(path.join(scratch, "nowhere"), path.join(scratch, MODULE_IDS_FILE))).problems).toEqual([
       "dist/ does not exist. Run yarn build first.",
     ]);
   });
 
   it("reports every problem at once", async () => {
-    const dist = await makeDist({
+    const made = await checkMade({
       html: headWith("<script>1</script>"),
       list: withChunkModules("assets/lazy-abc.js", ["src/test/data/services.ts"]),
     });
-    expect((await checkBundle(dist)).problems).toEqual([
+    expect(made.problems).toEqual([
       "dist/assets/lazy-abc.js bundles the test module src/test/data/services.ts.",
       "dist/index.html has an inline script.",
     ]);
@@ -220,10 +260,33 @@ describe("the command", () => {
       (error) => ({ code: error.code, stdout: error.stdout, stderr: error.stderr }),
     );
 
-  it("exits 0 on a clean dist directory", async () => {
-    const { code, stdout } = await run(await makeDist());
+  /** The command run on a made build, given its dist directory and module list. */
+  const runMade = async (options) => {
+    const { dist, listFile } = await makeBuild(options);
+    return run(dist, listFile);
+  };
+
+  it("exits 0 on a clean build", async () => {
+    const { code, stdout } = await runMade();
     expect(code).toBe(0);
     expect(stdout).toMatch(/^Bundle check passed: 2 chunks, 4 modules/);
+  });
+
+  it("given only a dist directory, checks it against the module list in the project's build-meta folder", () => {
+    expect(commandPaths(["elsewhere/dist"])).toEqual({
+      distDirectory: path.resolve("elsewhere/dist"),
+      moduleIdsFile: path.join(PROJECT, MODULE_IDS_FILE),
+    });
+    expect(commandPaths([])).toEqual({
+      distDirectory: path.join(PROJECT, "dist"),
+      moduleIdsFile: path.join(PROJECT, MODULE_IDS_FILE),
+    });
+  });
+
+  it("exits 1 and prints its usage when given more than a dist directory and a module list", async () => {
+    const { code, stderr } = await run("dist", "list.json", "extra");
+    expect(code).toBe(1);
+    expect(stderr).toBe("Usage: node scripts/check-bundle.mjs [distDirectory] [moduleIdsFile]\n");
   });
 
   for (const [markup, problem] of [
@@ -239,7 +302,7 @@ describe("the command", () => {
     ],
   ]) {
     it(`exits 1 and prints the problem for ${markup}`, async () => {
-      const { code, stderr } = await run(await makeDist({ html: headWith(markup) }));
+      const { code, stderr } = await runMade({ html: headWith(markup) });
       expect(code).toBe(1);
       expect(stderr).toBe(`${problem}\nBundle check failed: 1 problem(s).\n`);
     });
@@ -247,7 +310,7 @@ describe("the command", () => {
 
   it("exits 1 on a page whose base URL is another origin", async () => {
     const html = INDEX_HTML.replace("<head>", '<head>\n    <base href="https://cdn.invalid/">');
-    const { code, stderr } = await run(await makeDist({ html }));
+    const { code, stderr } = await runMade({ html });
     expect(code).toBe(1);
     expect(stderr).toBe(
       [
@@ -261,9 +324,9 @@ describe("the command", () => {
   });
 
   it("exits 1 on a dist directory whose module list names a test module", async () => {
-    const { code, stderr } = await run(
-      await makeDist({ list: withChunkModules("assets/lazy-abc.js", ["src/core/testing/http-fixture.ts"]) }),
-    );
+    const { code, stderr } = await runMade({
+      list: withChunkModules("assets/lazy-abc.js", ["src/core/testing/http-fixture.ts"]),
+    });
     expect(code).toBe(1);
     expect(stderr).toBe(
       "dist/assets/lazy-abc.js bundles the test module src/core/testing/http-fixture.ts.\nBundle check failed: 1 problem(s).\n",
@@ -272,7 +335,7 @@ describe("the command", () => {
 });
 
 describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () => {
-  /** Builds a small app whose entry imports `imports`, with the module id plugin, and returns its dist directory. */
+  /** Builds a small app whose entry imports `imports`, with the module id plugin; returns its root. */
   async function buildApp(imports) {
     counter += 1;
     const root = path.join(scratch, `app-${String(counter)}`);
@@ -289,19 +352,30 @@ describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () 
       await writeFile(path.join(root, name), content);
     }
     await build({ root, configFile: false, envDir: false, logLevel: "silent", plugins: [moduleIds()] });
-    return path.join(root, "dist");
+    return root;
   }
 
-  it("passes when no test module is imported", async () => {
-    const dist = await buildApp("");
-    expect((await checkBundle(dist)).problems).toEqual([]);
+  const check = (root, listRoot = root) => checkBundle(path.join(root, "dist"), path.join(listRoot, MODULE_IDS_FILE));
+
+  it("passes when no test module is imported, with the list beside the build output and nothing of it in dist", async () => {
+    const root = await buildApp("");
+    expect((await check(root)).problems).toEqual([]);
+    await expect(stat(path.join(root, "dist", ".vite", "module-ids.json"))).rejects.toThrow();
+  });
+
+  it("fails on another build's module list", async () => {
+    const first = await buildApp('console.log("first");');
+    const second = await buildApp('console.log("second");');
+    const { problems } = await check(second, first);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((problem) => problem.endsWith("the list is another build's."))).toBe(true);
   });
 
   it("fails when the app imports a module from src/test or src/core/testing", async () => {
-    const dist = await buildApp(
+    const root = await buildApp(
       'import { double } from "./test/doubles.js";\nimport { fixture } from "./core/testing/fixture.js";\nconsole.log(double, fixture);',
     );
-    const { problems } = await checkBundle(dist);
+    const { problems } = await check(root);
     expect(problems).toHaveLength(2);
     expect(problems).toEqual(
       expect.arrayContaining([

@@ -1,8 +1,9 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Plugin } from "vite";
 
-/** Where the list is written, relative to the build output directory (next to where Vite puts its own manifest). */
-export const MODULE_IDS_FILE = ".vite/module-ids.json";
+/** Where the list is written, relative to the project root: outside the build output, so it is never published. */
+export const MODULE_IDS_FILE = "build-meta/module-ids.json";
 
 interface ModuleIdsChunk {
   /** The chunk's file, relative to the output directory. */
@@ -26,18 +27,23 @@ export function relativeModuleId(root: string, id: string): string {
 }
 
 /**
- * Writes the modules of every emitted chunk to MODULE_IDS_FILE in the build output, so scripts/check-bundle.mjs can
- * tell which modules a build shipped by their identity rather than by text that survives minification.
+ * Writes the modules of every emitted chunk to MODULE_IDS_FILE under the project root, so scripts/check-bundle.mjs can
+ * tell which modules a build shipped by their identity rather than by text that survives minification. The list of an
+ * earlier build is deleted when a build starts, so a build that fails leaves none behind.
  */
 export function moduleIds(): Plugin {
   let root = process.cwd();
+  const listFile = () => path.join(root, MODULE_IDS_FILE);
   return {
     name: "court:module-ids",
     apply: "build",
     configResolved(config) {
       root = config.root;
     },
-    generateBundle(_options, bundle) {
+    async buildStart() {
+      await rm(listFile(), { force: true });
+    },
+    async writeBundle(_options, bundle) {
       const chunks: ModuleIdsChunk[] = [];
       for (const output of Object.values(bundle)) {
         if (output.type !== "chunk") continue;
@@ -46,7 +52,8 @@ export function moduleIds(): Plugin {
       }
       chunks.sort((a, b) => a.file.localeCompare(b.file));
       const list: ModuleIdsList = { chunks };
-      this.emitFile({ type: "asset", fileName: MODULE_IDS_FILE, source: `${JSON.stringify(list, null, 2)}\n` });
+      await mkdir(path.dirname(listFile()), { recursive: true });
+      await writeFile(listFile(), `${JSON.stringify(list, null, 2)}\n`);
     },
   };
 }
