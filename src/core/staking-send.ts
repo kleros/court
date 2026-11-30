@@ -56,15 +56,16 @@ import {
  *   for every listed court (05.1, 05.2).
  * - stakeInFlight, StakeInFlight: the buttons' lock and progress (P2): the send in flight for a chain and account,
  *   whatever its action.
- * Internal to core (core/token-send.ts, core/buy-pnk.ts, core/period-send.ts; not re-exported by core/index.ts):
- * locked, Progress, waitForReceipt.
+ * Internal to core (core/token-send.ts, core/buy-pnk.ts, core/period-send.ts, core/claim-send.ts; not re-exported by
+ * core/index.ts): locked, Progress, waitForReceipt.
  */
 
 export interface StakeInFlight {
   /** The send holding the lock: every send (stake, Unstake All, the token sends of core/token-send.ts and
-   * core/buy-pnk.ts, and the Pass Period and Execute Ruling sends of core/period-send.ts) shares one lock per chain and
-   * account (C14). */
-  readonly action: "stake" | "unstake-all" | "deposit" | "convert" | "buy-pnk" | "pass-period" | "execute-ruling";
+   * core/buy-pnk.ts, the Pass Period and Execute Ruling sends of core/period-send.ts, and the reward claim of
+   * core/claim-send.ts) shares one lock per chain and account (C14). */
+  readonly action:
+    "stake" | "unstake-all" | "deposit" | "convert" | "buy-pnk" | "pass-period" | "execute-ruling" | "claim";
   /** The setStake courts; empty for a token or period send. */
   readonly courts: readonly bigint[];
   /** The dispute of a Pass Period or Execute Ruling send; absent for every other send. */

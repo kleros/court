@@ -14,13 +14,15 @@ import type { CourtChainId } from "./chains.ts";
  *   justification POST and round history's justifications (core/justification.ts, 07.2-07.3, 06.10.5).
  * - readRpcUrl: readClient below; later the dynamic-script runner's per-chain RPC (02.1, 02.3.4).
  * - contractAddress: every core read and wallet action (setStake 05.4, votes 07, deposit 05.9, Convert 08.9, Buy PNK
- *   08.2).
+ *   08.2, reward claims 04.11).
+ * - MERKLE_REDEEM_ADDRESSES: src/env.ts courtConfig (the reward claims' contract per chain, 04.1.6, 04.11).
  */
 
 /** Contract slots, named after master's env names (KLEROS_LIQUID*, KLEROS_LIQUID_EXTRA_VIEWS*, PINAKION*,
  * POLICY_REGISTRY*, RAW_PINAKION_XDAI, UNISWAP_V2_ROUTER_02, UNISWAP_V2_FACTORY). `pinakion` is PNK on Ethereum and
  * stPNK (WrappedPinakion) on Gnosis; `rawPinakion` is xPNK, Gnosis only; the Uniswap V2 router and factory are Buy
- * PNK's, Ethereum only. */
+ * PNK's, Ethereum only; `merkleRedeem` is the reward claims' MerkleRedeem, Ethereum and Gnosis only (master has no env
+ * name for it: MERKLE_REDEEM_ADDRESSES). */
 export type ContractName =
   | "klerosLiquid"
   | "klerosLiquidExtraViews"
@@ -28,7 +30,15 @@ export type ContractName =
   | "policyRegistry"
   | "rawPinakion"
   | "uniswapV2Router02"
-  | "uniswapV2Factory";
+  | "uniswapV2Factory"
+  | "merkleRedeem";
+
+/** MerkleRedeem per chain, master's constants (src/components/claim-modal.js:103, :109). Reward claims run on these two
+ * chains only (master's airdropChainIds, src/containers/home.js:25). */
+export const MERKLE_REDEEM_ADDRESSES = {
+  1: "0xdbc3088Dfebc3cc6A84B0271DaDe2696DB00Af38",
+  100: "0xf1A9589880DbF393F32A5b2d5a0054Fa10385074",
+} as const satisfies Readonly<Record<1 | 100, Address>>;
 
 export type CourtContracts = Readonly<Partial<Record<ContractName, string>>>;
 

@@ -1,4 +1,4 @@
-import type { CourtConfig } from "./core/config.ts";
+import { MERKLE_REDEEM_ADDRESSES, type CourtConfig } from "./core/config.ts";
 import { DEFAULT_IPFS_GATEWAY } from "./core/ipfs.ts";
 
 /** A setting from .env, or undefined when it is missing or blank. */
@@ -33,7 +33,9 @@ export const env = {
  * master's constant (src/utils/ipfs.js:1): no setting, as on master. The case file service is master's
  * REACT_APP_METAEVIDENCE_URL (src/bootstrap/dataloader.js:212); a missing one fails the case file load
  * (core/casefile.ts). The justification service is master's REACT_APP_JUSTIFICATIONS_URL (src/bootstrap/api.js:7); a
- * missing one makes justifications unavailable, and the vote goes on without them (core/justification.ts).
+ * missing one makes justifications unavailable, and the vote goes on without them (core/justification.ts). The reward
+ * claims' MerkleRedeem is master's constant per chain (src/components/claim-modal.js:103, :109): no setting, as on
+ * master; Ethereum and Gnosis only.
  */
 export const courtConfig: CourtConfig = {
   rpcUrls: env.rpcUrls,
@@ -54,6 +56,7 @@ export const courtConfig: CourtConfig = {
       policyRegistry: setting(import.meta.env.REACT_APP_POLICY_REGISTRY_ADDRESS),
       uniswapV2Router02: setting(import.meta.env.REACT_APP_UNISWAP_V2_ROUTER_02_ADDRESS),
       uniswapV2Factory: setting(import.meta.env.REACT_APP_UNISWAP_V2_FACTORY_ADDRESS),
+      merkleRedeem: MERKLE_REDEEM_ADDRESSES[1],
     },
     100: {
       klerosLiquid: setting(import.meta.env.REACT_APP_KLEROS_LIQUID_XDAI_ADDRESS),
@@ -61,6 +64,7 @@ export const courtConfig: CourtConfig = {
       pinakion: setting(import.meta.env.REACT_APP_PINAKION_XDAI_ADDRESS),
       policyRegistry: setting(import.meta.env.REACT_APP_POLICY_REGISTRY_XDAI_ADDRESS),
       rawPinakion: setting(import.meta.env.REACT_APP_RAW_PINAKION_XDAI_ADDRESS),
+      merkleRedeem: MERKLE_REDEEM_ADDRESSES[100],
     },
     10200: {
       klerosLiquid: setting(import.meta.env.REACT_APP_KLEROS_LIQUID_CHIADO_ADDRESS),

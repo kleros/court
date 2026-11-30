@@ -46,6 +46,36 @@ export {
 } from "./binding.ts";
 export * from "./casefile.ts";
 export * from "./chains.ts";
+export {
+  claimInFlight,
+  planClaim,
+  sendClaim,
+  type ClaimChange,
+  type ClaimOutcome,
+  type ClaimPlan,
+  type ClaimPlanResult,
+  type ClaimPlanWeek,
+  type ClaimSendError,
+  type ClaimSendResult,
+} from "./claim-send.ts";
+export {
+  CLAIM_CHAIN_IDS,
+  createClaimSession,
+  isClaimChainId,
+  readClaims,
+  showClaimButton,
+  type ClaimChainId,
+  type ClaimReadResult,
+  type ClaimSession,
+  type ClaimSessionOptions,
+  type ClaimStorage,
+  type ClaimView,
+  type ClaimWeek,
+  type ClaimWeekState,
+  type SnapshotFetch,
+  type UncheckedReason,
+  type UnclaimableReason,
+} from "./claims.ts";
 export * from "./config.ts";
 export * from "./client.ts";
 export * from "./courts.ts";

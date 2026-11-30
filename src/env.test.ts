@@ -76,6 +76,7 @@ describe("courtConfig", () => {
         policyRegistry: "pr-1",
         uniswapV2Router02: "router-1",
         uniswapV2Factory: "factory-1",
+        merkleRedeem: "0xdbc3088Dfebc3cc6A84B0271DaDe2696DB00Af38",
       },
       100: {
         klerosLiquid: "kl-100",
@@ -83,6 +84,7 @@ describe("courtConfig", () => {
         pinakion: "pnk-100",
         policyRegistry: "pr-100",
         rawPinakion: "xpnk-100",
+        merkleRedeem: "0xf1A9589880DbF393F32A5b2d5a0054Fa10385074",
       },
       10200: {
         klerosLiquid: "kl-10200",
