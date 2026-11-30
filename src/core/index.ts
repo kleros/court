@@ -2,6 +2,23 @@
 // --experimental-strip-types (the lab proof imports this file directly).
 export * from "./answer-format.ts";
 export {
+  createAppealSession,
+  readExecutedRuling,
+  readLoserDeadline,
+  type AppealReadError,
+  type AppealSession,
+  type AppealUnreadable,
+  type ExecutedRulingInput,
+  type ExecutedRulingResult,
+  type Family,
+  type FundingReason,
+  type LoserDeadlineInput,
+  type LoserDeadlineResult,
+  type ReadErrorKind,
+  type RulingPosition,
+  type UnreadableReason,
+} from "./appeal-reads.ts";
+export {
   BUY_PNK_CHAIN_ID,
   BUY_PNK_DEADLINE_SECONDS,
   BUY_PNK_MAX_COST_PER_MILLE,
