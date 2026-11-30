@@ -5,7 +5,10 @@
  *
  * Fails when:
  * - any chunk bundles a module from src/test or src/core/testing (judged by module identity, not by text);
- * - dist/index.html has an inline script, or a script, module preload or stylesheet from another origin.
+ * - dist/index.html has an inline script, or a script, module preload or stylesheet from another origin;
+ * - dist/_headers is missing, still holds the policy placeholder, has a rule other than /*, or its /* rule lacks the
+ *   app's policy (exactly one), X-Frame-Options DENY, nosniff or the referrer policy, or the policy allows
+ *   'unsafe-eval'.
  * It also fails when dist/ or dist/index.html is missing, or when the module list that vite-plugins/moduleIds.ts writes
  * is missing, unreadable or not a module list, because then there is nothing to check (so a build without the plugin
  * cannot pass); and when the list is not this build's: it names a chunk the dist directory lacks, or leaves out a module
@@ -87,6 +90,60 @@ export function indexHtmlProblems(html) {
   return problems;
 }
 
+/** The headers every response gets, from dist/_headers' one rule `/*`; the policy's value is the build's. */
+const REQUIRED_HEADERS = [
+  ["X-Frame-Options", "DENY"],
+  ["X-Content-Type-Options", "nosniff"],
+  ["Referrer-Policy", "strict-origin-when-cross-origin"],
+];
+
+/**
+ * Netlify's `_headers` format: a line at column 0 is a path pattern, each indented `Name: value` line below it is a
+ * header of that pattern, `#` lines are comments. Undefined when a header line has no pattern or no colon.
+ */
+function parseHeaders(text) {
+  const rules = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+    if (!/^\s/.test(line)) {
+      rules.push({ pattern: line.trim(), headers: [] });
+      continue;
+    }
+    const separator = line.indexOf(":");
+    const rule = rules.at(-1);
+    if (rule === undefined || separator === -1) return undefined;
+    rule.headers.push([line.slice(0, separator).trim().toLowerCase(), line.slice(separator + 1).trim()]);
+  }
+  return rules;
+}
+
+/** Problems with dist/_headers, the headers Netlify sends with every response. */
+export function headersProblems(text) {
+  if (text.includes("__APP_CSP__"))
+    return ["dist/_headers still holds __APP_CSP__: the build did not fill in the app's policy."];
+  const rules = parseHeaders(text);
+  if (rules === undefined) return ["dist/_headers is not a headers file."];
+  const problems = [];
+  for (const { pattern } of rules.filter((rule) => rule.pattern !== "/*"))
+    problems.push(`dist/_headers has a rule for ${pattern}; only the rule for /* is expected.`);
+  const catchAll = rules.filter((rule) => rule.pattern === "/*");
+  if (catchAll.length !== 1) problems.push(`dist/_headers has ${String(catchAll.length)} rules for /* instead of one.`);
+  const all = catchAll.flatMap((rule) => rule.headers);
+  const values = (name) => all.filter(([header]) => header === name.toLowerCase()).map(([, value]) => value);
+  const policies = values("Content-Security-Policy")
+    .flatMap((value) => value.split(","))
+    .filter((p) => p.trim() !== "");
+  if (policies.length !== 1)
+    problems.push(`dist/_headers gives /* ${String(policies.length)} Content-Security-Policy policies instead of one.`);
+  if (policies.some((policy) => policy.includes("'unsafe-eval'")))
+    problems.push("dist/_headers gives /* a Content-Security-Policy that allows 'unsafe-eval'.");
+  for (const [name, value] of REQUIRED_HEADERS) {
+    if (values(name).length !== 1 || values(name)[0] !== value)
+      problems.push(`dist/_headers does not give /* exactly ${name}: ${value}.`);
+  }
+  return problems;
+}
+
 /** The module scripts dist/index.html loads from its own origin, as paths in the dist directory. */
 function moduleEntries(html) {
   const { document } = new JSDOM(html, { url: PAGE.href }).window;
@@ -163,6 +220,10 @@ export async function checkBundle(distDirectory, moduleIdsFile) {
   if (html === undefined) problems.push("dist/index.html is missing.");
   else problems.push(...indexHtmlProblems(html));
 
+  const headers = await readText(path.join(distDirectory, "_headers"));
+  if (headers === undefined) problems.push("dist/_headers is missing.");
+  else problems.push(...headersProblems(headers));
+
   return { problems, chunks, modules };
 }
 
@@ -189,7 +250,7 @@ async function main() {
     return 1;
   }
   console.info(
-    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inline script, no script, module preload or stylesheet from another origin.`,
+    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inline script, no script, module preload or stylesheet from another origin, every response gets the app's policy and DENY.`,
   );
   return 0;
 }

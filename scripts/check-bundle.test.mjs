@@ -8,7 +8,14 @@ import { promisify } from "node:util";
 import { build } from "vite";
 import { afterAll, describe, expect, it } from "vitest";
 import { moduleIds } from "../vite-plugins/moduleIds.ts";
-import { checkBundle, commandPaths, indexHtmlProblems, MODULE_IDS_FILE, moduleListProblems } from "./check-bundle.mjs";
+import {
+  checkBundle,
+  commandPaths,
+  headersProblems,
+  indexHtmlProblems,
+  MODULE_IDS_FILE,
+  moduleListProblems,
+} from "./check-bundle.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check-bundle.mjs", import.meta.url));
 const PROJECT = fileURLToPath(new URL("..", import.meta.url));
@@ -29,6 +36,15 @@ const INDEX_HTML = `<!doctype html>
   </body>
 </html>`;
 
+/** A built dist/_headers: the policy filled in, as the headers plugin writes it. */
+const CLEAN_HEADERS = `# Netlify response headers.
+/*
+  Content-Security-Policy: default-src 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+`;
+
 const CLEAN_LIST = {
   chunks: [
     { file: "assets/index-abc.js", modules: ["src/App.tsx", "src/core/index.ts", "src/main.tsx"] },
@@ -41,11 +57,12 @@ afterAll(() => rm(scratch, { recursive: true, force: true }));
 let counter = 0;
 
 /**
- * A build: a dist directory with the given index.html and chunk files (by default the clean list's), and its module list
- * beside it; `null` leaves that file out.
+ * A build: a dist directory with the given index.html, _headers and chunk files (by default the clean list's), and its
+ * module list beside it; `null` leaves that file out.
  */
 async function makeBuild({
   html = INDEX_HTML,
+  headers = CLEAN_HEADERS,
   list = CLEAN_LIST,
   files = CLEAN_LIST.chunks.map((chunk) => chunk.file),
 } = {}) {
@@ -57,6 +74,7 @@ async function makeBuild({
   await mkdir(path.join(dist, "assets"), { recursive: true });
   for (const file of files) await writeFile(path.join(dist, file), 'console.log("chunk");\n');
   if (html !== null) await writeFile(path.join(dist, "index.html"), html);
+  if (headers !== null) await writeFile(path.join(dist, "_headers"), headers);
   if (list !== null) await writeFile(listFile, typeof list === "string" ? list : JSON.stringify(list));
   return { dist, listFile };
 }
@@ -193,6 +211,74 @@ describe("dist/index.html", () => {
   });
 });
 
+describe("dist/_headers", () => {
+  it("accepts one rule for /* with one policy, DENY, nosniff and the referrer policy", () => {
+    expect(headersProblems(CLEAN_HEADERS)).toEqual([]);
+  });
+
+  it("rejects headers whose policy placeholder was never filled in", () => {
+    expect(headersProblems(CLEAN_HEADERS.replace("default-src 'self'; frame-ancestors 'none'", "__APP_CSP__"))).toEqual(
+      ["dist/_headers still holds __APP_CSP__: the build did not fill in the app's policy."],
+    );
+  });
+
+  it("rejects a rule other than /*", () => {
+    expect(headersProblems(`${CLEAN_HEADERS}/__runner/*\n  X-Frame-Options: SAMEORIGIN\n`)).toEqual([
+      "dist/_headers has a rule for /__runner/*; only the rule for /* is expected.",
+    ]);
+  });
+
+  it("rejects the four headers split between two rules for /*", () => {
+    const split = CLEAN_HEADERS.replace("  X-Content-Type-Options", "/*\n  X-Content-Type-Options");
+    expect(headersProblems(split)).toEqual(["dist/_headers has 2 rules for /* instead of one."]);
+  });
+
+  for (const [line, problem] of [
+    [
+      "  Content-Security-Policy: default-src 'self'; frame-ancestors 'none'\n",
+      "dist/_headers gives /* 0 Content-Security-Policy policies instead of one.",
+    ],
+    ["  X-Frame-Options: DENY\n", "dist/_headers does not give /* exactly X-Frame-Options: DENY."],
+    ["  X-Content-Type-Options: nosniff\n", "dist/_headers does not give /* exactly X-Content-Type-Options: nosniff."],
+    [
+      "  Referrer-Policy: strict-origin-when-cross-origin\n",
+      "dist/_headers does not give /* exactly Referrer-Policy: strict-origin-when-cross-origin.",
+    ],
+  ]) {
+    it(`rejects a /* rule without ${line.trim().split(":")[0]}`, () => {
+      expect(headersProblems(CLEAN_HEADERS.replace(line, ""))).toEqual([problem]);
+    });
+  }
+
+  it("rejects a framing header other than DENY", () => {
+    expect(headersProblems(CLEAN_HEADERS.replace("X-Frame-Options: DENY", "X-Frame-Options: SAMEORIGIN"))).toEqual([
+      "dist/_headers does not give /* exactly X-Frame-Options: DENY.",
+    ]);
+  });
+
+  it("rejects two policies, in two header lines or in one", () => {
+    const problem = "dist/_headers gives /* 2 Content-Security-Policy policies instead of one.";
+    const twoLines = CLEAN_HEADERS.replace(
+      "  X-Frame-Options",
+      "  Content-Security-Policy: img-src 'self'\n  X-Frame-Options",
+    );
+    expect(headersProblems(twoLines)).toEqual([problem]);
+    expect(
+      headersProblems(CLEAN_HEADERS.replace("frame-ancestors 'none'", "frame-ancestors 'none', img-src *")),
+    ).toEqual([problem]);
+  });
+
+  it("rejects a policy that allows 'unsafe-eval'", () => {
+    expect(headersProblems(CLEAN_HEADERS.replace("default-src 'self'", "script-src 'self' 'unsafe-eval'"))).toEqual([
+      "dist/_headers gives /* a Content-Security-Policy that allows 'unsafe-eval'.",
+    ]);
+  });
+
+  it("rejects a file that is not a headers file", () => {
+    expect(headersProblems("  X-Frame-Options: DENY\n")).toEqual(["dist/_headers is not a headers file."]);
+  });
+});
+
 describe("checkBundle", () => {
   it("accepts a clean build", async () => {
     expect(await checkMade()).toEqual({ problems: [], chunks: 2, modules: 4 });
@@ -210,6 +296,10 @@ describe("checkBundle", () => {
 
   it("rejects a dist directory without index.html", async () => {
     expect((await checkMade({ html: null })).problems).toEqual(["dist/index.html is missing."]);
+  });
+
+  it("rejects a dist directory without _headers", async () => {
+    expect((await checkMade({ headers: null })).problems).toEqual(["dist/_headers is missing."]);
   });
 
   it("rejects a module list that names a chunk the dist directory lacks: the list is another build's", async () => {
@@ -323,6 +413,14 @@ describe("the command", () => {
     );
   });
 
+  it("exits 1 on a dist directory whose _headers still holds the policy placeholder", async () => {
+    const { code, stderr } = await runMade({ headers: "/*\n  Content-Security-Policy: __APP_CSP__\n" });
+    expect(code).toBe(1);
+    expect(stderr).toBe(
+      "dist/_headers still holds __APP_CSP__: the build did not fill in the app's policy.\nBundle check failed: 1 problem(s).\n",
+    );
+  });
+
   it("exits 1 on a dist directory whose module list names a test module", async () => {
     const { code, stderr } = await runMade({
       list: withChunkModules("assets/lazy-abc.js", ["src/core/testing/http-fixture.ts"]),
@@ -346,6 +444,7 @@ describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () 
       "src/lazy.js": 'export function run() { console.log("lazy"); }\n',
       "src/test/doubles.js": 'export const double = "test double";\n',
       "src/core/testing/fixture.js": 'export const fixture = "core fixture";\n',
+      "public/_headers": CLEAN_HEADERS,
     };
     for (const [name, content] of Object.entries(files)) {
       await mkdir(path.dirname(path.join(root, name)), { recursive: true });

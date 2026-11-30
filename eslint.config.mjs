@@ -148,6 +148,30 @@ const RESTRICTIONS = {
   },
   walletIndex: indexOnly("wallet"),
   dataIndex: indexOnly("data"),
+  routingIndex: indexOnly("routing"),
+  reactRouter: {
+    patterns: [
+      {
+        regex: "^react-router(?:/|$)",
+        caseSensitive: true,
+        message:
+          "react-router is used only by src/routing, src/shell, src/atlas, src/widgets, src/pages, AppRoutes.tsx and App.tsx.",
+      },
+    ],
+  },
+  // The app never reloads itself: a chain change shows the page on the new chain in place.
+  reload: {
+    syntax: [
+      {
+        selector: 'MemberExpression[property.name="reload"][object.name="location"]',
+        message: "The app does not reload the page; routing shows the page on the new chain in place.",
+      },
+      {
+        selector: 'MemberExpression[property.name="reload"][object.property.name="location"]',
+        message: "The app does not reload the page; routing shows the page on the new chain in place.",
+      },
+    ],
+  },
 };
 
 /** Added in src/core. */
@@ -170,9 +194,9 @@ const CORE_LIBRARIES = {
 const walletRow = (depth) =>
   importRow(
     "wallet",
-    String.raw`(?:wagmi|wagmi/actions)$|@reown/`,
+    String.raw`(?:react|wagmi|wagmi/actions)$|@reown/`,
     String.raw`(?:core/index|env)(?:\.ts)?$`,
-    "src/wallet imports only core (through its index), src/env.ts, wagmi, wagmi/actions and @reown packages.",
+    "src/wallet imports only core (through its index), src/env.ts, React, wagmi, wagmi/actions and @reown packages.",
     depth,
   );
 
@@ -185,7 +209,38 @@ const dataRow = (depth) =>
     depth,
   );
 
-/** How many folders below src/wallet and src/data a file can sit and still get the row of its own depth. */
+const routingRow = (depth) =>
+  importRow(
+    "routing",
+    String.raw`(?:react|react-router)$`,
+    String.raw`(?:(?:core|wallet|ui)/index|env)(?:\.ts)?$`,
+    "src/routing imports only core, the wallet layer and ui (each through its index), src/env.ts, React and react-router.",
+    depth,
+  );
+
+const shellRow = (depth) =>
+  importRow(
+    "shell",
+    String.raw`(?:react-router$|@sentry/browser(?:/|$))`,
+    String.raw`(?:(?:core|ui|safe-content|routing|wallet|data|atlas|widgets)/index|env)(?:\.ts)?$`,
+    "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas and widgets (each through its index), src/env.ts and react-router.",
+    depth,
+  );
+
+/** AppRoutes.tsx puts the pages under routing: routing, ui, the shell and the pages, React and react-router. */
+const APP_ROUTES_MESSAGE =
+  "src/AppRoutes.tsx imports only routing and ui (through their index), the shell, the pages, React and react-router.";
+const APP_ROUTES_MODULES = String.raw`(?:(?:routing|ui)/index(?:\.ts)?$|shell/|pages/)`;
+const APP_ROUTES_ROW = {
+  patterns: [
+    { regex: String.raw`^(?![./])(?!(?:react|react-router)$)`, caseSensitive: true, message: APP_ROUTES_MESSAGE },
+    { regex: String.raw`^\./(?!${APP_ROUTES_MODULES})`, caseSensitive: true, message: APP_ROUTES_MESSAGE },
+    { regex: String.raw`^\.\./`, caseSensitive: true, message: APP_ROUTES_MESSAGE },
+    { regex: String.raw`^/src/(?!${APP_ROUTES_MODULES})`, caseSensitive: true, message: APP_ROUTES_MESSAGE },
+  ],
+};
+
+/** How many folders below src/wallet, src/data, src/routing and src/shell a file can sit and still get the row of its own depth. */
 const NESTING = 2;
 
 /**
@@ -215,8 +270,13 @@ const SCOPES = [
   { files: ["src/core/**"], lifts: ["coreBarrel", "addressLiteral"], adds: [CORE_LIBRARIES] },
   ...directoryScopes("wallet", ["reown", "walletIndex"], walletRow),
   ...directoryScopes("data", ["dataIndex"], dataRow),
+  ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
+  ...directoryScopes("shell", ["reactRouter"], shellRow),
   { files: ["src/env.ts"], lifts: ["importMetaEnv"] },
-  { files: ["src/shell/sentry.ts"], lifts: ["sentry"] },
+  { files: ["src/shell/sentry.ts"], lifts: ["sentry", "reactRouter"], adds: [shellRow(0)] },
+  { files: ["src/AppRoutes.tsx"], lifts: ["reactRouter"], adds: [APP_ROUTES_ROW] },
+  { files: ["src/App.tsx"], lifts: ["reactRouter"] },
+  ...["atlas", "widgets", "pages"].map((directory) => ({ files: [`src/${directory}/**`], lifts: ["reactRouter"] })),
 ];
 
 const importTable = SCOPES.map(({ files, lifts, adds = [] }) => {

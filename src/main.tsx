@@ -1,14 +1,20 @@
+import { QueryClient } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
-import { App } from "./App";
+import { App } from "./App.tsx";
+import { browserStorage } from "./data/index.ts";
+import { boot } from "./shell/boot.ts";
 import { createWallet } from "./wallet/index.ts";
 
-const root = document.getElementById("root");
-if (root === null) throw new Error("#root is missing from index.html");
-
-createRoot(root).render(
-  <StrictMode>
-    <App wallet={createWallet(window.location.origin)} />
-  </StrictMode>,
-);
+boot(window, {
+  browserStorage,
+  createWallet,
+  createQueryClient: () => new QueryClient(),
+  render: (root, app) =>
+    createRoot(root).render(
+      <StrictMode>
+        <App {...app} />
+      </StrictMode>,
+    ),
+});

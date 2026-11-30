@@ -1,4 +1,5 @@
-// What the wallet layer may import: wagmi and its actions, Reown, core through its index, and the settings.
+// What the wallet layer may import: React, wagmi and its actions, Reown, core through its index, and the settings.
+export { useSyncExternalStore } from "react";
 export { createConfig } from "wagmi";
 export { getAccount } from "wagmi/actions";
 export { mainnet } from "@reown/appkit/networks";

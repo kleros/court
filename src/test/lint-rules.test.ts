@@ -57,7 +57,7 @@ const CASES: readonly RuleCase[] = [
     name: "only src/wallet imports @reown packages",
     fixture: "reown",
     reports: ["no-restricted-imports", "no-restricted-syntax"],
-    at: "src/shell/Header.tsx",
+    at: "src/pages/case/Votes.tsx",
     allowedAt: ["src/wallet/setup.ts", "src/wallet/adapter.ts"],
   },
   {
@@ -96,18 +96,18 @@ const CASES: readonly RuleCase[] = [
     allowedAt: [],
   },
   {
-    name: "src/wallet imports only core, src/env.ts, wagmi, wagmi/actions and @reown packages",
+    name: "src/wallet imports only core, src/env.ts, React, wagmi, wagmi/actions and @reown packages",
     fixture: "wallet-imports",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
     at: "src/wallet/connect/Connect.ts",
-    allowedAt: ["src/shell/Header.tsx"],
+    allowedAt: ["src/pages/case/Votes.tsx"],
   },
   {
     name: "src/data imports only core, the wallet layer, the runner, src/env.ts and TanStack Query",
     fixture: "data-imports",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
     at: "src/data/sends/stake.ts",
-    allowedAt: ["src/shell/Header.tsx"],
+    allowedAt: ["src/pages/case/Votes.tsx"],
   },
   {
     name: "src/core uses no React, wagmi, Reown, TanStack, UI library, browser global or import.meta",
@@ -123,7 +123,7 @@ const CASES: readonly RuleCase[] = [
       "no-restricted-syntax",
     ],
     at: "src/core/rules/vote.ts",
-    allowedAt: ["src/shell/Header.tsx"],
+    allowedAt: ["src/pages/case/Votes.tsx"],
   },
   {
     name: "only src/env.ts reads import.meta.env",
@@ -137,6 +137,42 @@ const CASES: readonly RuleCase[] = [
     fixture: "eval",
     reports: ["no-eval", "no-new-func", "no-implied-eval"],
     at: "src/pages/case/Votes.tsx",
+    allowedAt: [],
+  },
+  {
+    name: "src/routing imports only core, the wallet layer, ui, src/env.ts, React and react-router",
+    fixture: "routing-imports",
+    reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
+    at: "src/routing/headers/appCsp.ts",
+    allowedAt: ["src/pages/case/Votes.tsx"],
+  },
+  {
+    name: "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas, widgets, src/env.ts and react-router",
+    fixture: "shell-imports",
+    reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
+    at: "src/shell/frame/Header.tsx",
+    allowedAt: ["src/main.tsx"],
+  },
+  {
+    name: "react-router only in routing, the shell, atlas, widgets, the pages, AppRoutes.tsx and App.tsx",
+    fixture: "react-router",
+    reports: ["no-restricted-imports", "no-restricted-syntax"],
+    at: "src/format.ts",
+    allowedAt: [
+      "src/routing/AppRouting.tsx",
+      "src/shell/boot.ts",
+      "src/atlas/EmailPopover.tsx",
+      "src/widgets/CaseCard.tsx",
+      "src/pages/case/Votes.tsx",
+      "src/AppRoutes.tsx",
+      "src/App.tsx",
+    ],
+  },
+  {
+    name: "shipped code never reloads the page",
+    fixture: "reload",
+    reports: ["no-restricted-syntax", "no-restricted-syntax", "no-restricted-syntax", "no-restricted-syntax"],
+    at: "src/routing/AppRouting.tsx",
     allowedAt: [],
   },
   {
@@ -273,6 +309,33 @@ describe("lint rules of the import table", () => {
     expect(await reportedFor('export { readContract } from "wagmi/actions";\n', "src/wallet/adapter.ts")).toEqual([
       "no-restricted-imports",
     ]);
+  });
+
+  // Inline: a fixture file's paths, written from src/, would not resolve for the type check where fixtures live.
+  it("holds src/AppRoutes.tsx to routing, ui, the shell, the pages, React and react-router", async () => {
+    const at = "src/AppRoutes.tsx";
+    const allowed = [
+      'export { createAppRoutes } from "./routing/index.ts";',
+      'export { boot } from "./shell/boot.ts";',
+      'export { Courts } from "./pages/courts/Courts.tsx";',
+      'export { useState } from "react";',
+      'export { Link } from "react-router";',
+    ];
+    for (const line of allowed) expect(await reportedFor(`${line}\n`, at), line).toEqual([]);
+    for (const line of [
+      'export { chainName } from "./core/index.ts";',
+      'export { useWallet } from "./wallet/index.ts";',
+      'export { createServices } from "./data/index.ts";',
+      'export { paths } from "./routing/paths.ts";',
+      'export { useAccount } from "wagmi";',
+      'export { chainName } from "/src/core/index.ts";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toContain("no-restricted-imports");
+    expect(await reportedFor('export const load = () => import("./core/index.ts");\n', at)).toEqual([
+      "no-restricted-syntax",
+    ]);
+    // The same lines elsewhere in src are not held to this row.
+    expect(await reportedFor('export { createServices } from "./data/index.ts";\n', "src/main.tsx")).toEqual([]);
   });
 
   it("uses every fixture file", () => {

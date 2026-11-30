@@ -1,5 +1,6 @@
-// The wallet layer's public surface: AppKit and wagmi set up once per document, the wallet as core takes it, and the
-// network switch.
+// The wallet layer's public surface: AppKit and wagmi set up once per document, the wallet as core takes it, the
+// network switch, and the wallet as the screens read it.
 export { createCoreWallet, type CoreWallet, type OpenRequest, type SettledRequest } from "./adapter.ts";
 export { createWallet, readOnlyWallet, type ConnectResult, type Wallet, type WalletConnect } from "./setup.ts";
 export { networkSwitch, type NetworkSwitch, type SwitchResult } from "./switchChain.ts";
+export { useWallet, type WalletState } from "./useWallet.ts";
