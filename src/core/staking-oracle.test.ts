@@ -12,9 +12,9 @@ import {
 import { JUROR } from "./testing/staking-fixture.ts";
 import { stakingOracle } from "./testing/staking-oracle.ts";
 
-// The oracle: master's stake form rules (src/components/stake-modal.js, copied verbatim into the oracle script) and
-// web3 1.5.2's toWei, run on the form's strings, against ours. Outside the staking phase checkStake decides with the
-// form's two rules, and a resulting court stake of exactly 0 passes (D-42).
+// The oracle: the previous app's stake form rules (copied verbatim into the oracle script) and web3 1.5.2's toWei, run
+// on the form's strings, against ours. Outside the staking phase checkStake decides with the form's two rules, and a
+// resulting court stake of exactly 0 passes (D-42).
 
 const COURT = 2n;
 
@@ -35,7 +35,7 @@ function formRead(c: { balance: string; stakedTokens: string; stake: string; min
   };
 }
 
-describe("stake form rules against master's (outside the staking phase)", () => {
+describe("stake form rules against the previous app's (outside the staking phase)", () => {
   const rows = stakingOracle.rules.flatMap((c) => c.rows.map((row) => ({ c, row })));
 
   it("covers every form state and typed string the oracle ran", () => {
@@ -121,7 +121,7 @@ describe("parsePnkAmount against web3 1.5.2 toWei", () => {
       expect(parsePnkAmount(input), JSON.stringify(input)).toEqual(oursFor(wei));
   });
 
-  it("agrees with toWei on every string master's input parser hands over", () => {
+  it("agrees with toWei on every string the previous app's input parser hands over", () => {
     for (const [typed, parsed, wei] of stakingOracle.parser)
       expect(parsePnkAmount(parsed), JSON.stringify(typed)).toEqual(oursFor(wei));
   });

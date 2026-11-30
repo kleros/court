@@ -28,21 +28,21 @@ const MAX = (1n << 256n) - 1n;
 const account = voteOracle.account;
 const lower = account.toLowerCase();
 
-describe("salt (M-CUT): the oracle's values from master's web3Salt under web3 1.5.2", () => {
-  it("uses master's message and storage key", () => {
+describe("salt (M-CUT): the oracle's values under web3 1.5.2", () => {
+  it("uses the previous app's message and storage key", () => {
     expect(SALT_MESSAGE).toBe(voteOracle.saltMessage);
     expect(saltStorageKey(lower)).toBe(voteOracle.saltStorageKey);
     expect(saltStorageKey("0x1234")).toBeUndefined();
   });
 
   it.each(voteOracle.salts.map((row) => [row.disputeId, row.round, row.salt]))(
-    "gives master's salt for dispute %s round %s",
+    "gives the previous app's salt for dispute %s round %s",
     (disputeId, round, salt) => {
       expect(voteSalt(voteOracle.saltSignature, BigInt(disputeId), BigInt(round))).toEqual({ ok: true, salt });
     },
   );
 
-  it("gives master's salt for every stored secret of 0x and an even number of hex digits", () => {
+  it("gives the previous app's salt for every stored secret of 0x and an even number of hex digits", () => {
     expect(voteOracle.signatureShapes.map((row) => row.label)).toEqual([
       "65-byte signature (v 27/28)",
       "same signature with v - 27",
@@ -88,7 +88,7 @@ describe("commit hash (M-R3)", () => {
   const salt = voteOracle.commits[0]?.salt as Hex;
   const byLabel = Object.fromEntries(voteOracle.commits.map((row) => [row.label, row]));
 
-  it("equals master's soliditySha3(choice, salt) for every canonical value, hashing bigints only", () => {
+  it("equals the oracle's soliditySha3(choice, salt) for every canonical value, hashing bigints only", () => {
     const canonical = voteOracle.commits.filter((row) => parseRuling(row.choice).ok);
     expect(canonical.map((row) => row.label)).toEqual([
       '"0"',
@@ -246,7 +246,7 @@ describe("stored vote (C16)", () => {
 });
 
 describe("stored salt secret (M-CUT, C1)", () => {
-  it("reads master's stored secret under the EIP-55 key for a lowercase account, and any casing of the key", () => {
+  it("reads the previous app's stored secret under the EIP-55 key for a lowercase account, and any casing of the key", () => {
     const storage = memoryStorage({ [voteOracle.saltStorageKey]: voteOracle.saltSignature });
     expect(readStoredSaltSecret(storage, lower)).toBe(voteOracle.saltSignature);
     const lowerKey = memoryStorage({ [voteOracle.saltStorageKey.toLowerCase()]: voteOracle.saltSignature });
@@ -342,7 +342,7 @@ describe("commit record (C2, S-B-freeze)", () => {
 });
 
 describe("oracle fixture", () => {
-  it("was generated from master 6df637a with master's library versions", () => {
+  it("was generated from commit 6df637a with that commit's library versions", () => {
     expect(voteOracle.meta.master).toBe("6df637a");
     expect(voteOracle.meta.libraries).toMatchObject({
       web3: "1.5.2",

@@ -62,7 +62,7 @@ function dispute(disputeId: bigint, rounds: readonly (readonly SeatModel[])[], p
 }
 
 /** Draw logs of every seat of `account` in a round, from block `block` (one transaction, consecutive log indexes). */
-function drawsOf(model: DisputeModel, round: number, account: Address, block: number, txIndex = 0): FakeLog[] {
+function drawsOf(model: DisputeModel, round: number, account: Address, block: number): FakeLog[] {
   const logs: FakeLog[] = [];
   (model.rounds[round]?.seats ?? []).forEach((seat, voteId) => {
     if (seat.account === account)
@@ -74,7 +74,6 @@ function drawsOf(model: DisputeModel, round: number, account: Address, block: nu
           voteId: BigInt(voteId),
           block,
           logIndex: logs.length,
-          txIndex,
           tx: block,
         }),
       );
@@ -83,8 +82,8 @@ function drawsOf(model: DisputeModel, round: number, account: Address, block: nu
 }
 
 /** A payout of its own case at `block`. */
-const shift = (block: number, juror: Address = JUROR, tokens = 1n) =>
-  shiftLog({ juror, disputeId: BigInt(block), tokens, eth: 0n, block, tx: block });
+const shift = (block: number, juror: Address = JUROR) =>
+  shiftLog({ juror, disputeId: BigInt(block), tokens: 1n, eth: 0n, block, tx: block });
 
 /** `deploy`: the deploy block (default 0), the lowest block the account's earlier seats are read from. Court 0, the
  * models' court unless they name another, has open votes. */
@@ -2304,8 +2303,8 @@ describe("marks (D-45, D-46)", () => {
   });
 
   it("a payout part paid after the mark all head, or after an opened payout row's last part, is a new row", async () => {
-    const part = (block: number, logIndex = 0) =>
-      shiftLog({ juror: JUROR, disputeId: 90n, tokens: 10n, eth: 1n, block, logIndex, tx: block });
+    const part = (block: number) =>
+      shiftLog({ juror: JUROR, disputeId: 90n, tokens: 10n, eth: 1n, block, logIndex: 0, tx: block });
     const { session, spec } = setup({ logs: [part(BOUND + 10)] });
     const first = ok(await session.readNotifications(100, JUROR));
     expect(session.markAllRead(first)).toEqual({ status: "ok" });

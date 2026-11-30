@@ -58,10 +58,10 @@ const signInAnswers = (accessToken: unknown = TOKEN): AtlasAnswer[] => [
   data({ login: { accessToken } }),
 ];
 
-function setup(answers: PlannedAnswer[] = [], options: { storage?: CaseFileStorage | null; now?: number } = {}) {
+function setup(answers: PlannedAnswer[] = [], options: { storage?: CaseFileStorage | null } = {}) {
   const storage = memoryStorage();
   const atlas = scriptedAtlas(answers);
-  const clock = fakeClock(options.now ?? NOW);
+  const clock = fakeClock(NOW);
   const session = createAtlasSession({
     storage: options.storage === null ? undefined : (options.storage ?? storage),
     fetch: atlas.fetch,
@@ -273,7 +273,7 @@ describe("sign-in", () => {
     expect(atlas.sent[1]?.variables).toEqual({ message, signature: contractSignature });
   });
 
-  it("stores the token as is and the account in lowercase under today's keys", async () => {
+  it("stores the token as is and the account in lowercase under the previous app's keys", async () => {
     const { session, items } = setup(signInAnswers());
     await signInToAtlas(session, ATLAS_CONFIG, wallet().wallet, SITE);
     expect(Object.fromEntries(items)).toEqual({ [TOKEN_KEY]: TOKEN, [ACCOUNT_KEY]: ACCOUNT.toLowerCase() });

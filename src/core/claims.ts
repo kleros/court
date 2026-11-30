@@ -80,10 +80,10 @@ import { toHttpUrl } from "./ipfs.ts";
  *   as not claimable, and its Claim button (`canClaim`) (04.11); after a claim, read again (status and balances, C10):
  *   that read is at the claim's receipt block or later.
  * - showClaimButton: the dashboard's Claim PNK button (04.1.6, A4).
- * Internal to core (core/claim-send.ts and tests; not re-exported by core/index.ts): CLAIM_MINIMUM, claimLeaf,
- * verifyClaimProof, snapshotManifest, CLAIM_READ_WEEKS, CLAIM_FETCH_TIMEOUT_MS, CLAIM_FETCH_CONCURRENCY,
- * CLAIM_CACHE_LIMIT, CLAIM_CACHE_KEY, CLAIM_HEAD_TRIES, CLAIM_HEAD_RETRY_MS, noteClaimReceipt, claimReadFloor,
- * atLeastBlock.
+ * Internal to core (core/claim-send.ts and tests; core/apy.ts also uses snapshotManifest; not re-exported by
+ * core/index.ts): CLAIM_MINIMUM, claimLeaf, verifyClaimProof, snapshotManifest, CLAIM_READ_WEEKS,
+ * CLAIM_FETCH_TIMEOUT_MS, CLAIM_FETCH_CONCURRENCY, CLAIM_CACHE_LIMIT, CLAIM_CACHE_KEY, CLAIM_HEAD_TRIES,
+ * CLAIM_HEAD_RETRY_MS, noteClaimReceipt, claimReadFloor, atLeastBlock.
  */
 
 /** The chains with reward claims (C14). */
@@ -119,10 +119,10 @@ export const CLAIM_HEAD_RETRY_MS = 1_000;
 /** Longest proof read from a file or storage (a tree of 2^64 leaves); a longer one is an invalid entry. */
 const MAX_PROOF_LENGTH = 64;
 
-/** scripts/emit-snapshots.js:23-26. */
+/** scripts/emit-snapshots.js CHAINS. */
 const FILENAME_PREFIX: Readonly<Record<ClaimChainId, string>> = { 1: "snapshot-", 100: "xdai-snapshot-" };
 
-/** scripts/emit-snapshots.js:28. */
+/** scripts/emit-snapshots.js ENTRY. */
 const ENTRY = /^[A-Za-z0-9]+\/[A-Za-z0-9._-]+\.json$/;
 
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;

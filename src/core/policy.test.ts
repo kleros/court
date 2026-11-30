@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CourtConfig } from "./config.ts";
 import { loadPolicy } from "./policy.ts";
 
-// Expected values are written from master's loadPolicy (src/bootstrap/dataloader.js:348-372) and the field reads of
-// its consumers; a live gateway is the lab stage's oracle, not this file's.
-
 const GATEWAY = "http://gateway.invalid";
 const config: CourtConfig = { rpcUrls: {}, contracts: {}, ipfsGateway: GATEWAY };
 const CID = "Qmd1TMEbtic3TSonu5dfqa5k3aSrjxRGY8oJH3ruGgazRB";
@@ -38,7 +35,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("loadPolicy: master's value", () => {
+describe("loadPolicy: the previous app's value", () => {
   it("returns the gateway's JSON as it is, from the gateway URL, with axios's Accept header", async () => {
     const policy = { name: "General Court", description: "d", summary: "s", requiredSkills: "r", extra: [1] };
     const fetch = gateway(json(policy));
@@ -46,7 +43,7 @@ describe("loadPolicy: master's value", () => {
     expect(fetch).toHaveBeenCalledWith(URL_, { headers: { Accept: "application/json, text/plain, */*" } });
   });
 
-  it("gives undefined for an empty URI, logs master's line and fetches nothing", async () => {
+  it("gives undefined for an empty URI, logs `No URI provided` and fetches nothing", async () => {
     const fetch = gateway("{}");
     expect(await loadPolicy(config, "")).toEqual({ policy: undefined, problems: [], error: "No URI provided" });
     expect(consoleError).toHaveBeenCalledWith("No URI provided");
@@ -94,7 +91,7 @@ describe("loadPolicy: master's value", () => {
     expect(await loadPolicy(config, URI)).toEqual({ policy: invalidCourtData, problems: [], error: "Network Error" });
   });
 
-  it("gives a new Invalid Court Data object each time, as master", async () => {
+  it("gives a new Invalid Court Data object each time", async () => {
     gateway("", 500);
     const first = await loadPolicy(config, URI);
     const second = await loadPolicy(config, URI);
@@ -161,7 +158,7 @@ describe("loadPolicy: schema problems (reported, never applied)", () => {
     expect((await loadPolicy(config, URI)).problems).toEqual([{ field: "name", problem: "missing" }]);
   });
 
-  it("keeps duplicate keys as JSON.parse does (the last one wins), as master's axios", async () => {
+  it("keeps duplicate keys as JSON.parse does (the last one wins)", async () => {
     gateway('{"name":"First","name":"Second"}');
     expect(await loadPolicy(config, URI)).toEqual({ policy: { name: "Second" }, problems: [] });
   });

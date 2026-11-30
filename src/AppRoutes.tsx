@@ -27,7 +27,6 @@ function CasePlaceholder({ chainLabel, caseId, followedFromLabel }: CasePageProp
   );
 }
 
-/** The app's routes over its pages. */
 export const AppRoutes = createAppRoutes({
   Home: placeholder("Home"),
   EmailConfirmation: placeholder("Email confirmation"),

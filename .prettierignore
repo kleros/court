@@ -1,10 +1,8 @@
 # Ignore artifacts:
-build
 dist
 .yarn
-coverage
 public/snapshots.json
 build-meta
 
-# Written by kleros-ui init and rewritten by kleros-ui sync
+# kleros-ui sync rewrites the kleros-ui block of AGENTS.md; prettier would reformat it
 AGENTS.md

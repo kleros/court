@@ -16,11 +16,11 @@ import {
 } from "./testing/notification-fixture.ts";
 import { notificationOracle } from "./testing/notification-oracle.ts";
 
-// Master's own notification code (testing/notification-oracle.ts: its handlers, scan loop and card filter) and ours on
-// the same chain. Every row master shows maps to one of ours with the same event and time; every difference is a named
-// rule: one row per case event (D-43: a draw per round, a payout per round, an appeal once), rows kept until read
-// over the first visit's 7 days (D-46: also closed disputes, earlier rounds and blocks before the last 256), appeals
-// only to jurors drawn before them, and newest first.
+// The previous app's own notification code (testing/notification-oracle.ts: its handlers, scan loop and card filter)
+// and ours on the same chain. Every row the previous app shows maps to one of ours with the same event and time; every
+// difference is a named rule: one row per case event (D-43: a draw per round, a payout per round, an appeal once), rows
+// kept until read over the first visit's 7 days (D-46: also closed disputes, earlier rounds and blocks before the last
+// 256), appeals only to jurors drawn before them, and newest first.
 
 interface OracleEvent {
   readonly kind: "Draw" | "TokenAndETHShift" | "AppealDecision";
@@ -127,14 +127,14 @@ function appealedRound(scenario: OracleScenario, appeal: OracleEvent): number {
   return rounds - 1 - later - 1;
 }
 
-describe("notifications against today's code", () => {
+describe("notifications against the previous app's code", () => {
   it("uses the fixture's block times", () => {
     expect([oracle.meta.T0, oracle.meta.SECONDS_PER_BLOCK]).toEqual([T0, SECONDS_PER_BLOCK]);
   });
 
   for (const scenario of oracle.scenarios)
     for (const juror of scenario.jurors)
-      it(`maps every row today's code shows, with named differences only: ${scenario.name}, ${juror.slice(0, 6)}`, async () => {
+      it(`maps every row the previous app shows, with named differences only: ${scenario.name}, ${juror.slice(0, 6)}`, async () => {
         const ours = await oursFor(scenario, juror);
         const master = scenario.master[juror] ?? [];
         const events = new Map(scenario.events.map((event) => [idOf(event), event]));
@@ -174,13 +174,13 @@ describe("notifications against today's code", () => {
           }
           expect(mine, `no row of ours for ${row.key}`).toBeDefined();
           backed.add(mine as NotificationRow);
-          // The row's time is its first log's; today's row of a later seat of the same round is not earlier.
+          // The row's time is its first log's; the previous app's row of a later seat of the same round is not earlier.
           expect((mine as NotificationRow).timestamp * 1000).toBeLessThanOrEqual(row.date);
         }
 
-        // One row per case event (D-43): a draw row stands for every seat today's code lists one by one.
-        for (const row of ours.filter((r) => r.kind === "draw" && backed.has(r)))
-          if (row.kind === "draw")
+        // One row per case event (D-43): a draw row stands for every seat the previous app lists one by one.
+        for (const row of ours)
+          if (row.kind === "draw" && backed.has(row))
             expect(row.seats).toBe(
               master.filter((m) => {
                 const event = events.get(m.key.slice(0, m.key.lastIndexOf("-"))) as OracleEvent;
@@ -191,14 +191,14 @@ describe("notifications against today's code", () => {
                 );
               }).length,
             );
-        for (const row of ours.filter((r) => r.kind === "payout"))
+        for (const row of ours)
           if (row.kind === "payout") {
             const group = paidWith(scenario, juror, events.get(row.id) as OracleEvent);
             expect(row.tokenAmount).toBe(group.reduce((sum, e) => sum + BigInt(e.tokens as string), 0n));
             expect(row.ethAmount).toBe(group.reduce((sum, e) => sum + BigInt(e.eth as string), 0n));
           }
 
-        // Our rows with no counterpart today are kept until read (D-46), each for a named reason.
+        // Our rows with no counterpart in the previous app are kept until read (D-46), each for a named reason.
         for (const row of ours.filter((r) => !backed.has(r))) {
           const event = events.get(row.id) as OracleEvent;
           const dispute = scenario.disputes.find((d) => d.disputeId === event.disputeId);

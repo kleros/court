@@ -15,10 +15,10 @@ import { createRpc, readFailure } from "./appeal-rpc.ts";
 import { appealOracle } from "./testing/appeal-oracle.ts";
 import { appealConfig, fakeClock, replayTransport } from "./testing/appeal-fixture.ts";
 
-// The 13 funding readers on the oracle's vectors (master's readers, src/temp/appeal-display-reads.js, origin/master
-// 6df637a, run under ethers 5.7.2 on a stub chain): each vector replays the recorded requests in order, so ours must
-// send the same requests (method and parameters) and reach the same funded rulings, or the same failed check as
-// unreadable `unexpected` with its name. Named classes (each counted below):
+// The 13 funding readers on the oracle's vectors (the previous app's readers, run under ethers 5.7.2 on a stub chain):
+// each vector replays the recorded requests in order, so ours must send the same requests (method and parameters) and
+// reach the same funded rulings, or the same failed check as unreadable `unexpected` with its name. Named classes (each
+// counted below):
 // - non-canonical: an eth_call answer that is not the canonical encoding of what it decodes to is unreadable: a bool
 //   word of 2, a uint8 word of 0x103, an address word with bits above 160, an answer a word short.
 // - error kinds: a call that reverts (after the same retries) is an `rpc` error; a log search refused at the smallest

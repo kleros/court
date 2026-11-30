@@ -32,13 +32,13 @@ import {
  *   graphemes (conjoining jamo, a prepended letter and a conjunct count as more). Only the count uses this copy: text
  *   other than whitespace goes with a vote or reveal as typed, whether needed or not, and the round read shows rows of
  *   any length.
- * - Derived key (D-50, M-CUT; master src/temp/web3-derive-account.js): privateKeyToAccount(keccak256(secret)), the
- *   secret being the stored or new signature of DERIVED_KEY_MESSAGE (core/vote.ts obtainDerivedSecret).
- * - POST (master src/bootstrap/api.js): `<justificationsUrl>/put-justification` with the JSON body
- *   {account (EIP-55), chainId, justification, signature}; justification = {appeal: the round as a number, disputeID:
- *   decimal text, justification: the text as typed, voteIDs: decimal texts ascending}, and signature = the derived
- *   key's signMessage of exactly that object's JSON text, which the body carries byte for byte (C18: voteIDs = the
- *   seats of the castVote that follows; D-32: the text is the box at vote time, sent again on every attempt).
+ * - Derived key (D-50, M-CUT; the previous app's derivation): privateKeyToAccount(keccak256(secret)), the secret being
+ *   the stored or new signature of DERIVED_KEY_MESSAGE (core/vote.ts obtainDerivedSecret).
+ * - POST (as the previous app sends it): `<justificationsUrl>/put-justification` with the JSON body {account (EIP-55),
+ *   chainId, justification, signature}; justification = {appeal: the round as a number, disputeID: decimal text,
+ *   justification: the text as typed, voteIDs: decimal texts ascending}, and signature = the derived key's signMessage
+ *   of exactly that object's JSON text, which the body carries byte for byte (C18: voteIDs = the seats of the castVote
+ *   that follows; D-32: the text is the box at vote time, sent again on every attempt).
  * - Registration (C10): only when the POST answers 400 with an error text that contains 'derived' (with the single
  *   quotes: no key registered for the account) or equals SENDER_MISMATCH (another key registered), the account signs
  *   registrationMessage(derived address) and the POST is sent again with {account, chainId, derived, derivedSignature,
@@ -224,7 +224,7 @@ export function derivedAccount(secret: unknown): LocalAccount | undefined {
   }
 }
 
-/** The registration message the account signs (master src/bootstrap/api.js:22), verbatim. */
+/** The previous app's registration message the account signs, verbatim. */
 export function registrationMessage(derived: Address): string {
   return `Sign this to confirm derived account address ${derived}. This will be used to provide justifications.`;
 }

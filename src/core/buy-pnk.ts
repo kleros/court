@@ -9,8 +9,8 @@ import { readTokens, type TokenReadResult } from "./tokens.ts";
 import { walletAccount } from "./vote.ts";
 
 /**
- * Buy PNK with ETH on Ethereum (C10; master src/components/buy-pnk-card.js): an exact-output Uniswap V2 swap
- * of ETH for PNK to the buyer's own account. Amounts are wei.
+ * Buy PNK with ETH on Ethereum (C10): an exact-output Uniswap V2 swap of ETH for PNK to the buyer's own account.
+ * Amounts are wei.
  *
  * - readBuyPnkQuote: one block (eth_blockNumber uncached, every call at that block): router.WETH();
  *   factory.getPair(WETH, PNK); then, in one Multicall3 aggregate3 call, PNK.balanceOf(pair) (the pair's liquidity)
@@ -18,21 +18,21 @@ import { walletAccount } from "./vote.ts";
  *   account's ETH balance when an account is given. A failed request or a failed balanceOf is `read-failed` (P21);
  *   getAmountsIn failing while balanceOf succeeds in the same aggregate is the router refusing to quote, a value (no
  *   `cost`). The router and factory are REACT_APP_UNISWAP_V2_ROUTER_02_ADDRESS and
- *   REACT_APP_UNISWAP_V2_FACTORY_ADDRESS, PNK is REACT_APP_PINAKION_ADDRESS (master src/bootstrap/drizzle.js:38-73).
- *   Other chains are `unsupported-chain` (C16).
- * - The maximum ETH sent is the cost × 1005 / 1000, rounded down (master :67-73).
- * - checkBuyPnk: master's three rules, in its order (:107-152): the amount is above 0; the maximum ETH is strictly
- *   below the ETH balance (checked once the cost is known); the amount is strictly below the pair's liquidity. Then
- *   two the form cannot pass without: a quote (the router refused to quote an amount the other rules accept) and a
- *   connected account (master disables Buy without a wallet, :181-190).
- * - sendBuyPnk: the plan's chain is Ethereum and the wallet's account is the plan's; router.WETH() is read again
- *   right before the request and the plan's path must be exactly [that WETH, PNK] (C10), else `invalid-plan` (a failed
- *   read = `read-failed`), nothing sent; the wallet's chain right before the request must be Ethereum (T27#2), else
+ *   REACT_APP_UNISWAP_V2_FACTORY_ADDRESS, PNK is REACT_APP_PINAKION_ADDRESS. Other chains are `unsupported-chain`
+ *   (C16).
+ * - The maximum ETH sent is the cost × 1005 / 1000, rounded down, as in the previous app.
+ * - checkBuyPnk: the previous app's three rules, in its order: the amount is above 0; the maximum ETH is strictly below
+ *   the ETH balance (checked once the cost is known); the amount is strictly below the pair's liquidity. Then two the
+ *   form cannot pass without: a quote (the router refused to quote an amount the other rules accept) and a connected
+ *   account.
+ * - sendBuyPnk: the plan's chain is Ethereum and the wallet's account is the plan's; router.WETH() is read again right
+ *   before the request and the plan's path must be exactly [that WETH, PNK] (C10), else `invalid-plan` (a failed read =
+ *   `read-failed`), nothing sent; the wallet's chain right before the request must be Ethereum (T27#2), else
  *   `wrong-chain` and nothing is sent; swapETHForExactTokens(amount, [WETH, PNK], account, deadline) with the plan's
- *   maximum ETH as value, deadline = the session clock's seconds + 3600 when the request is built (master :89-101).
- *   The amounts the plan was made from are sent as they are (C10): no fresh quote before the request; the 0.5%
- *   buffer and the router decide. The wallet's account is checked again after the WETH read (C9). The receipt is
- *   watched as for the Gnosis sends (core/token-send.ts); then the PNK balance and the quote are read again (D-33).
+ *   maximum ETH as value, deadline = the session clock's seconds + 3600 when the request is built. The amounts the plan
+ *   was made from are sent as they are (C10): no fresh quote before the request; the 0.5% buffer and the router decide.
+ *   The wallet's account is checked again after the WETH read (C9). The receipt is watched as for the Gnosis sends
+ *   (core/token-send.ts); then the PNK balance and the quote are read again (D-33).
  *
  * Exports and the screens that use them:
  * - readBuyPnkQuote, BuyPnkQuote, BuyPnkQuoteResult, BUY_PNK_CHAIN_ID: the Buy PNK card's price box and ETH field
@@ -42,11 +42,11 @@ import { walletAccount } from "./vote.ts";
  * - BUY_PNK_MAX_COST_PER_MILLE, BUY_PNK_DEADLINE_SECONDS: the buffer and deadline, for the page's wording.
  */
 
-/** Buy PNK runs on Ethereum only (master src/components/buy-pnk-card.js:11). */
+/** Buy PNK runs on Ethereum only. */
 export const BUY_PNK_CHAIN_ID = 1;
-/** The maximum ETH sent per 1000 of the quoted cost (a 0.5% buffer; master :71). */
+/** The maximum ETH sent per 1000 of the quoted cost (a 0.5% buffer). */
 export const BUY_PNK_MAX_COST_PER_MILLE = 1005n;
-/** The swap's deadline after the request, in seconds (master :98). */
+/** The swap's deadline after the request, in seconds. */
 export const BUY_PNK_DEADLINE_SECONDS = 3600;
 
 const MAX_UINT256 = (1n << 256n) - 1n;
@@ -183,11 +183,11 @@ async function liquidityAndCost(
 }
 
 export type BuyPnkError =
-  /** The amount is 0 or below (master "You can't buy 0 or less PNK."). */
+  /** The amount is 0 or below. */
   | "not-positive"
-  /** The maximum ETH is not strictly below the ETH balance (master "You don't have enough ETH."). */
+  /** The maximum ETH is not strictly below the ETH balance. */
   | "insufficient-eth"
-  /** The amount is not strictly below the pair's liquidity (master "Not enough liquidity."). */
+  /** The amount is not strictly below the pair's liquidity. */
   | "insufficient-liquidity"
   /** The router refused to quote an amount the rules above accept. */
   | "no-quote"
@@ -200,8 +200,8 @@ export type BuyPnkCheck = { readonly ok: true } | { readonly ok: false; readonly
 
 const optional = (value: unknown): value is bigint | undefined => value === undefined || typeof value === "bigint";
 
-/** Every rule the quote fails, in master's order, then no-quote and no-account (see the module comment). Never
- * throws: anything that is not a quote is `invalid-request`. */
+/** Every rule the quote fails, in the previous app's order, then no-quote and no-account (see the module comment).
+ * Never throws: anything that is not a quote is `invalid-request`. */
 export function checkBuyPnk(quote: BuyPnkQuote): BuyPnkCheck {
   try {
     const { amount, liquidity, maxCost, ethBalance, account } = quote;

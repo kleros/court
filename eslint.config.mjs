@@ -311,7 +311,7 @@ const importTable = SCOPES.map(({ files, lifts, adds = [] }) => {
 });
 
 const app = tseslint.config(
-  { ignores: ["build", "build-meta", "dist", "coverage", "node_modules", "public", "src/test/lint-fixtures"] },
+  { ignores: ["build-meta", "dist", "public", "src/test/lint-fixtures"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -342,8 +342,6 @@ const app = tseslint.config(
   {
     files: ["scripts/**/*.js"],
     languageOptions: { globals: globals.node, sourceType: "commonjs" },
-    // The snapshot scripts are kept as they are on master, where some carry directives for the old lint setup.
-    linterOptions: { reportUnusedDisableDirectives: "off" },
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   {

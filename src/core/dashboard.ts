@@ -39,8 +39,9 @@ import type { VoteAction } from "./vote-state.ts";
 /**
  * The dashboard numbers, the My Cases results and the Ongoing Cases card for one account on one chain. The rules
  * are core/dashboard-rules.ts's; this module reads their inputs: the display subgraph's lists (core/subgraph.ts, A10:
- * which cases and seats the account has, and its shifts) and the chain where the subgraph lacks the data, every chain
- * value of one read at one block (eth_blockNumber uncached, then Multicall3 aggregate3 bundles, viem multicall stock).
+ * which cases and seats the account has, and its shifts) and the chain where the subgraph lacks the data. The dispute
+ * and vote reads of one call are at one block number, read uncached (eth_blockNumber); the bundled ones go through
+ * Multicall3 aggregate3 (viem multicall).
  *
  * - Session: createDashboardSession(config) once per page session. The latest call names the session's chain and
  *   account (C3-account-switch): a read that comes back after a call named another chain or account, or no valid one,
@@ -76,9 +77,9 @@ import type { VoteAction } from "./vote-state.ts";
  *   case header from the chain's seats (readAccountVoteSlots "all") at one block and the subgraph's shifts. A dispute
  *   with more than CASE_HEADER_SLOT_LIMIT vote slots over its rounds gives the header `unreadable` (too-many-seats)
  *   and no getVote is read.
- * - Courts card (master courts-list-card.js, court-list-item.js; P27): getJuror's courts (core/juror.ts readJuror),
- *   then per court policies(id) with its policy file (core/policy.ts loadPolicy, abandoned after
- *   DASHBOARD_POLICY_TIMEOUT_MS) and stakeOf(account, id), each with its own result.
+ * - Courts card (P27): getJuror's courts (core/juror.ts readJuror), then per court policies(id) with its policy file
+ *   (core/policy.ts loadPolicy, abandoned after DASHBOARD_POLICY_TIMEOUT_MS) and stakeOf(account, id), each with its
+ *   own result.
  * Time limits: subgraph requests SUBGRAPH_TIMEOUT_MS each (core/subgraph.ts); chain requests the read transport's
  * (viem http: 10 s per request); an Ongoing title load DASHBOARD_TITLE_TIMEOUT_MS (then `unavailable`; the case file
  * GET it started is not cancelled); policy files DASHBOARD_POLICY_TIMEOUT_MS.
@@ -97,7 +98,7 @@ import type { VoteAction } from "./vote-state.ts";
  * - DashboardFailure, DashboardErrorKind, PAID_ROUNDS_KEPT, DASHBOARD_POLICY_TIMEOUT_MS, DASHBOARD_TITLE_TIMEOUT_MS:
  *   their values and bounds.
  * - CASE_HEADER_SLOT_LIMIT: the case header's bound (internal to core; the tests read it).
- * - Kept: also core/notifications.ts's session verdicts (internal to core).
+ * - Kept: also core/notifications.ts's payout transaction calls (internal to core).
  */
 
 /** Paid-round verdicts a session keeps (T09#5). */
@@ -113,7 +114,7 @@ export const DASHBOARD_POLICY_TIMEOUT_MS = 20_000;
  * attempt, so a load that ends inside the window keeps its own result. */
 export const DASHBOARD_TITLE_TIMEOUT_MS = 180_000;
 
-/** Master's MAX_TALLYABLE_CHOICES (case-round-history.js:32-38): getVoteCounter is not called above it. */
+/** getVoteCounter is not called above this numberOfChoices. */
 const MAX_COUNTER_CHOICES = 512n;
 
 export type DashboardErrorKind = "not-configured" | "subgraph-failed" | "read-failed" | "inconsistent";
@@ -149,7 +150,7 @@ export type VotingPerformanceResult =
       readonly coherentRounds: number;
       /** Rounds the figure counts (COUNT_UNVOTED_ROUNDS); 0 = nothing to show yet. */
       readonly countedRounds: number;
-      /** performancePercent: master's arithmetic; 0 when nothing is counted. */
+      /** performancePercent; 0 when nothing is counted. */
       readonly percent: number;
     } & Named)
   /** A dispute above 512 choices whose round has more than MAX_TALLY_SEATS seats. */
@@ -163,7 +164,7 @@ export type CasesCardResult =
 export interface OngoingCard extends Named {
   readonly disputeId: bigint;
   readonly period: number;
-  /** Master's status line: `voting`, `appealed` or `pending` (core/dashboard-rules.ts OngoingEntry). */
+  /** The status line: `voting`, `appealed` or `pending` (core/dashboard-rules.ts OngoingEntry). */
   readonly stage: "voting" | "appealed" | "pending";
   /** The step the account must take now (D-48); null when there is none. */
   readonly action: VoteAction | null;

@@ -366,7 +366,7 @@ function performanceSetup(models: readonly DisputeModel[], options: FixtureOptio
 }
 
 describe("readVotingPerformance (D-39, C3, C4)", () => {
-  it("counts one per paid round the juror held seats in: the ledger's 2 of 5 = 40%", async () => {
+  it("counts one per paid round the juror held seats in: 2 coherent of 5 = 40%", async () => {
     const models = [
       oneRound(1104n, me(true, 1n)), // coherent
       oneRound(1106n, me(true, 2n)), // not coherent
@@ -704,7 +704,7 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
     { ...openModel(1080n, 4, 1n, [me(true, 1n)]) }, // closed
   ];
 
-  it("counts the Cases card as master does with D-38, and orders Ongoing Cases with a count", async () => {
+  it("counts the Cases card with D-38, and orders Ongoing Cases with a count", async () => {
     const { config } = casesSetup(models, [
       [0n, false],
       [15n, true],
@@ -979,7 +979,7 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
 // Case results (D-40)
 
 describe("readCaseResults (My Cases cards, D-40)", () => {
-  it("gives master's figures before the execution period, pending until every seat has its shift, then the net result", async () => {
+  it("gives the Coherence Reward and stake locked before the execution period, pending until every seat has its shift, then the net result", async () => {
     const open = openModel(10n, 2, 1n, [me(false), me(false)]);
     const paid = oneRound(11n, me(true, 1n));
     const partly = appealed(12n, [0n, 14n]);

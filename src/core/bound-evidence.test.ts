@@ -20,8 +20,7 @@ import {
 } from "./testing/log-fixture.ts";
 import { addresses, calldata, word, words } from "./testing/rpc-fixture.ts";
 
-// Expected values are written from rule 7 of core/binding.ts and from
-// master's evidenceFetcher (src/bootstrap/dataloader.js:412-483) for the per-item results and the unverifiable list.
+// Expected values follow rule 7 of core/binding.ts.
 
 const KL = addresses[1].klerosLiquid;
 const ARBITRABLE = getAddress("0x00000000000000000000000000000000000ab1e0");
@@ -234,7 +233,7 @@ describe("loadBoundEvidence (rule 7)", () => {
     expect(http.files).toEqual([url(E1)]);
   });
 
-  it("an evidence read throttled twice: unverifiable, master's subgraph list; 2 eth_getLogs for the evidence", async () => {
+  it("an evidence read throttled twice: unverifiable, the subgraph list; 2 eth_getLogs for the evidence", async () => {
     const { config, getLogs, http, session } = world({
       logs: [...binding(), evidence(E1, ALICE, 300)],
       rows: [row(E2, BOB, "2")],
@@ -428,7 +427,7 @@ describe("loadBoundEvidence (rule 7)", () => {
     expect(result.items).toHaveLength(1);
   });
 
-  it("a MetaEvidence log whose data fails the check: binding unverifiable (invalid-log), master's subgraph list", async () => {
+  it("a MetaEvidence log whose data fails the check: binding unverifiable (invalid-log), the subgraph list", async () => {
     const [meta, disputeLogOnly] = binding() as [RawLog, RawLog];
     const bad = { ...meta, logIndex: "0x5", data: `${meta.data}${"00".repeat(32)}` };
     const { config, session } = world({
@@ -440,7 +439,7 @@ describe("loadBoundEvidence (rule 7)", () => {
     expect(result.items).toHaveLength(1);
   });
 
-  it("unverifiable binding: master's subgraph list with the binding's reason", async () => {
+  it("unverifiable binding: the subgraph list with the binding's reason", async () => {
     const { config, getLogs, session } = world({ logs: [evidence(E1, ALICE, 300)], rows: [row(E1, ALICE, "1")] });
     const result = await loadBoundEvidence(config, session, 1, 7n, dispute());
     expect(result).toMatchObject({

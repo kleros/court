@@ -16,7 +16,7 @@ function withCode(code: unknown | Error) {
   });
 }
 
-describe("isContractWallet (D-20, as today's banner)", () => {
+describe("isContractWallet (D-20)", () => {
   it("is true for an account with code on the court's read RPC", async () => {
     const { config, calls } = withCode("0x6080604052");
     expect(await isContractWallet(config, 100, account)).toBe(true);

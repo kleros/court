@@ -12,11 +12,6 @@ interface BootFactories<W, Q> {
   ) => void;
 }
 
-/** Replaces the root's content with plain elements, without React. */
-function showPlain(root: HTMLElement, element: HTMLElement): void {
-  root.replaceChildren(element);
-}
-
 /** Step 1. True when the page is inside a frame, or when the browser will not say. */
 function isFramed(win: Window): boolean {
   try {
@@ -42,10 +37,10 @@ function plainChainSegment(win: Window): void {
 }
 
 /**
- * The document's boot: the framed guard, the email confirmation capture and the chain segment rewrite, each in its own
- * try/catch, then storage, the wallet, the QueryClient and the render, once each. A framed page shows only a link that
- * opens Court in a new tab; a confirmation link that cannot be taken out of the address bar shows a plain message.
- * Either stops the boot before the wallet, any request or React starts.
+ * The document's boot, in steps: (1) the framed guard, (2) the email confirmation capture, (3) the chain segment
+ * rewrite, each in its own try/catch, then storage, the wallet, the QueryClient and the render, once each. A framed
+ * page shows only a link that opens Court in a new tab; a confirmation link that cannot be taken out of the address bar
+ * shows a plain message. Either stops the boot before the wallet, any request or React starts.
  */
 export function boot<W, Q>(win: Window, factories: BootFactories<W, Q>): void {
   const root = win.document.getElementById("root");
@@ -57,7 +52,7 @@ export function boot<W, Q>(win: Window, factories: BootFactories<W, Q>): void {
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     link.textContent = "Open Kleros Court";
-    showPlain(root, link);
+    root.replaceChildren(link);
     return;
   }
 
@@ -66,7 +61,7 @@ export function boot<W, Q>(win: Window, factories: BootFactories<W, Q>): void {
   } catch {
     const message = win.document.createElement("p");
     message.textContent = "Kleros Court could not open this link. Open Kleros Court from its home page.";
-    showPlain(root, message);
+    root.replaceChildren(message);
     return;
   }
 

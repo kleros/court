@@ -593,13 +593,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@fontsource/open-sans@npm:5.3.0":
-  version: 5.3.0
-  resolution: "@fontsource/open-sans@npm:5.3.0"
-  checksum: 10c0/c52a583617187cb731d2606b7f22337168db055df7600f79ad42a37d44764065ff1fe060069467c43a086296f43a6ffc0328dd2c8031c459bfb60d253f2522d6
-  languageName: node
-  linkType: hard
-
 "@gemini-wallet/core@npm:0.3.2":
   version: 0.3.2
   resolution: "@gemini-wallet/core@npm:0.3.2"
@@ -4457,10 +4450,11 @@ __metadata:
   resolution: "court@workspace:."
   dependencies:
     "@eslint/js": "npm:9.39.5"
-    "@fontsource/open-sans": "npm:5.3.0"
     "@kleros/ui-components-library": "npm:3.11.0-beta.1"
     "@reown/appkit": "npm:1.8.24"
     "@reown/appkit-adapter-wagmi": "npm:1.8.24"
+    "@reown/appkit-controllers": "npm:1.8.24"
+    "@reown/appkit-utils": "npm:1.8.24"
     "@sentry/browser": "npm:10.77.1"
     "@tailwindcss/postcss": "npm:4.3.3"
     "@tanstack/react-query": "npm:5.105.0"
@@ -4487,7 +4481,6 @@ __metadata:
     remark-parse: "npm:11.0.0"
     remark-rehype: "npm:11.1.2"
     tailwindcss: "npm:4.3.3"
-    tailwindcss-react-aria-components: "npm:2.2.0"
     typescript: "npm:5.9.3"
     typescript-eslint: "npm:8.72.1"
     unified: "npm:11.0.5"
@@ -8673,7 +8666,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tailwindcss-react-aria-components@npm:2.2.0, tailwindcss-react-aria-components@npm:^2.0.0":
+"tailwindcss-react-aria-components@npm:^2.0.0":
   version: 2.2.0
   resolution: "tailwindcss-react-aria-components@npm:2.2.0"
   peerDependencies:

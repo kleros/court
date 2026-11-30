@@ -27,8 +27,8 @@ import {
 } from "./testing/reality-fixture.ts";
 import { addresses } from "./testing/rpc-fixture.ts";
 
-// Vectors ported from master's src/temp/reality-question.test.js (origin/master 6df637a), with this piece's rules
-// (P13 search from the proxy's deployment block, P15, D-57, S-B2, T10#1 locator, results instead of throws).
+// This module's rules: P13 search from the proxy's deployment block, P15, D-57, S-B2, T10#1 locator, results instead of
+// throws.
 
 const KNOWN = vi.hoisted(() => ({
   "1:0x1111111111111111111111111111111111111111:7": {
@@ -167,8 +167,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const req = (e: RealityProxy, disputeId: bigint, chainId: 1 | 100 = 1): RealityRequest => ({
-  chainId,
+const req = (e: RealityProxy, disputeId: bigint): RealityRequest => ({
+  chainId: 1,
   disputeId,
   entry: e,
 });
@@ -653,7 +653,7 @@ describe("fetchRealityQuestion: locator (T10#1)", () => {
     }
   });
 
-  it("never reads the old app's reality-question/v1 entries and writes nothing after a failure", async () => {
+  it("never reads the previous app's reality-question/v1 entries and writes nothing after a failure", async () => {
     const OLD = `@@kleros/court/reality-question/v1/1/${SINGLE}/9`;
     storage.items.set(OLD, JSON.stringify({ questionId: Q_KNOWN_SINGLE }));
     (chains[1] as FakeChain).onRequest = () => ({ error: errors.internal() });
@@ -662,7 +662,7 @@ describe("fetchRealityQuestion: locator (T10#1)", () => {
     expect([...storage.items.keys()]).toEqual([OLD]);
   });
 
-  it("works when storage throws", async () => {
+  it("finds the question when every storage call throws", async () => {
     const throwing = {
       getItem: () => {
         throw new Error("denied");
@@ -708,7 +708,7 @@ describe("fetchRealityQuestion: sharing per session", () => {
     expect(second).toMatchObject({ ok: true, question: { questionText: "known single" } });
   });
 
-  it("uses master's limits", () => {
+  it("uses the previous app's limits", () => {
     expect(LOOKUP_LIMITS).toEqual({
       deadlineMs: 90000,
       requestBudget: 1500,

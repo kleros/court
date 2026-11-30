@@ -35,9 +35,8 @@ import { commitHash, committedCaseFile, readCommitRecord, voteSalt, writeCommitR
 import { readVoteState } from "./vote-state.ts";
 import { createVoteSession, planVote, recoverCommittedVote } from "./vote.ts";
 
-// The Reality step of the case file load for registry disputes: expected values are written from master's
-// getMetaEvidence Reality branch (src/bootstrap/dataloader.js:237-243, :313-333), its tests
-// (src/bootstrap/dataloader.test.js:179-232) and core/casefile.ts's registry rules.
+// The Reality step of the case file load for registry disputes: expected values follow core/casefile.ts's registry
+// rules.
 
 const KL = addresses[1].klerosLiquid;
 const RPC = "http://rpc.invalid/1";
@@ -245,7 +244,7 @@ describe("loadCaseFile: registry Reality disputes on the case page", () => {
     });
   });
 
-  it("runs no lookup for a file with no title and no ruling options: the tamper notice (schema), as master", async () => {
+  it("runs no lookup for a file with no title and no ruling options: the tamper notice (schema)", async () => {
     const { config, session, calls, realityGetLogs } = world({ file: { body: { description: "only" } } });
     const result = await loadCaseFile(config, session, request());
     expect(result).toMatchObject({ fallback: "schema", caseFile: { title: TAMPER_NOTICE_TITLE } });

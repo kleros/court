@@ -104,7 +104,7 @@ describe("readCourtParams", () => {
     expect(calls.map((c) => c.data)).toEqual([calldata("courts(uint256)", 0n)]);
   });
 
-  it("reads without a PolicyRegistry address: master reads courts(id) and policies(id) separately", async () => {
+  it("reads without a PolicyRegistry address: courts(id) and policies(id) are separate reads", async () => {
     const { config, calls } = fixtureConfig(courtAnswers(1, blockchain));
     const withoutRegistry = { ...config, contracts: { 1: { ...addresses[1], policyRegistry: undefined } } };
     const params = await readCourtParams(withoutRegistry, 1, 1n);
@@ -113,7 +113,7 @@ describe("readCourtParams", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("reads when getSubcourt(id) would fail: master's court card and stake modal never call it", async () => {
+  it("reads court parameters when getSubcourt(id) would fail: readCourtParams never calls it", async () => {
     const [courts] = courtAnswers(1, blockchain);
     const { config } = fixtureConfig([courts!]);
     expect((await readCourtParams(config, 1, 1n)).hiddenVotes).toBe(true);
@@ -126,7 +126,7 @@ describe("readCourtParams", () => {
     expect(calls.map((c) => [c.chainId, c.to?.toLowerCase()])).toEqual([[100, addresses[100].klerosLiquid]]);
   });
 
-  it("fails like master's getReadOnlyRpcUrl when the chain has no read RPC, before any request", async () => {
+  it("fails with `Unsupported chain ID` when the chain has no read RPC, before any request", async () => {
     const { config, calls } = fixtureConfig(courtAnswers(1, general));
     await expect(readCourtParams(config, 11155111, 0n)).rejects.toThrow("Unsupported chain ID: 11155111");
     await expect(readSubcourt(config, 11155111, 0n)).rejects.toThrow("Unsupported chain ID: 11155111");

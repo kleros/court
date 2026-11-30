@@ -17,11 +17,10 @@ import { knownQuestion } from "./reality-known-questions.ts";
 import type { RealityProxy } from "./reality-proxies.ts";
 
 /**
- * The Reality.eth question behind a registry Reality dispute, read from the chain: master's fetchRealityQuestion
- * (src/temp/reality-question.js, origin/master 6df637a) on the court's own read RPC of each chain (A10; the Reality
- * chains 137, 130 and 8453 included), with these rules on top:
+ * The Reality.eth question behind a registry Reality dispute, read from the chain as the previous app reads it, on the
+ * court's own read RPC of each chain (A10; the Reality chains 137, 130 and 8453 included), with these rules on top:
  * - P13: KNOWN_QUESTION_ROWS is a speed-up only; a dispute missing there is searched from its proxy's deployment
- *   block (master: from the snapshot block).
+ *   block (the previous app: from the snapshot block).
  * - P15: a whole-range log search that timed out is sent once more before the search switches to windows.
  * - D-57 (A11): a 2xx JSON-RPC answer with no `result` is an RPC error (retried and counted like one); `result: null`
  *   stays an answer.
@@ -29,18 +28,18 @@ import type { RealityProxy } from "./reality-proxies.ts";
  *   repeats); a log that fails is ignored.
  * - S-B2: question and template text are decoded as strict UTF-8; text that is not valid UTF-8 is decoded with
  *   U+FFFD replacements and flagged (`invalidText`), never refused.
- * - T10#1: a locator (no text) is kept in storage for disputes found by a search, under its own key, and re-verified
- *   on every use: the dispute's mapping log at its block (the dispute id -> question id link) and the question log
- *   at its block; master's `@@kleros/court/reality-question/v1` entries are never read. T01#7: only a lookup that
+ * - T10#1: a locator (no text) is kept in storage for disputes found by a search, under its own key, and re-verified on
+ *   every use: the dispute's mapping log at its block (the dispute id -> question id link) and the question log at its
+ *   block; the previous app's `@@kleros/court/reality-question/v1` entries are never read. T01#7: only a lookup that
  *   succeeded writes it.
  * - The result is never a throw: `unavailable` (transport, an attempt's spent deadline included: retried by the caller
  *   while `retry`; no read RPC or the shared budget spent: not retried) or `invalid` (data that a retry cannot change:
  *   a log that does not decode, a question whose template differs from the known one).
  *
- * Limits (master's LOOKUP_LIMITS): 20 s per request (the log client's timeout, core/binding.ts), 90 s per attempt, at
- * most 1500 requests (retries included) shared by every attempt of one case page load, 2 retries after 500 ms and
- * 2000 ms for errors other than a log search refused for its range, log windows of 10000 blocks shrinking by 5 down to
- * 100, 8 windows at a time, newest first.
+ * Limits (the previous app's LOOKUP_LIMITS): 20 s per request (the log client's timeout, core/binding.ts), 90 s per
+ * attempt, at most 1500 requests (retries included) shared by every attempt of one case page load, 2 retries after 500
+ * ms and 2000 ms for errors other than a log search refused for its range, log windows of 10000 blocks shrinking by 5
+ * down to 100, 8 windows at a time, newest first.
  *
  * Exports and the screens that use them (spec 03.2):
  * - fetchRealityQuestion, createLookupBudget, LookupBudget, RealityLookup, RealityQuestionData, UnavailableReason,
@@ -487,11 +486,11 @@ async function getBlockHeader(rpc: Rpc, block: number): Promise<{ number: number
   return { number: quantity(header.number), timestamp: quantity(header.timestamp) };
 }
 
-// Upper bound of the LogNewQuestion block of a cross-chain dispute (master's comment): the question was created on the
-// Reality.eth chain before the arbitration was created on the arbitrator chain (after a bridge round trip), so the
-// first Reality.eth chain block at or after the ArbitrationCreated timestamp (plus a margin for clock skew) bounds it.
-// Found by interpolation search in a few requests, any block at or after the timestamp being a valid (if looser)
-// bound. Falls back to the Reality.eth chain head, which is always a valid bound.
+// Upper bound of the LogNewQuestion block of a cross-chain dispute: the question was created on the Reality.eth chain
+// before the arbitration was created on the arbitrator chain (after a bridge round trip), so the first Reality.eth
+// chain block at or after the ArbitrationCreated timestamp (plus a margin for clock skew) bounds it. Found by
+// interpolation search in a few requests, any block at or after the timestamp being a valid (if looser) bound. Falls
+// back to the Reality.eth chain head, which is always a valid bound.
 async function crossChainQuestionBlockUpperBound(
   arbitratorRpc: Rpc,
   realityRpc: Rpc,

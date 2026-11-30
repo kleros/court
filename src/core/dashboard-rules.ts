@@ -12,8 +12,8 @@ import { voteStatus, type VoteAction } from "./vote-state.ts";
  *   decimal string (tokenAmount and ETHAmount may be negative), every row's address the account's (any letter case),
  *   no seat or row id twice. Any row that breaks a rule makes the whole list unusable (undefined), never a shorter
  *   list.
- * - Coherence Rewards (P25 NO): the sum of every shift's ETHAmount and of every shift's tokenAmount, PNK lost included
- *   as negative tokenAmount (master reward-card.js:192-198).
+ * - Coherence Rewards (P25): the sum of every shift's ETHAmount and of every shift's tokenAmount, PNK lost included
+ *   as negative tokenAmount.
  * - Voting Performance (D-39, C3, C4): one count per (dispute, round) the account holds seats in and whose payout has
  *   run. Round r is paid when repartitionsInEachRound[r] reached its end: votesLengths[r] when the last round is not
  *   tied and round r gave the last round's winningChoice no vote (one pass), else 2 x votesLengths[r]
@@ -22,39 +22,38 @@ import { voteStatus, type VoteAction } from "./vote-state.ts";
  *   seat of the account in it is coherent. COUNT_UNVOTED_ROUNDS: true counts every paid round (a round with no vote is
  *   not coherent); false counts only paid rounds where at least one seat of the account voted. The figure does not
  *   depend on the order rounds were paid in.
- * - Cases card (master cases-list-card.js:41-79, C23, C26, D-38): one entry per dispute; Closed in the execution
- *   period; in the commit and vote periods the case is judged by every seat of the account in the current round
- *   (highest round by number). Vote Pending when any of those seats still needs its step: in the commit period no
- *   commit (a committed seat is done, D-38), in the vote period no vote (a committed seat not revealed is Vote
- *   Pending); every other case is Active, so is a case where the account holds no seat of the current round. Next
- *   voting deadline = the soonest current-period deadline of the Vote Pending cases. Ongoing Cases judges the same
- *   seats (below).
+ * - Cases card (C23, C26, D-38): one entry per dispute; Closed in the execution period; in the commit and vote periods
+ *   the case is judged by every seat of the account in the current round (highest round by number). Vote Pending when
+ *   any of those seats still needs its step: in the commit period no commit (a committed seat is done, D-38), in the
+ *   vote period no vote (a committed seat not revealed is Vote Pending); every other case is Active, so is a case where
+ *   the account holds no seat of the current round. Next voting deadline = the soonest current-period deadline of the
+ *   Vote Pending cases. Ongoing Cases judges the same seats (below).
  * - Ongoing Cases (D-48, C7): every case not in the execution period. A case needs action when voteStatus (core/vote-
  *   state.ts) gives commit, reveal or vote with a seat left to send; a commit sent counts as done in the commit period
  *   (D-38), and a hidden-court seat with no commit in the vote period cannot act. Order: the cases that need action
  *   first, then the others; inside each group the soonest current-period deadline first, a case without one last; equal
  *   deadlines: the higher case number first. The card shows the first ONGOING_CARD_LIMIT.
- * - Case results (D-40, C5): outside the execution period master's figures (case-card.js:182-199): Coherence Reward
- *   = sum over rounds of seats x totalFeesForJurors / votesLengths (integer division per round), stake locked = sum of
- *   seats x tokensAtStakePerJuror. In the execution period: pending while the dispute has fewer shifts than seats of
- *   the account, else the result: the sum of its shifts' ETHAmount and tokenAmount (a shift of 0 and 0 counts as paid).
+ * - Case results (D-40, C5): outside the execution period the previous app's figures: Coherence Reward = sum over
+ *   rounds of seats x totalFeesForJurors / votesLengths (integer division per round), stake locked = sum of seats x
+ *   tokensAtStakePerJuror. In the execution period: pending while the dispute has fewer shifts than seats of the
+ *   account, else the result: the sum of its shifts' ETHAmount and tokenAmount (a shift of 0 and 0 counts as paid).
  * parseDraws, parseShifts and caseFigures take unchecked input: they return undefined for an input that breaks their
  * rules and never throw. The other functions take the values those return and core/dashboard.ts's decoded chain
  * reads, and do not check them again.
  *
  * Exports and their consumers: core/dashboard.ts (every function); nativeCoin: the Coherence Rewards card and the case
- * cards' unit (P28, master get-token-symbol.js:19-24, C16); COUNT_UNVOTED_ROUNDS and ONGOING_CARD_LIMIT: re-exported
- * by core/index.ts for the Voting Performance and Ongoing Cases cards. The rest is internal to core (tests and the
- * oracle compare them with master's code).
+ * cards' unit (P28, C16); COUNT_UNVOTED_ROUNDS and ONGOING_CARD_LIMIT: re-exported by core/index.ts for the Voting
+ * Performance and Ongoing Cases cards. The rest is internal to core (tests and the oracle compare them with the
+ * previous app's code).
  */
 
 /** D-39 switch: true = a paid round where no seat of the account voted counts, as not coherent. */
 export const COUNT_UNVOTED_ROUNDS: boolean = true;
 
-/** Cards the Ongoing Cases card shows (master ongoing-cases-card.js:157, D-48). */
+/** Cards the Ongoing Cases card shows (D-48). */
 export const ONGOING_CARD_LIMIT = 3;
 
-/** Master's native coin symbols (get-token-symbol.js:19-24). */
+/** The native coin symbol of a chain. */
 export function nativeCoin(chainId: CourtChainId): "ETH" | "xDAI" | "sETH" {
   return chainId === 100 || chainId === 10200 ? "xDAI" : chainId === 11155111 ? "sETH" : "ETH";
 }
@@ -233,7 +232,7 @@ export function countRounds(
   return { coherentRounds, countedRounds };
 }
 
-/** Master's `(coherent / total).toFixed(2) * 100`, and 0 with nothing counted (performance-card.js:57). */
+/** The previous app's `(coherent / total).toFixed(2) * 100`, and 0 with nothing counted. */
 export function performancePercent(coherentRounds: number, countedRounds: number): number {
   return countedRounds > 0 ? Number((coherentRounds / countedRounds).toFixed(2)) * 100 : 0;
 }
@@ -316,9 +315,8 @@ export function casesCard(cases: readonly CaseFacts[]): CasesCard {
 
 export interface OngoingEntry {
   readonly facts: OpenCase;
-  /** Master's status line (ongoing-cases-card.js:92-132): `voting` in the commit and vote periods with a seat of the
-   * current round, `appealed` in those periods with seats of earlier rounds only, `pending` in the evidence and appeal
-   * periods. */
+  /** The previous app's status line: `voting` in the commit and vote periods with a seat of the current round,
+   * `appealed` in those periods with seats of earlier rounds only, `pending` in the evidence and appeal periods. */
   readonly stage: "voting" | "appealed" | "pending";
   /** The step the account must take now (D-48), null when there is none. */
   readonly action: VoteAction | null;
@@ -383,7 +381,7 @@ export interface CaseRounds {
 }
 
 export type CaseFigures =
-  /** Before the execution period: master's figures. `coherenceReward` is the least a coherent seat gets. */
+  /** Before the execution period: the previous app's figures. `coherenceReward` is the least a coherent seat gets. */
   | { readonly kind: "estimate"; readonly coherenceReward: bigint; readonly atStake: bigint }
   /** Execution period, some seat of the account has no shift yet. */
   | { readonly kind: "pending"; readonly seats: number; readonly shifts: number }

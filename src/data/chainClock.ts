@@ -9,8 +9,8 @@ export interface ChainClock {
 
 /**
  * Chain time from the latest block's timestamp, read through core's read client (the chain's configured RPC). Device
- * time until a chain's first sample and after a failed one. A sample lags real time by up to one block interval. It
- * samples only when asked: no polling.
+ * time until a chain's first sample and after a failed one. A sample's offset is the returned block's timestamp minus
+ * the device time when the answer arrives. It samples only when asked: no polling.
  */
 export function createChainClock(config: CourtConfig): ChainClock {
   const offsets = new Map<number, number>();

@@ -5,8 +5,6 @@ import { DEFAULT_IPFS_GATEWAY, fetchFile, isContentAddressed, isSafeNavigationUr
 
 const config: CourtConfig = { rpcUrls: {}, contracts: {}, ipfsGateway: DEFAULT_IPFS_GATEWAY };
 
-// ---- Master's src/utils/ipfs.test.js, vectors verbatim; toHttpUrl now takes the config that holds the gateway.
-
 //Mainnet General Court policy
 const CID_V0 = "Qmd1TMEbtic3TSonu5dfqa5k3aSrjxRGY8oJH3ruGgazRB";
 
@@ -290,7 +288,7 @@ describe("toHttpUrl and the gateway setting", () => {
     expect(toHttpUrl(noGateway, " ")).toBeUndefined();
   });
 
-  it("keeps master's quirks: a non-IPFS string still maps to the gateway; only lowercase http(s) is absolute", () => {
+  it("keeps the previous app's quirks: a non-IPFS string still maps to the gateway; only lowercase http(s) is absolute", () => {
     expect(toHttpUrl(config, "whatever")).toBe(`${DEFAULT_IPFS_GATEWAY}/ipfs/whatever`);
     expect(toHttpUrl(config, "HTTPS://example.com")).toBe(`${DEFAULT_IPFS_GATEWAY}/ipfs/HTTPS://example.com`);
     expect(toHttpUrl(config, "Qmtooshort/file.json")).toBe(`${DEFAULT_IPFS_GATEWAY}/ipfs/Qmtooshort/file.json`);
@@ -300,13 +298,13 @@ describe("toHttpUrl and the gateway setting", () => {
     expect(toHttpUrl(config, `/ipfs/${CID_V0}/../../ipns/x`)).toBe(`${GATEWAY_URL}/../../ipns/x`);
   });
 
-  it("is master's value as the app default", () => {
+  it("is https://cdn.kleros.link", () => {
     expect(DEFAULT_IPFS_GATEWAY).toBe("https://cdn.kleros.link");
   });
 });
 
 describe("isSafeNavigationUrl", () => {
-  it("accepts https URLs only, as master's src/utils/urlValidation.js", () => {
+  it("accepts https URLs only", () => {
     expect(isSafeNavigationUrl("https://cdn.kleros.link/ipfs/x")).toBe(true);
     expect(isSafeNavigationUrl(" https://curate.kleros.io ")).toBe(true);
     expect(isSafeNavigationUrl("HTTPS://EXAMPLE.COM")).toBe(true);
@@ -356,9 +354,7 @@ describe("fetchFile", () => {
     expect(await fetchFile("u")).toEqual({ status: 200, data: "" });
   });
 
-  it("decodes the body as master's XHR responseText does: byte-order mark, then Content-Type charset, then UTF-8", async () => {
-    // Expected values: master's axios.get (axios 1.5.1, XHR adapter) run in headless Chromium, Firefox and WebKit on
-    // the same bytes and headers.
+  it("decodes the body as XHR responseText does: byte-order mark, then Content-Type charset, then UTF-8", async () => {
     const text = '{"name":"Corte Española","summary":"ñ €"}';
     const policy = { name: "Corte Española", summary: "ñ €" };
     const utf16le = (s: string) =>
@@ -410,7 +406,7 @@ describe("fetchFile", () => {
   });
 
   describe("per-file byte cap (T22#2)", () => {
-    // 24 MiB: at least 10x the largest file the lab's real-data case-file runs fetched (2,097,849 bytes as a CAR).
+    // 24 MiB: at least 10x the largest real file a case-file load fetched (2,097,849 bytes as a CAR).
     const CAP = 24 * 1024 * 1024;
     const MiB = new Uint8Array(1024 * 1024).fill(0x61);
 
@@ -450,7 +446,7 @@ describe("fetchFile", () => {
     });
   });
 
-  it("resolves any 2xx, so the caller can refuse what is not 200 as master does", async () => {
+  it("resolves any 2xx, so the caller can refuse what is not 200", async () => {
     answer("{}", 206);
     expect(await fetchFile("u")).toEqual({ status: 206, data: {} });
     answer("", 204);

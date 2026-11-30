@@ -13,7 +13,7 @@ import type { QueuedStake, StakingCourt, StakingRead } from "./staking.ts";
  * the applied stake and the ExtraViews stake; and this account's pending queued set-stakes.
  *
  * - One block: eth_blockNumber (uncached), then every call at that block, in Multicall3 aggregate3 bundles (viem
- *   multicall, stock): the totals; the requested court's existence probe in a bundle of its own (phase(), then
+ *   multicall): the totals; the requested court's existence probe in a bundle of its own (phase(), then
  *   courts(id)); the queue scan; the per-court values. All or nothing: any failed request or call is `read-failed`,
  *   never a 0 (P21). The one exception is the probe: courts(id) failing while phase() succeeds in the same bundle is a
  *   court KlerosLiquid does not have (`missingCourts`).

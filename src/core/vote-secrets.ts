@@ -7,25 +7,25 @@ import { toIpfsPath } from "./ipfs.ts";
  * What the vote flow keeps in the browser, and the two hashes it sends: the salt and the commit. Pure functions over a
  * storage passed in; every result is a value (no function here throws).
  *
- * M-CUT (both directions with the app in production today, origin/master 6df637a): the salt message, its storage
- * key `<EIP-55 account>-<message>`, the salt keccak256(encodePacked(bytes signature, uint256 disputeId, uint256
- * round)) and the committed vote's key `@kleros/court/<EIP-55 account>/<disputeId>/vote` (JSON) are today's. Keys are
+ * M-CUT (both directions with the previous app, commit 6df637a): the salt message, its storage key `<EIP-55
+ * account>-<message>`, the salt keccak256(encodePacked(bytes signature, uint256 disputeId, uint256 round)) and the
+ * committed vote's key `@kleros/court/<EIP-55 account>/<disputeId>/vote` (JSON) are the previous app's. Keys are
  * written in the EIP-55 form and read in any letter case: the exact EIP-55 key first, then the all-lowercase key, then
  * any other stored key equal to it ignoring case, in storage order; a stored value that does not parse is skipped
  * (treated as missing).
  * - Salt secret (C1): a stored secret is used as found when it is 0x followed by an even number of hex digits (either
  *   case); anything else counts as missing (a new signature is asked).
  * - Commit (M-R3): keccak256(encodePacked(uint256 choice, uint256 salt)) over bigints only.
- * - Stored vote (C16): read through parseRuling (decimal text, the number 0, 0x + hex); written in today's form for
- *   that answer: decimal text for an option, Refuse or a reserved answer; 0x + 64 lowercase hex digits for a
- *   multiple-select set and typed answers. Written right before the commit request and when a recovery finds the
- *   value; never removed.
+ * - Stored vote (C16): read through parseRuling (decimal text, the number 0, 0x + hex); written in the previous app's
+ *   form for that answer: decimal text for an option, Refuse or a reserved answer; 0x + 64 lowercase hex digits for a
+ *   multiple-select set and typed answers. Written right before the commit request and when a recovery finds the value;
+ *   never removed.
  * - Commit record (C2, S-B-freeze): `@@kleros/court/commit-record/v1/<chainId>/<EIP-55 account>/<disputeId>/<round>`,
  *   JSON {v: 1, caseFileUri (the /ipfs/ path of the case file the options came from), bindingStatus, realityQuestionId
  *   (registry Reality disputes)}, written once a commit is confirmed.
- * - Derived key (M-CUT, C1; master src/temp/web3-derive-account.js): the message verbatim, its storage key
- *   `<EIP-55 account>-<message>`; a stored secret is used as found when it is 0x followed by at least one byte of hex
- *   digits (the key is keccak256 of the secret, so an empty secret is never one); anything else counts as missing.
+ * - Derived key (M-CUT, C1): the message verbatim, its storage key `<EIP-55 account>-<message>`; a stored secret is
+ *   used as found when it is 0x followed by at least one byte of hex digits (the key is keccak256 of the secret, so an
+ *   empty secret is never one); anything else counts as missing.
  * - Justification draft (M-CUT): `@kleros/court/<chainId>/<EIP-55 account>/<disputeId>/justification-draft`,
  *   the text as typed (not JSON); an empty text removes the key; read in any letter case.
  * - Storage (C19): a missing storage or a failed write is a warning value; it never stops a reveal, and stops a commit
@@ -50,11 +50,11 @@ import { toIpfsPath } from "./ipfs.ts";
  * readStoredDerivedSecret, writeDerivedSecret, isDerivedSecretShape, derivedKeyStorageKey, justificationDraftKey.
  */
 
-/** The salt signature message, verbatim (master case-details-card.jsx VOTE_COMMIT_SALT_KEY). */
+/** The previous app's salt signature message, verbatim. */
 export const SALT_MESSAGE =
   "Please sign this message to secure your vote. This is unrelated from your main Ethereum account and will not be able to send any transactions.";
 
-/** The derived-key signature message, verbatim (master src/temp/web3-derive-account.js derivedAccountKey). */
+/** The previous app's derived-key signature message, verbatim. */
 export const DERIVED_KEY_MESSAGE =
   "To keep your data safe and to use certain features of Kleros, we ask that you sign these messages to create a secret key for your account. This key is unrelated from your main Ethereum account and will not be able to send any transactions.";
 
@@ -361,7 +361,7 @@ export function writeCommitRecord(
   }
 }
 
-/** The commit record of the account's commit in that round, when one parses (old-app commits have none). */
+/** The account's commit record for that round, when one parses (commits made in the previous app have none). */
 export function readCommitRecord(
   storage: VoteStorage | undefined,
   chainId: unknown,

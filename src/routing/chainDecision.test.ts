@@ -8,18 +8,6 @@ import {
   type RouteKind,
 } from "./chainDecision.ts";
 
-const ROUTE_KINDS: readonly RouteKind[] = [
-  "home",
-  "email-confirmation",
-  "courts",
-  "cases",
-  "case",
-  "invalid-case",
-  "tokens",
-  "convert",
-  "not-found",
-  "outside",
-];
 const NAVIGATIONS: readonly Navigation[] = ["arrival", "history-move", "wallet-change"];
 
 const PAGE: CourtChainId = 1;
@@ -50,7 +38,7 @@ const OTHER_COURT_CHAIN: Readonly<Record<RouteKind, Readonly<Record<Navigation, 
 const pageChainOf = (route: RouteKind) => (route === "outside" ? undefined : PAGE);
 
 describe("the chain decision, for every page, wallet and way of reaching the page", () => {
-  for (const route of ROUTE_KINDS) {
+  for (const route of Object.keys(OTHER_COURT_CHAIN) as RouteKind[]) {
     for (const navigation of NAVIGATIONS) {
       const decide = (wallet: DecisionWallet) =>
         chainDecision({ route, pageChain: pageChainOf(route), wallet, navigation });

@@ -19,16 +19,16 @@ import { callWallet, chainCheck, walletAccount, within, type WalletError } from 
 /**
  * The case header's Pass Period and Execute Ruling sends (KlerosLiquid passPeriod(id) and executeRuling(id)): a plan
  * (no wallet), then the send, every outcome a value (P2). The session, the lock and the receipt watch are
- * core/staking-send.ts's (one StakeSession per page serves the stake, token and period sends; every one of them holds
- * the one lock of its chain and account, so a second send there is `in-flight` and sends nothing until the first
+ * core/staking-send.ts's (one StakeSession per page serves the stake, token, period and claim sends; every one of them
+ * holds the one lock of its chain and account, so a second send there is `in-flight` and sends nothing until the first
  * ends); the wallet interface, the bounded wallet call and the chain check are core/vote.ts's.
  *
- * - planPeriodAction: master's header rule (src/containers/case.js:82-95, :177-200; core/dispute.ts showPassPeriod):
- *   in the execution period, not ruled = Execute Ruling; in periods 0-3, Pass Period once more than an hour has passed
- *   since the period's end; ruled = no button.
+ * - planPeriodAction: the previous app's header rule (core/dispute.ts showPassPeriod): in the execution period, not
+ *   ruled = Execute Ruling; in periods 0-3, Pass Period once more than an hour has passed since the period's end; ruled
+ *   = no button.
  * - sendPeriodAction, in order: the plan's account is the wallet's; the lock; a fresh disputes(id) (and, for Pass
  *   Period, getSubcourt(court).timesPerPeriod of the dispute's court now) right before any wallet request: a period,
- *   period start or ruled flag other than the plan's = `state-changed`, master's rule now false (Pass Period: the
+ *   period start or ruled flag other than the plan's = `state-changed`, the header rule now false (Pass Period: the
  *   court's period length changed) = `not-due`, nothing sent either way; the wallet's chain right before the request;
  *   the transaction; its receipt, watched until confirmTimeoutMs (none = `pending`, check again; status 0 =
  *   `reverted`); then the outcome at the receipt's block from disputes(id): `advanced` (Pass Period: a later period
@@ -74,8 +74,8 @@ export type PeriodPlanResult =
   | { readonly ok: true; readonly plan: PeriodPlan }
   | {
       readonly ok: false;
-      /** `ruled`: the ruling is executed (master shows Resolved); `not-due`: master's rule shows no button yet;
-       * `invalid-request`: not a request this function can read. */
+      /** `ruled`: the ruling is executed; `not-due`: the header rule shows no button yet; `invalid-request`: not a
+       * request this function can read. */
       readonly error: "ruled" | "not-due" | "invalid-request";
     };
 
@@ -83,7 +83,7 @@ const isUint = (value: unknown): value is bigint => typeof value === "bigint" &&
 const isPeriod = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= Period.evidence && value <= Period.execution;
 
-/** The button master's header shows for this dispute now (see the module comment). Never throws. */
+/** The button the header shows for this dispute now (see the module comment). Never throws. */
 export function planPeriodAction(request: PeriodPlanRequest): PeriodPlanResult {
   try {
     const { chainId, account, disputeId, dispute, timesPerPeriod, nowMs } = request;
@@ -118,7 +118,7 @@ export function planPeriodAction(request: PeriodPlanRequest): PeriodPlanResult {
 }
 
 /** The send in flight for this chain and account, if any, whatever its action: the same value as stakeInFlight (one
- * lock for every staking, token and period send). */
+ * lock for every staking, token, period and claim send). */
 export function periodActionInFlight(
   session: StakeSession,
   chainId: unknown,
@@ -141,7 +141,7 @@ export type PeriodSendError =
   | "read-failed"
   /** The fresh read differs from the plan (another send moved the period or executed the ruling): nothing sent. */
   | "state-changed"
-  /** Master's rule shows no Pass Period button on the fresh read: nothing sent. */
+  /** The header rule shows no Pass Period button on the fresh read: nothing sent. */
   | "not-due"
   /** The wallet is on another chain: nothing sent. */
   | "wrong-chain"
@@ -222,7 +222,7 @@ type Checked =
       readonly state: DisputeReadResult;
     };
 
-/** The fresh read and master's rule on it, right before the wallet request. */
+/** The fresh read and the header rule on it, right before the wallet request. */
 async function freshCheck(session: StakeSession, config: CourtConfig, plan: PeriodPlan): Promise<Checked> {
   const state = await readState(config, plan.chainId, plan.disputeId);
   if (!state.ok) return { ok: false, error: "read-failed", state };

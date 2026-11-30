@@ -17,8 +17,8 @@ const APP_CSP_MODULE = fileURLToPath(new URL("../src/routing/headers/appCsp.ts",
 
 /**
  * Fills the app's policy into the built `_headers`, from the build's settings (the `.env` files of `envDir` and the
- * process environment, through `loadEnv`, as the app's own settings are read). Every failure names the setting, never
- * its value, and fails the build: no headers file ships without the policy.
+ * process environment, through `loadEnv`, as the app's own settings are read). A setting that fails is named, never its
+ * value. Every failure fails the build: no headers file ships without the policy.
  */
 export function headers(): Plugin {
   let outDir: string | undefined;

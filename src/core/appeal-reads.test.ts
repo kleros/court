@@ -38,27 +38,18 @@ import {
   type AppealChain,
 } from "./testing/appeal-fixture.ts";
 
-// Fake code stands for each recognised family, as in master's src/temp/appeal-display-reads.test.js (origin/master
-// 6df637a): the real code hashes are tested in appeal-rules.test.ts. The oracle's flow vectors use the same table.
+// Fake code stands for each recognised family: the real code hashes are tested in appeal-rules.test.ts. The oracle's
+// flow vectors use the same table.
 vi.mock("./appeal-families.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./appeal-families.ts")>();
   const { appealOracle: oracle } = await import("./testing/appeal-oracle.ts");
   return { ...actual, RECOGNISED_CODE: oracle.fakeTable };
 });
 
-// Ports (master's file -> here):
-// - appeal-display-reads.test.js: every fetchExecutedRuling and fetchAppealRules test is an oracle flow vector below
-//   (master's own outcome and requests, replayed), and the cache and request-count assertions are ported on the fake
-//   chain with these named differences: C7 (nothing is kept across page sessions, so master's stored entry has no
-//   counterpart; in the same session an applied ruling from a full read needs no request; the funding confirmation is
-//   never kept), P21 (a failed rules read is an error, not "unknown").
-// - use-appeal-display.test.js (hook gates): "reads nothing before execution", "never a stale value" (each call returns
-//   its own result; identical calls in flight share one read), "known deadline", "unknown", "nothing outside the
-//   appeal period"; P21 as above.
-// - dispute-timeline.test.js (deadline rules): the countdown, "concluded", "same time = nothing", "general note",
-//   "extension after the end" are deadline values here (C13: bigint, the clock is the page's; C6/D-33: a call with a
-//   longer appeal period gives the later deadline); hiding the notice at the period's end and the countdown text are
-//   the page's (C11); a start that is not a number cannot be passed (C13).
+// Rules these tests hold:
+// - Deadlines (C13: bigint, the clock is the page's; C6/D-33: a call with a longer appeal period gives the later
+//   deadline); hiding the notice at the period's end and the countdown text are the page's (C11); a start that is not a
+//   number cannot be passed (C13).
 
 const ARBITRABLE = appealOracle.meta.addresses.arbitrable as Address;
 const CLONE_TARGET = appealOracle.meta.addresses.cloneTarget as Address;
@@ -70,15 +61,11 @@ const DAY_BLOCKS = 7200;
 const MAX_UINT = (1n << 256n) - 1n;
 const PREFIX = "@@kleros/court/executed-ruling/v2";
 
-const rulingLog = (
-  block: number,
-  ruling: bigint | number,
-  options: { chainId?: 1 | 100; disputeId?: number; logIndex?: number } = {},
-) =>
+const rulingLog = (block: number, ruling: bigint | number, options: { disputeId?: number; logIndex?: number } = {}) =>
   rawLog(
     ARBITRABLE,
     block,
-    [TOPICS.Ruling, word(ARBITRATORS[options.chainId ?? 1]), word(options.disputeId ?? 7)],
+    [TOPICS.Ruling, word(ARBITRATORS[1]), word(options.disputeId ?? 7)],
     word(ruling),
     options.logIndex ?? 0,
   );
@@ -143,8 +130,12 @@ function curateLightCalls(hasPaid: readonly [boolean, boolean, boolean]) {
     ]),
   };
 }
-const curateLightChain = (hasPaid: readonly [boolean, boolean, boolean], logs = [rulingLog(EXECUTION_BLOCK + 2, 1)]) =>
-  appealChain({ logs, code: { [ARBITRABLE]: CLONE_CODE, [CLONE_TARGET]: "0xa3" }, calls: curateLightCalls(hasPaid) });
+const curateLightChain = (hasPaid: readonly [boolean, boolean, boolean]) =>
+  appealChain({
+    logs: [rulingLog(EXECUTION_BLOCK + 2, 1)],
+    code: { [ARBITRABLE]: CLONE_CODE, [CLONE_TARGET]: "0xa3" },
+    calls: curateLightCalls(hasPaid),
+  });
 
 const multiplierCalls = (value: bigint) =>
   answers(parseAbi(["function loserAppealPeriodMultiplier() view returns (uint256)"]), [

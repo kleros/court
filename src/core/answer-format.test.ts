@@ -11,9 +11,8 @@ import {
   type AnswerOptions,
 } from "./answer-format.ts";
 
-// Encoding vectors are master's src/helpers/reality-answer-format.test.js (recorded from reality-eth-lib 3.4.6) and
-// src/temp/answer-string.test.js (origin/master 6df637a), read as rulings (answer + 1, the value a vote sends), plus
-// the vote form's own steps (src/components/case-details-card.jsx) and the rules A1, A2, A6, M-A1..M-A4, M-R2, T04#1.
+// Encoding vectors recorded from reality-eth-lib 3.4.6, read as rulings (answer + 1, the value a vote sends), plus the
+// vote form's own steps and the rules A1, A2, A6, M-A1..M-A4, M-R2, T04#1.
 
 const MAX = (1n << 256n) - 1n;
 const ATS_KEY = `0x${"F".repeat(64)}`;
@@ -313,7 +312,7 @@ describe("answerOptions", () => {
   });
 });
 
-describe("encodeAnswer: master's vectors as rulings", () => {
+describe("encodeAnswer: the recorded vectors as rulings", () => {
   it("scales a uint by 10^precision", () => {
     expect(send(UINT18, { kind: "number", text: "0" })).toBe(1n);
     expect(send(UINT18, { kind: "number", text: "1" })).toBe(0xde0b6b3a7640001n);
@@ -550,7 +549,7 @@ describe("checkRuling", () => {
   });
 });
 
-describe("decodeRuling: master's vectors", () => {
+describe("decodeRuling: the recorded vectors", () => {
   it("reads ruling 0 as Refuse whether given as '0', 0 or 0n", () => {
     for (const ruling of ["0", 0, 0n, "0x0"])
       expect(decodeRuling(UINT18, ruling)).toEqual({ kind: "refuse", ruling: 0n, label: REFUSE_LABEL });
@@ -807,7 +806,7 @@ describe("answer formats return values for any input", () => {
   });
 });
 
-describe("decimal trim: linear, same results", () => {
+describe("decimal trim: linear time", () => {
   it("refuses 2,000,000 fraction zeros then a 1 at precision 18, within the test timeout", () => {
     const options = answerOptions({ type: "uint", precision: 18 }, { reality: false });
     expect(encodeAnswer(options, { kind: "number", text: `0.${"0".repeat(2_000_000)}1` }, MAX)).toEqual({
@@ -816,7 +815,7 @@ describe("decimal trim: linear, same results", () => {
     });
   });
 
-  it("keeps trailing-zero handling: 1.500 at precision 3 is 1.5, 2.000 is 2", () => {
+  it("trims trailing zeros: 1.500 at precision 3 is 1.5, 2.000 is 2", () => {
     const options = answerOptions({ type: "uint", precision: 3 }, { reality: false });
     expect(encodeAnswer(options, { kind: "number", text: "1.500" }, MAX)).toMatchObject({
       ok: true,

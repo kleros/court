@@ -26,9 +26,9 @@ import {
 import { atlasOracle as oracle } from "./testing/atlas-oracle.ts";
 import { fakeClock, memoryStorage, recordingWallet } from "./testing/vote-fixture.ts";
 
-// Master's own code (testing/atlas-oracle.ts: atlas-api.js run as it is under axios 1.5.1, the popover's and the
-// confirmation screen's rules) and ours on the same inputs: on every row, ours agrees with master's value on what the
-// test compares.
+// The previous app's own code (testing/atlas-oracle.ts: atlas-api.js run as it is under axios 1.5.1, the popover's and
+// the confirmation screen's rules) and ours on the same inputs: on every row, ours agrees with the previous app's value
+// on what the test compares.
 
 const { meta } = oracle;
 const ACCOUNT = meta.account as Address;
@@ -65,7 +65,7 @@ const loaded = (email: string | null) =>
 const SITE = { host: "court.example", origin: "https://court.example" };
 
 describe("oracle fixture", () => {
-  it("was generated from master 6df637a with master's library versions", () => {
+  it("was generated from commit 6df637a with that commit's library versions", () => {
     expect(meta.master).toBe("6df637a");
     expect(meta.libraries).toEqual({ axios: "1.5.1", "async-validator": "1.11.5" });
   });
@@ -73,7 +73,7 @@ describe("oracle fixture", () => {
 
 describe("requests", () => {
   it.each(oracle.signIns)(
-    "the sign-in's nonce and login requests and its message equal master's ($name)",
+    "the sign-in's nonce and login requests and its message equal the previous app's ($name)",
     async (vector) => {
       const { atlas, session, storage } = setup(
         [data({ nonce: meta.nonce }), data({ login: { accessToken: TOKEN } })],
@@ -95,7 +95,7 @@ describe("requests", () => {
     },
   );
 
-  it("GetUser, AddUser, UpdateEmail, deleteUser and ConfirmEmail are sent with master's bytes and headers", async () => {
+  it("GetUser, AddUser, UpdateEmail, deleteUser and ConfirmEmail are sent with the previous app's bytes and headers", async () => {
     const byOp = Object.fromEntries(oracle.requests.map((request) => [request.op, request]));
     const ops = ["GetUser", "AddUser", "UpdateEmail", "deleteUser", "ConfirmEmail"];
     const { atlas, session, storage } = setup(ops.map((op) => ({ body: byOp[op]?.answer })));
@@ -138,7 +138,7 @@ describe("requests", () => {
 });
 
 describe("the login answer", () => {
-  it.each(oracle.loginReplies)("a login answer of $name: signed in is $signedIn, as on master", async (vector) => {
+  it.each(oracle.loginReplies)("a login answer of $name: signed in is $signedIn", async (vector) => {
     const login =
       typeof vector.login === "string"
         ? withToken(vector.login)
@@ -158,7 +158,7 @@ describe("the login answer", () => {
 });
 
 describe("the stored sign-in", () => {
-  it.each(oracle.tokenCases)("the stored sign-in ($name): signed in is $signedIn, as on master", (vector) => {
+  it.each(oracle.tokenCases)("the stored sign-in ($name): signed in is $signedIn", (vector) => {
     const { session, storage } = setup([], vector.now);
     storage.items.set(TOKEN_KEY, "payload" in vector ? token(vector.payload) : vector.raw);
     if (vector.account !== null) storage.items.set(ACCOUNT_KEY, vector.account);
@@ -167,22 +167,19 @@ describe("the stored sign-in", () => {
 });
 
 describe("answers to an authenticated request", () => {
-  it.each(oracle.authErrorReplies)(
-    "a save answered with $name: signed out is $cleared, as on master",
-    async (vector) => {
-      const answer: AtlasAnswer = vector.reply.network
-        ? "network error"
-        : { status: vector.reply.status, body: vector.reply.body };
-      const { session, storage } = setup([answer]);
-      signedIn(storage.items);
-      const result = await saveEmail(session, ATLAS_CONFIG, ACCOUNT, meta.email, loaded("old@example.org"));
-      expect(!storage.items.has(TOKEN_KEY) && !storage.items.has(ACCOUNT_KEY)).toBe(vector.cleared);
-      if (vector.cleared) expect(result).toEqual({ ok: false, error: "signed-out", state: "unknown" });
-      else if ("message" in vector)
-        expect(result).toEqual({ ok: false, error: "refused", message: vector.message, state: "unknown" });
-      else expect(result).toMatchObject({ ok: false, state: "unknown" });
-    },
-  );
+  it.each(oracle.authErrorReplies)("a save answered with $name: signed out is $cleared", async (vector) => {
+    const answer: AtlasAnswer = vector.reply.network
+      ? "network error"
+      : { status: vector.reply.status, body: vector.reply.body };
+    const { session, storage } = setup([answer]);
+    signedIn(storage.items);
+    const result = await saveEmail(session, ATLAS_CONFIG, ACCOUNT, meta.email, loaded("old@example.org"));
+    expect(!storage.items.has(TOKEN_KEY) && !storage.items.has(ACCOUNT_KEY)).toBe(vector.cleared);
+    if (vector.cleared) expect(result).toEqual({ ok: false, error: "signed-out", state: "unknown" });
+    else if ("message" in vector)
+      expect(result).toEqual({ ok: false, error: "refused", message: vector.message, state: "unknown" });
+    else expect(result).toMatchObject({ ok: false, state: "unknown" });
+  });
 
   it("an auth error on the confirmation clears nothing, and the confirmation sends no token", async () => {
     const { atlas, session, storage } = setup([
@@ -196,7 +193,7 @@ describe("answers to an authenticated request", () => {
 });
 
 describe("mutation answers", () => {
-  it.each(oracle.mutationReplies)("$op answering $name: success is $returned, as on master", async (vector) => {
+  it.each(oracle.mutationReplies)("$op answering $name: success is $returned", async (vector) => {
     const { session, storage } = setup([data(vector.data)]);
     signedIn(storage.items);
     const result =
@@ -215,7 +212,7 @@ describe("mutation answers", () => {
 
 describe("the settings read", () => {
   it.each(oracle.userReads.map((vector) => ({ ...vector, read: vector.returned !== null })))(
-    "the settings read ($name): settings read is $read, with master's values",
+    "the settings read ($name): settings read is $read, with the previous app's values",
     async (vector) => {
       const answers: AtlasAnswer[] =
         vector.reply === undefined ? [] : [{ status: vector.reply.status, body: vector.reply.body }];
@@ -249,16 +246,13 @@ describe("the popover's rules", () => {
     ...vector,
     answer: vector.message === null ? "ok" : vector.message === "Please enter your email." ? "required" : "invalid",
   }));
-  it.each(validation)(
-    "the email field answers $answer for a value of length $length, as master's form does",
-    (vector) => {
-      const value = vector.undefinedValue ? undefined : vector.value;
-      expect(validateEmail(value)).toEqual(vector.answer === "ok" ? { ok: true } : { ok: false, error: vector.answer });
-    },
-  );
+  it.each(validation)("the email field answers $answer for a value of length $length", (vector) => {
+    const value = vector.undefinedValue ? undefined : vector.value;
+    expect(validateEmail(value)).toEqual(vector.answer === "ok" ? { ok: true } : { ok: false, error: vector.answer });
+  });
 
   it.each(oracle.cooldown)(
-    "the wait ($name): Save allowed is $canUpdateEmail, $minutesUntilUpdateable minutes left, as on master",
+    "the wait ($name): Save allowed is $canUpdateEmail, $minutesUntilUpdateable minutes left",
     (vector) => {
       const settings: EmailSettings = {
         account: ACCOUNT,
@@ -283,15 +277,10 @@ describe("the popover's rules", () => {
 });
 
 describe("the confirmation link", () => {
-  it.each(oracle.confirmationParams)(
-    "the confirmation link ($name): missing is $missing, as master reads it",
-    (vector) => {
-      const params = parseEmailConfirmation({ search: vector.search, hash: vector.hash });
-      expect(params).toEqual(
-        vector.missing ? { ok: false } : { ok: true, address: vector.address, token: vector.token },
-      );
-    },
-  );
+  it.each(oracle.confirmationParams)("the confirmation link ($name): missing is $missing", (vector) => {
+    const params = parseEmailConfirmation({ search: vector.search, hash: vector.hash });
+    expect(params).toEqual(vector.missing ? { ok: false } : { ok: true, address: vector.address, token: vector.token });
+  });
 
   const outcomes = oracle.confirmationOutcomes.map((vector) => {
     const status = vector.status as { success?: boolean; error?: string };
@@ -304,7 +293,7 @@ describe("the confirmation link", () => {
           : "failed";
     return { ...vector, outcome };
   });
-  it.each(outcomes)("a confirmation answer ($name) is $outcome, as master's screen shows it", async (vector) => {
+  it.each(outcomes)("a confirmation answer ($name) is $outcome", async (vector) => {
     const answer: AtlasAnswer =
       "thrown" in vector ? { body: { errors: [{ message: vector.thrown }] } } : data({ confirmEmail: vector.result });
     const { session } = setup([answer]);

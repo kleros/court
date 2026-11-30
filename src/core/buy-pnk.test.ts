@@ -158,15 +158,15 @@ const quote = (fields: Partial<BuyPnkQuote>): BuyPnkQuote => ({
   ...fields,
 });
 
-describe("checkBuyPnk: master's three rules, strict, in its order", () => {
+describe("checkBuyPnk: three rules, strict, in the previous app's order", () => {
   it("passes an amount above 0, below the liquidity, whose maximum ETH is below the balance", () => {
     expect(checkBuyPnk(quote({}))).toEqual({ ok: true });
   });
-  it("refuses a maximum ETH equal to the balance (strictly below, as today)", () => {
+  it("refuses a maximum ETH equal to the balance (strictly below)", () => {
     expect(checkBuyPnk(quote({ ethBalance: 1005n }))).toEqual({ ok: false, errors: ["insufficient-eth"] });
     expect(checkBuyPnk(quote({ ethBalance: 1006n }))).toEqual({ ok: true });
   });
-  it("refuses an amount equal to the liquidity (strictly below, as today)", () => {
+  it("refuses an amount equal to the liquidity (strictly below)", () => {
     expect(checkBuyPnk(quote({ amount: 1000n * E18 }))).toEqual({ ok: false, errors: ["insufficient-liquidity"] });
   });
   it("lists every failing rule in order", () => {

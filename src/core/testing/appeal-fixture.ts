@@ -3,9 +3,9 @@ import type { CourtConfig } from "../config.ts";
 
 // Test support only (no app code imports it). A fake chain for the appeal reads (block headers at fixed seconds per
 // block, logs with a largest eth_getLogs range, code, storage and eth_call answers), and a transport that replays the
-// requests the oracle recorded from master's code, in order or by request. topic0 values are hashed here from the
-// event signatures (ERC-792 IArbitrable / IArbitrator, the Dispute Resolver's and Reality proxies' RulingFunded), not
-// taken from the code under test.
+// requests the oracle recorded from the previous app's code, in order or by request. topic0 values are hashed here from
+// the event signatures (ERC-792 IArbitrable / IArbitrator, the Dispute Resolver's and Reality proxies' RulingFunded),
+// not taken from the code under test.
 
 export const appealTopics = {
   Ruling: keccak256(toBytes("Ruling(address,uint256,uint256)")),
@@ -65,8 +65,9 @@ export function canonical(value: unknown): string {
 }
 
 /**
- * A transport answering from master's recorded requests. "sequence": the n-th request must equal the n-th recorded one
- * (else it fails and the mismatch is listed); "lookup": a request gets the answer of the first equal recorded one.
+ * A transport answering from the previous app's recorded requests. "sequence": the n-th request must equal the n-th
+ * recorded one (else it fails and the mismatch is listed); "lookup": a request gets the answer of the first equal
+ * recorded one.
  */
 export function replayTransport(recorded: readonly string[], mode: "sequence" | "lookup") {
   const entries = recorded.map((text) => JSON.parse(text) as Recorded);
@@ -96,7 +97,7 @@ export function replayTransport(recorded: readonly string[], mode: "sequence" | 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// A fake chain (master's appeal-display-reads.test.js harness, ported)
+// A fake chain
 
 export interface RawLog {
   readonly address: string;

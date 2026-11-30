@@ -3,10 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CourtConfig } from "./config.ts";
 import { loadEvidence } from "./evidence.ts";
 
-// Expected values are written from master's evidenceFetcher and normalizeEvidenceJSON
-// (src/bootstrap/dataloader.js:412-483) as core/evidence.ts's page rules change them
-// (newest first, one page, item states, the card's fields, the 65,536-byte cap, 6 GETs at a time); a live subgraph and
-// gateway are the lab stage's oracle, not this file's.
+// Expected values follow core/evidence.ts's page rules (newest first, one page, item states, the card's fields, the
+// 65,536-byte cap, 6 GETs at a time).
 
 const GATEWAY = "http://gateway.invalid";
 const SUBGRAPH = "http://subgraph.invalid/1";
@@ -128,7 +126,7 @@ describe("loadEvidence", () => {
     ]);
   });
 
-  it("turns a failed GET into a failed item with master's text, in place", async () => {
+  it("turns a failed GET into a failed item with its error text, in place", async () => {
     const url = (n: number) => `${GATEWAY}/ipfs/${CID_A}/${n}.json`;
     serve(
       [1, 2, 3, 4].map((n) => row(`/ipfs/${CID_A}/${n}.json`, ALICE, `${1700000000 + n}`)),
@@ -218,7 +216,7 @@ describe("loadEvidence", () => {
     expect(items.map((item) => item.uri)).toEqual(uris.slice(0, 100));
   });
 
-  it("copies a PoH `evidence` field into `fileURI` only when fileURI is not truthy (normalizeEvidenceJSON), keeping the card's fields", async () => {
+  it("copies a PoH `evidence` field into `fileURI` only when fileURI is not truthy, keeping the card's fields", async () => {
     const bodies = [
       { name: "PoH", evidence: "/ipfs/QmPoH/video.mp4" },
       { name: "both", evidence: "/ipfs/QmE", fileURI: "/ipfs/QmF" },
@@ -260,7 +258,7 @@ describe("loadEvidence", () => {
     expect(await loadEvidence(config, 1, 7n)).toEqual([]);
   });
 
-  it("rejects when the list cannot be read, as master's fetcher throws into SWR", async () => {
+  it("rejects when the list cannot be read", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof globalThis.fetch>(async () => Response.json({ data: { dispute: null } })),

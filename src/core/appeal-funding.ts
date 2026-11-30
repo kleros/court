@@ -15,15 +15,14 @@ import {
 
 /**
  * The funding of a dispute's last round, read only after execution and only when the applied ruling differs from the
- * court's: master's 13 funding readers (src/temp/appeal-display-reads.js:77-368, origin/master 6df637a) with master's
- * checks per reader. Each returns the rulings fully funded in the round the arbitrable's rule() used; a failed check is
- * unreadable (`unexpected` with master's name for it), never "nobody funded". Function fragments are master's
- * human-readable ones, copied verbatim and parsed with viem; outputs are read by position. Every call is at the latest
- * block.
+ * court's: 13 funding readers with the previous app's checks per reader. Each returns the rulings fully funded in the
+ * round the arbitrable's rule() used; a failed check is unreadable (`unexpected` with the previous app's name for it),
+ * never "nobody funded". Function fragments are the previous app's human-readable ones, copied verbatim and parsed with
+ * viem; outputs are read by position. Every call is at the latest block.
  *
  * Exports (internal; not re-exported by core/index.ts):
  * - FUNDING_READERS, FundingInput, FundingReader: core/appeal-reads.ts readExecutedRuling (decision box 06.12).
- * - FUNDING_FRAGMENTS: the fragment test (selectors against master's, as ethers computes them).
+ * - FUNDING_FRAGMENTS: the fragment test (selectors against the previous app's, as ethers computes them).
  * - pohV2Slots: the PoH v2 slot test.
  */
 
@@ -48,7 +47,7 @@ const TOPICS = {
   Dispute: keccak256(toBytes("Dispute(address,uint256,uint256,uint256)")),
 };
 
-/** Requests or challenges walked back from the newest to find the dispute's (master's MAX_WALK). */
+/** Requests or challenges walked back from the newest to find the dispute's (the previous app's bound). */
 const MAX_WALK = 16;
 
 function check(condition: boolean, what: string): void {

@@ -2,8 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
 import { ANSWERED_TOO_SOON } from "./reality-safe-question.ts";
 
-// Vectors from master's src/temp/reality-ruling-options.test.js and dataloader.test.js Reality block (origin/master
-// 6df637a), with synthetic questions, plus the A1 cap, M-A3, the reason codes, the options source and S-B2.
+// Synthetic questions, the A1 cap, M-A3, the reason codes, the options source and S-B2.
 
 const D = "␟";
 const RESERVED = { [ANSWERED_TOO_SOON]: "Answered Too Soon" };

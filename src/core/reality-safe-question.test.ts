@@ -7,10 +7,9 @@ import {
   safePopulatedJSONForTemplate,
 } from "./reality-safe-question.ts";
 
-// Vectors from master's src/temp/reality-safe-question.test.js (origin/master 6df637a), with synthetic questions in
-// place of on-chain ones, plus the A1 cap, the M-A3 precision rule and the reason codes of this piece. naivePopulate
-// below is the comparison render of core/reality-ruling-options.ts (every placeholder replaced by its parameter as
-// written, then JSON.parse), as master's test writes it.
+// Synthetic questions, the A1 cap, the M-A3 precision rule and the reason codes of this module. naivePopulate below is
+// the comparison render of core/reality-ruling-options.ts: every placeholder replaced by its parameter as written, then
+// JSON.parse.
 
 const D = "␟";
 const RESERVED = { [ANSWERED_TOO_SOON]: "Answered Too Soon" };

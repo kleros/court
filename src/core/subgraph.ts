@@ -3,16 +3,16 @@ import type { CourtChainId } from "./chains.ts";
 import type { CourtConfig } from "./config.ts";
 
 /**
- * The queries master sends to the display subgraph (one URL per chain, CourtConfig displaySubgraphUrls, from the
- * REACT_APP_SUBGRAPH_MAINNET_DISPLAY, REACT_APP_SUBGRAPH_GNOSIS_DISPLAY, REACT_APP_SUBGRAPH_CHIADO_DISPLAY and
+ * The queries the previous app sends to the display subgraph (one URL per chain, CourtConfig displaySubgraphUrls, from
+ * the REACT_APP_SUBGRAPH_MAINNET_DISPLAY, REACT_APP_SUBGRAPH_GNOSIS_DISPLAY, REACT_APP_SUBGRAPH_CHIADO_DISPLAY and
  * REACT_APP_SUBGRAPH_SEPOLIA_DISPLAY variables): a juror's draws, a juror's token and ETH shifts, a dispute's evidence
- * list. Same fields and pagination as master (pages of 1000 by `id_gt`, until a page holds fewer than 1000 rows; no
- * `orderBy`, so rows come in the subgraph's default order). Rows are returned as the subgraph gives them: string
- * fields, in returned order, nothing sorted, merged or converted. The address and dispute id (both checked before
- * sending) and the page cursor travel as GraphQL variables, never in the query text; nothing on screen depends on it.
- * Every failure throws: no subgraph URL for the chain, an HTTP error, an answer without `data` (GraphQL errors), an
- * answer without the list; GraphQL errors next to the list are ignored, as on master. What a screen shows on a throw
- * is the page's decision (spec 02.6, 04.3-04.6, 06.1.2).
+ * list. Same fields and pagination as the previous app (pages of 1000 by `id_gt`, until a page holds fewer than 1000
+ * rows; no `orderBy`, so rows come in the subgraph's default order). Rows are returned as the subgraph gives them:
+ * string fields, in returned order, nothing sorted, merged or converted. The address and dispute id (both checked
+ * before sending) and the page cursor travel as GraphQL variables, never in the query text; nothing on screen depends
+ * on it. Every failure throws: no subgraph URL for the chain, an HTTP error, an answer without `data` (GraphQL errors),
+ * an answer without the list; GraphQL errors next to the list are ignored. What a screen shows on a throw is the page's
+ * decision (spec 02.6, 04.3-04.6, 06.1.2).
  * Bounds (C9: T17#4, T01#8): each request, body included, is abandoned after SUBGRAPH_TIMEOUT_MS; a list reads at most
  * SUBGRAPH_PAGE_LIMIT pages; the next page's cursor (the last row's id) must come after the previous one in string
  * order. A request past the time limit, a list that needs more pages, or a cursor that does not advance throws: the
@@ -20,14 +20,12 @@ import type { CourtConfig } from "./config.ts";
  *
  * Exports and the screens that use them:
  * - readDraws(account): My Cases list, tabs and case cards (06.1, 06.2), dashboard Cases card (04.5), Ongoing Cases
- *   card (04.7). Master: src/hooks/use-get-draws.js in containers/cases.js, cases-list-card.js, ongoing-cases-card.js.
+ *   card (04.7).
  * - readDraws(account, disputeId): case page header (PNK locked, phase and deadline, Pass Period, Execute Ruling,
  *   too-old check: 06.3, 06.4) and the vote panel's drawn/vote state (06.11, 07.1), which also gates the evidence
- *   ruling pill (06.8) and round history default (06.10). Master: containers/case.js:62, case-details-card.jsx:234.
- * - readShifts: dashboard Coherence Rewards card (04.3) and Voting Performance card (04.6). Master:
- *   src/hooks/use-get-shifts.js in reward-card.js, performance-card.js.
+ *   ruling pill (06.8) and round history default (06.10).
+ * - readShifts: dashboard Coherence Rewards card (04.3) and Voting Performance card (04.6).
  * - readEvidenceList: case page evidence list (06.8), through loadEvidence (core/evidence.ts) that fetches each file.
- *   Master: the query of src/bootstrap/dataloader.js evidenceFetcher.
  * - Draw, TokenAndETHShift, EvidenceListItem: the rows of the above.
  * - SUBGRAPH_PAGE_LIMIT, SUBGRAPH_TIMEOUT_MS: the bounds above (C9); the tests and the lab proof read them.
  */
@@ -58,7 +56,6 @@ export interface EvidenceListItem {
   readonly creationTime: string;
 }
 
-/** Master's BATCH_SIZE (use-get-draws.js, use-get-shifts.js). */
 const PAGE_SIZE = 1000;
 
 /** Pages one list reads at most (C9): 20,000 rows. */
@@ -84,14 +81,14 @@ const shiftsQuery = `query shifts($address: Bytes!, $lastId: ID!) {
   }
 }`;
 
-/** Master's evidence query as it is (it already uses a variable): no `first`, no pagination. */
+/** The previous app's evidence query as it is, its dispute id a variable: no `first`, no pagination. */
 const evidenceQuery = `query getDispute($id: String!) {
   dispute(id: $id) { evidenceGroup { evidence { URI sender creationTime } } }
 }`;
 
 /**
- * The account's draws, every page, in returned order; with `disputeId`, only that dispute's. Master reads with
- * 0x000…0 when no wallet is connected (02.9); callers pass that address the same way.
+ * The account's draws, every page, in returned order; with `disputeId`, only that dispute's. The previous app reads
+ * with 0x000…0 when no wallet is connected (02.9); callers pass that address the same way.
  */
 export async function readDraws(
   config: CourtConfig,
@@ -117,7 +114,7 @@ export async function readShifts(
 
 /**
  * The dispute's evidence list, one request, in returned order. A dispute the subgraph does not have, or one without
- * an evidence group, throws, as master's `res.data.data.dispute.evidenceGroup.evidence` does.
+ * an evidence group, throws.
  */
 export async function readEvidenceList(
   config: CourtConfig,
@@ -137,8 +134,8 @@ export async function readEvidenceList(
 }
 
 /**
- * Master's getBatch: pages of 1000 after the last row's id, starting from "", until a page holds fewer; at most
- * SUBGRAPH_PAGE_LIMIT pages, and each full page's last id must come after the cursor it was asked with (C9).
+ * Pages of 1000 after the last row's id, starting from "", until a page holds fewer; at most SUBGRAPH_PAGE_LIMIT pages,
+ * and each full page's last id must come after the cursor it was asked with (C9).
  */
 async function readPages<Row extends { readonly id: string }>(
   config: CourtConfig,
@@ -166,9 +163,9 @@ async function readPages<Row extends { readonly id: string }>(
 }
 
 /**
- * One GraphQL POST. An answer without `data` throws with its GraphQL errors; errors next to `data` are ignored, as on
- * master. Error messages name the chain, never the URL (a subgraph URL can carry an API key). When the answer and its
- * body have not arrived within SUBGRAPH_TIMEOUT_MS, the request is aborted and this throws.
+ * One GraphQL POST. An answer without `data` throws with its GraphQL errors; errors next to `data` are ignored. Error
+ * messages name the chain, never the URL (a subgraph URL can carry an API key). When the answer and its body have not
+ * arrived within SUBGRAPH_TIMEOUT_MS, the request is aborted and this throws.
  */
 async function post(
   config: CourtConfig,

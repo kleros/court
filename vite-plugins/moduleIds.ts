@@ -29,7 +29,7 @@ export function relativeModuleId(root: string, id: string): string {
 /**
  * Writes the modules of every emitted chunk to MODULE_IDS_FILE under the project root, so scripts/check-bundle.mjs can
  * tell which modules a build shipped by their identity rather than by text that survives minification. The list of an
- * earlier build is deleted when a build starts, so a build that fails leaves none behind.
+ * earlier build is deleted when Vite's build starts.
  */
 export function moduleIds(): Plugin {
   let root = process.cwd();

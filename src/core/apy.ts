@@ -6,9 +6,9 @@ import { contractAddress, type CourtConfig } from "./config.ts";
 import { toHttpUrl } from "./ipfs.ts";
 
 /**
- * The Courts card's APY badge (spec 04.2) by today's rule, with bounds (T29#3). Ethereum and Gnosis only (the chains
- * with reward snapshots); any other chain is `unsupported-chain`. Every value is a JS number and every step is today's
- * floating-point arithmetic in today's order, so the figure is the same to the last bit.
+ * The Courts card's APY badge (spec 04.2) by the previous app's rule, with bounds (T29#3). Ethereum and Gnosis only
+ * (the chains with reward snapshots); any other chain is `unsupported-chain`. Every value is a JS number and every step
+ * is the previous app's floating-point arithmetic in its order, so the figure is the same to the last bit.
  *
  * - Month: the calendar month before the clock's month, in local time (the snapshot files are named by month); when
  *   neither chain's manifest has a file for it, the month before that. Both chains' files of that month count.
@@ -19,7 +19,7 @@ import { toHttpUrl } from "./ipfs.ts";
  * - Total staked of both chains: klerosboard's tokenStaked per chain, else averageTotalStaked of that chain's file of
  *   the month.
  * - APY = share × lastMonthReward × (1 + target − totalBoth / supply) / totalStaked × 12 × 100, share 0.1 on Gnosis and
- *   0.9 on Ethereum, target 0.33 + 0.002 per month since September 2025 (local time), at most 0.5.
+ *   0.9 on Ethereum, target = stakingTarget.
  * - `unavailable` (never 0, never a guess): no month file; a file, the supply or a total staked that cannot be read or
  *   is not well-formed, including both sources of one chain's total staked; a total staked at or below the minimum; a
  *   result that is not a finite number above 0 and at most APY_MAX_PERCENT.
@@ -33,7 +33,7 @@ import { toHttpUrl } from "./ipfs.ts";
 /** Highest APY shown, in percent; above it the figure is `unavailable` (T29#3). */
 export const APY_MAX_PERCENT = 1000;
 
-/** The card's chain must have more PNK staked than this (today's Home gate). */
+/** The card's chain must have more PNK staked than this (the previous app's Home gate). */
 const APY_MIN_TOTAL_STAKED = 1_000_000;
 
 /** Time limit of one file GET or klerosboard POST (T01#8). */
@@ -144,7 +144,7 @@ function filesOfMonth(entries: readonly string[], { year, month }: { year: strin
     .map((entry) => ({ entry, gnosis: entry.includes("/xdai-snapshot-") }));
 }
 
-/** The previous month's files of both chains, else the month before's. */
+/** The previous month's files, on one chain or both; when neither chain has one, the month before's. */
 function monthFiles(entries: readonly string[], now: Date): FileEntry[] {
   const previous = previousMonth(now);
   const files = filesOfMonth(entries, previous);
@@ -163,7 +163,7 @@ function stakingTarget(now: Date): number {
   return target > 0.5 ? 0.5 : target;
 }
 
-/** PNK as a JS number, as today's code converts wei. */
+/** PNK as a JS number, as the previous app converts wei. */
 const pnk = (wei: bigint) => Number(formatEther(wei));
 
 /** One request's JSON answer; rejects on a failure, a non-2xx answer or the time limit. */
@@ -183,7 +183,6 @@ async function getJson(
     if (response.ok !== true) throw new Error("not 2xx");
     return response.json();
   })();
-  answer.catch(() => undefined);
   try {
     return await Promise.race([answer, limit]);
   } finally {
@@ -197,7 +196,7 @@ export async function readApy(config: CourtConfig, chainId: unknown, options: Ap
   try {
     if (!isClaimChainId(chainId)) return { status: "unavailable", chainId, reason: "unsupported-chain" };
     const percent = await apyOf(config, chainId, options);
-    return Number.isFinite(percent) && percent > 0 && percent <= APY_MAX_PERCENT
+    return percent > 0 && percent <= APY_MAX_PERCENT
       ? { status: "ok", chainId, percent }
       : { status: "unavailable", chainId, reason: "out-of-range" };
   } catch (error) {
@@ -232,7 +231,6 @@ async function apyOf(config: CourtConfig, chainId: ClaimChainId, options: ApyOpt
       read = (url === undefined ? Promise.reject(new Error("no URL")) : getJson(fetchFn, url, {}, timeoutMs)).then(
         monthFile,
       );
-      read.catch(() => undefined);
       fetched.set(entry, read);
     }
     return read;
@@ -262,7 +260,6 @@ async function apyOf(config: CourtConfig, chainId: ClaimChainId, options: ApyOpt
     return staked;
   };
 
-  // The card's chain first: with too little staked there is no figure, and nothing else is read.
   const board = { [chainId]: await tokenStaked(chainId) } as Partial<Record<ClaimChainId, bigint>>;
   const totalStaked = pnk(board[chainId] ?? (await averageStaked(entries[chainId].at(-1)?.entry)));
   if (!(totalStaked > APY_MIN_TOTAL_STAKED)) throw new Unavailable("low-total-staked");

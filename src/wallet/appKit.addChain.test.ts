@@ -1,4 +1,3 @@
-import { gnosis, gnosisChiado, mainnet, sepolia } from "@reown/appkit/networks";
 import { ApiController } from "@reown/appkit-controllers";
 import { getBlockchainApiRpcUrl } from "@reown/appkit-utils";
 import { connect } from "wagmi/actions";
@@ -6,35 +5,13 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { chainName, explorerBaseUrl } from "../core/index.ts";
 import { TEST_ENV } from "../test/env.ts";
 import { installOfflineAppKitEnvironment } from "../test/wallet/appKitEnvironment.ts";
+import { rpcKind } from "../test/wallet/appKitFixtures.ts";
 import { createFakeInjectedWallet, type FakeInjectedWallet } from "../test/wallet/fakeInjectedWallet.ts";
 import { TEST_ACCOUNT } from "../test/wallet/testWallet.ts";
 import { createWallet } from "./setup.ts";
 import { networkSwitch, type SwitchResult } from "./switchChain.ts";
 
 // A file of its own: AppKit's controllers are module singletons (see appKit.unreachable.test.ts).
-
-const CONFIGURED_RPCS = new Set<string>([
-  TEST_ENV.REACT_APP_WEB3_FALLBACK_HTTPS_URL,
-  TEST_ENV.REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL,
-  TEST_ENV.REACT_APP_WEB3_FALLBACK_SEPOLIA_HTTPS_URL,
-  TEST_ENV.REACT_APP_WEB3_FALLBACK_CHIADO_HTTPS_URL,
-]);
-
-/** Each chain's own default RPC, as its definition gives it before AppKit adds its own. */
-const CHAIN_DEFAULTS = new Map(
-  [mainnet, gnosis, sepolia, gnosisChiado].map((chain) => [Number(chain.id), chain.rpcUrls.default.http[0]]),
-);
-
-/** Which kind of RPC a URL is, so a failing assertion names the kind and never the URL. */
-function rpcKind(chainId: number, url: string): string {
-  if (url === "") return "empty";
-  if (CONFIGURED_RPCS.has(url)) return "configured read RPC";
-  if (url === CHAIN_DEFAULTS.get(chainId)) return "chain default";
-  // The one AppKit builds for the chain and the project.
-  if (url === getBlockchainApiRpcUrl(`eip155:${String(chainId)}`, TEST_ENV.REACT_APP_WALLETCONNECT_PROJECT_ID))
-    return "Reown RPC";
-  return "other";
-}
 
 it("names an RPC Reown's only when it is the one AppKit builds for that chain and project", () => {
   const reown = getBlockchainApiRpcUrl("eip155:1", TEST_ENV.REACT_APP_WALLETCONNECT_PROJECT_ID);
@@ -88,7 +65,7 @@ describe("a switch to a chain the browser wallet lacks, on AppKit's wagmi config
     expect(gnosisRequest?.rpcUrls.map((url) => rpcKind(100, url))).toEqual(["chain default"]);
   });
 
-  it("sends the expected RPC kind for each Court chain", () => {
+  it("sends Reown's RPC for Ethereum and Sepolia and the chain's own RPC for Gnosis and Chiado", () => {
     // Ethereum and Sepolia: recorded, not chosen (AppKit puts Reown's RPC first there), so a library update that changes
     // it flips this assertion. Gnosis: its own public RPC, which Court sets. Chiado: its own, as AppKit leaves it.
     const kinds = Object.fromEntries(

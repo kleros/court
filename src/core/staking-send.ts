@@ -33,8 +33,8 @@ import {
  *
  * - planStake: checkStake on the form's read; a blocked request has no plan.
  * - sendStake, in order: the plan's account is the wallet's (C9); one send per chain and account at a time, staking,
- *   token and period sends alike (the lock, held until the result, C14); a fresh readStaking and checkStake right
- *   before any wallet request (blocked now = nothing sent; another queued flag, prediction or warnings =
+ *   token, period and claim sends alike (the lock, held until the result, C14); a fresh readStaking and checkStake
+ *   right before any wallet request (blocked now = nothing sent; another queued flag, prediction or warnings =
  *   `state-changed` with the fresh check); the wallet's chain right before the request (T27#2); setStake(court, value)
  *   with the absolute value; the receipt, watched until confirmTimeoutMs (none = `pending`, check again; status 0 =
  *   `reverted`); then the outcome at the receipt's block: `applied` (a StakeSet log of KlerosLiquid for this account,
@@ -66,7 +66,7 @@ export interface StakeInFlight {
    * core/claim-send.ts) shares one lock per chain and account (C14). */
   readonly action:
     "stake" | "unstake-all" | "deposit" | "convert" | "buy-pnk" | "pass-period" | "execute-ruling" | "claim";
-  /** The setStake courts; empty for a token or period send. */
+  /** The setStake courts; empty for every other send. */
   readonly courts: readonly bigint[];
   /** The dispute of a Pass Period or Execute Ruling send; absent for every other send. */
   readonly disputeId?: bigint;
@@ -232,8 +232,7 @@ const sameCheck = (a: StakeCheck, b: StakeCheck) => {
 export type Progress = { readonly update: (phase: StakeInFlight["phase"]) => void; readonly hashes: string[] };
 
 /** Runs `body` holding the lock of the chain and account (lockKey; `action`, `courts` and `disputeId` name the send
- * in flight); a send already holding it = busy(), before anything else. Never rejects. Internal to core (the token and
- * period sends use it too). */
+ * in flight); a send already holding it = busy(), before anything else. Never rejects. Internal to core. */
 export async function locked<T>(
   session: StakeSession,
   chainId: number,
@@ -395,7 +394,7 @@ function readReceipt(value: unknown): StakeReceipt | undefined {
 const STAKE_SET = toEventSelector(klerosLiquidEventsAbi[0]);
 
 /** The transaction's receipt, polled every pollIntervalMs until `deadline` (session clock); undefined when none came.
- * Never rejects. Internal to core (the token sends use it too). */
+ * Internal to core. */
 export async function waitForReceipt(
   session: Pick<StakeSession, "clock" | "timing">,
   config: CourtConfig,

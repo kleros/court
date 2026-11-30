@@ -1,6 +1,5 @@
 /**
- * The chains Court V1 runs on, their names and block explorers, as master has them
- * (src/helpers/networks.js, src/helpers/block-explorer.js).
+ * The chains Court V1 runs on, their names and block explorers.
  *
  * Exports and the screens that use them:
  * - courtChainIds, isCourtChainId: chain in the URL and the wallet's chain (01.6 routes, 01.7 chain gate).
@@ -12,7 +11,7 @@
  * - explorerBaseUrl: Gnosis blockExplorerUrls in the add-chain request (05.10).
  */
 
-/** Master's supportedChainIds order (Object.keys of a numeric-keyed object: ascending). */
+/** The previous app's supportedChainIds order (Object.keys of a numeric-keyed object: ascending). */
 export const courtChainIds = [1, 100, 10200, 11155111] as const;
 
 export type CourtChainId = (typeof courtChainIds)[number];
@@ -21,7 +20,6 @@ export function isCourtChainId(chainId: number): chainId is CourtChainId {
   return (courtChainIds as readonly number[]).includes(chainId);
 }
 
-/** master src/helpers/networks.js chainIdToNetworkName */
 const names: Record<CourtChainId, string> = {
   1: "Ethereum Mainnet",
   100: "Gnosis Chain",
@@ -29,7 +27,6 @@ const names: Record<CourtChainId, string> = {
   11155111: "Ethereum Testnet Sepolia",
 };
 
-/** master src/helpers/networks.js chainIdToNetworkShortName */
 const shortNames: Record<CourtChainId, string> = {
   1: "Mainnet",
   100: "Gnosis Chain",
@@ -45,7 +42,6 @@ export function chainShortName(chainId: CourtChainId): string {
   return shortNames[chainId];
 }
 
-/** master src/helpers/block-explorer.js chainIdToBaseUrl */
 const explorers: Record<CourtChainId, string> = {
   1: "https://etherscan.io",
   100: "https://gnosis.blockscout.com",
@@ -53,7 +49,7 @@ const explorers: Record<CourtChainId, string> = {
   11155111: "https://sepolia.etherscan.io",
 };
 
-/** Any other chain gets Etherscan, as on master (`?? chainIdToBaseUrl[1]`). */
+/** Any other chain gets Etherscan. */
 export function explorerBaseUrl(chainId: number): string {
   return isCourtChainId(chainId) ? explorers[chainId] : explorers[1];
 }

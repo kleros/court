@@ -63,7 +63,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("readCourtsCard (master's Courts card, P27)", () => {
+describe("readCourtsCard (the Courts card, P27)", () => {
   it("lists getJuror's courts in slot order with each court's name and stake, each with its own result", async () => {
     serveFiles({ [`${CID}/blockchain.json`]: { body: { name: "Blockchain", description: "x" } } });
     const config = setup(

@@ -194,7 +194,7 @@ describe("countRounds and COUNT_UNVOTED_ROUNDS", () => {
     { voted: true, coherent: true },
   ];
 
-  it("ships true", () => {
+  it("COUNT_UNVOTED_ROUNDS is true, and countRounds uses it by default", () => {
     expect(COUNT_UNVOTED_ROUNDS).toBe(true);
     expect(countRounds(verdicts)).toEqual(countRounds(verdicts, true));
   });
@@ -213,7 +213,7 @@ describe("countRounds and COUNT_UNVOTED_ROUNDS", () => {
     for (const flag of [true, false]) expect(countRounds(reversed, flag)).toEqual(countRounds(verdicts, flag));
   });
 
-  it("performancePercent is master's arithmetic: toFixed(2) then x 100, 0 with nothing counted", () => {
+  it("performancePercent: toFixed(2) then x 100, 0 with nothing counted", () => {
     expect(performancePercent(2, 5)).toBe(40);
     expect(performancePercent(29, 100)).toBe(Number((29 / 100).toFixed(2)) * 100);
     expect(performancePercent(1, 3)).toBe(33);
@@ -252,8 +252,8 @@ function open(disputeId: bigint, fields: Partial<OpenCase>): OpenCase {
   };
 }
 
-describe("casesCard (master + D-38)", () => {
-  it("counts Closed, Active and Vote Pending as master does, with the soonest Vote Pending deadline", () => {
+describe("casesCard (with D-38)", () => {
+  it("counts Closed, Active and Vote Pending, with the soonest Vote Pending deadline", () => {
     const cases: CaseFacts[] = [
       { disputeId: 1n, period: 4 },
       open(2n, { period: 0 }),
@@ -370,7 +370,7 @@ describe("ongoingOrder (D-48)", () => {
     ]);
   });
 
-  it("classifies commit, reveal and vote as master's periods give them, with D-38 and C7", () => {
+  it("classifies commit, reveal and vote by the dispute's period, with D-38 and C7", () => {
     const hidden = { hiddenVotes: true };
     const cases: CaseFacts[] = [
       open(1n, { ...hidden, period: 1, seats: [slot(0n)] }),
@@ -418,7 +418,7 @@ describe("caseFigures (D-40)", () => {
     totalFeesForJurors: [100n, 701n],
   };
 
-  it("before the execution period: master's Coherence Reward (integer division per round) and stake locked", () => {
+  it("before the execution period: the Coherence Reward (integer division per round) and stake locked", () => {
     expect(caseFigures(2, [0n, 1n, 1n], rounds, [])).toEqual({
       kind: "estimate",
       coherenceReward: (1n * 100n) / 3n + (2n * 701n) / 7n,
@@ -448,7 +448,7 @@ describe("caseFigures (D-40)", () => {
 });
 
 describe("nativeCoin", () => {
-  it("is master's get-token-symbol table", () => {
+  it("names ETH on Ethereum, xDAI on Gnosis and Chiado, sETH on Sepolia", () => {
     expect([1, 100, 10200, 11155111].map((chainId) => nativeCoin(chainId as 1))).toEqual([
       "ETH",
       "xDAI",

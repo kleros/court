@@ -11,10 +11,10 @@ import { buyAnswers, gnosisAnswers, gnosisChain, gnosisSpec } from "./testing/to
 import { tokenOracle } from "./testing/token-oracle.ts";
 import { fakeClock, recordingWallet } from "./testing/vote-fixture.ts";
 
-// The oracle: master's own token code under web3 1.5.2 (xdai-api.js getTokenStats and the deposit generator run on a
-// stub chain; the Convert and Buy PNK cards' rules and sends copied verbatim; get-token-symbol.js), and a transcription
-// of the transfer gate stPNK's withdraw passes through. Each row is either the same as ours or in a named class of
-// difference, counted here.
+// The oracle: the previous app's own token code under web3 1.5.2 (getTokenStats and the deposit generator run on a stub
+// chain; the Convert and Buy PNK cards' rules and sends copied verbatim; its token symbols), and a transcription of the
+// transfer gate stPNK's withdraw passes through. Each row is either the same as ours or in a named class of difference,
+// counted here.
 
 const ACCOUNT = tokenOracle.meta.addresses.account as Hex;
 const hash = (n: number): Hex => `0x${n.toString(16).padStart(64, "0")}`;
@@ -32,7 +32,7 @@ const gnosisRead = (available: bigint): GnosisTokens => ({
   convertAvailable: available,
 });
 
-describe("Convert available against master's getTokenStats and the contract's gate", () => {
+describe("Convert available against the oracle's token stats and the contract's gate", () => {
   it("P18: reads the oracle's available amount for every state, through readTokens, while the transfer lock is on", async () => {
     expect(tokenOracle.stats.length).toBe(100);
     for (const row of tokenOracle.stats) {
@@ -79,7 +79,7 @@ describe("Convert available against master's getTokenStats and the contract's ga
   });
 });
 
-describe("the deposit against master's generator", () => {
+describe("the deposit against the previous app's generator", () => {
   it("C13: approves exactly the amount only when the allowance is below it, then deposits it, the same requests in the same order as the oracle; sends nothing when the amount is above the xPNK balance", async () => {
     let sameSends = 0;
     let bothStop = 0;
@@ -128,7 +128,7 @@ describe("the deposit against master's generator", () => {
   });
 });
 
-describe("the Convert form against master's rules and send", () => {
+describe("the Convert form against the previous app's rules and send", () => {
   const classes = { same: 0, sameSend: 0, zeroOrNegative: 0, maxIsText: 0, noWallet: 0 };
 
   it("classifies every row: the same decision and withdraw calldata, or a named difference", async () => {
@@ -177,7 +177,7 @@ describe("the Convert form against master's rules and send", () => {
   });
 });
 
-describe("Buy PNK against master's card", () => {
+describe("Buy PNK against the previous app's card", () => {
   it("C10: quotes the oracle's maximum ETH, fails the same rules (named differences counted) and sends the same swap with the same value", async () => {
     const counts = { rows: 0, unparsed: 0, quoted: 0, hiddenEthRule: 0, sends: 0 };
     for (const row of tokenOracle.buy) {
@@ -241,14 +241,14 @@ describe("Buy PNK against master's card", () => {
   });
 });
 
-describe("token ids against master's symbols (C15)", () => {
-  it("names the staked token as master's getTokenSymbol(chain, 'PNK') does on every court chain", () => {
+describe("token ids against the previous app's symbols (C15)", () => {
+  it("names the staked token with the oracle's label for 'PNK' on every court chain", () => {
     for (const [chainId, token, label] of tokenOracle.symbols) {
       if (token !== "PNK" || chainId === 5) continue;
       expect(stakeTokenId(chainId as 1)).toBe(label);
     }
   });
-  it("keeps the id xPNK where master labels it PNK on Gnosis and Chiado (the page words it)", () => {
+  it("keeps the id xPNK where the previous app labels it PNK on Gnosis and Chiado (the page words it)", () => {
     expect(tokenOracle.symbols.filter(([, token, label]) => token === "xPNK" && label === "PNK")).toEqual([
       [100, "xPNK", "PNK"],
       [10200, "xPNK", "PNK"],

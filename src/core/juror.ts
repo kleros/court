@@ -5,8 +5,8 @@ import { readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 
 /**
- * A juror's courts, stakes, locked tokens and PNK balances, read as master reads them. Amounts are wei (bigint).
- * Master reads with 0x000…0 when no wallet is connected (02.9); callers pass that address the same way.
+ * A juror's courts, stakes, locked tokens and PNK balances. Amounts are wei (bigint). The previous app reads with
+ * 0x000…0 when no wallet is connected (02.9); callers pass that address the same way.
  *
  * Exports and the screens that use them:
  * - readJuror: Courts page list and empty state (05.1), dashboard Courts card (04.4), stake modal "Total
@@ -25,7 +25,7 @@ import { contractAddress, type CourtConfig } from "./config.ts";
 
 export interface Juror {
   /** Courts the juror is staked in, queued set-stakes included: KlerosLiquidExtraViews.getJuror(account)
-   * .subcourtIDs de-duplicated, 0 (empty slot) dropped, 1 subtracted, in slot order (master courts.js:82-85). */
+   * .subcourtIDs de-duplicated, 0 (empty slot) dropped, 1 subtracted, in slot order. */
   readonly courtIds: readonly bigint[];
   /** getJuror(account).stakedTokens: total staked over all courts, queued set-stakes included. */
   readonly stakedTokens: bigint;
@@ -33,7 +33,8 @@ export interface Juror {
   readonly lockedTokens: bigint;
 }
 
-/** KlerosLiquidExtraViews.getJuror(account). Its subcourtStakes output is not used: master reads stakeOf per court. */
+/** KlerosLiquidExtraViews.getJuror(account). Its subcourtStakes output is not used: stakes are read with stakeOf per
+ * court. */
 export async function readJuror(config: CourtConfig, chainId: CourtChainId, account: Address): Promise<Juror> {
   const [subcourtIDs, stakedTokens, lockedTokens] = await readClient(config, chainId).readContract({
     address: contractAddress(config, chainId, "klerosLiquidExtraViews"),
@@ -79,10 +80,10 @@ export async function readPnkBalance(config: CourtConfig, chainId: CourtChainId,
   });
 }
 
-/** The only side chain master supports (src/api/side-chain/chain-params.js:11-35): Gnosis, paired with Mainnet. */
+/** The only side chain: Gnosis, paired with Mainnet. */
 export const SIDE_CHAIN_ID = 100;
 
-/** xPNK balanceOf(account) on Gnosis (REACT_APP_RAW_PINAKION_XDAI_ADDRESS), master's getRawBalance. */
+/** xPNK balanceOf(account) on Gnosis (REACT_APP_RAW_PINAKION_XDAI_ADDRESS). */
 export async function readXPnkBalance(config: CourtConfig, account: Address): Promise<bigint> {
   return readClient(config, SIDE_CHAIN_ID).readContract({
     address: contractAddress(config, SIDE_CHAIN_ID, "rawPinakion"),
@@ -99,21 +100,21 @@ export interface SideChainTokenStats {
   readonly staked: bigint;
   /** KlerosLiquidExtraViews.getJuror(account).lockedTokens. */
   readonly locked: bigint;
-  /** getJuror(account).stakedTokens − staked; present only when not 0, as on master. Negative for a queued unstake. */
+  /** getJuror(account).stakedTokens − staked; present only when not 0. Negative for a queued unstake. */
   readonly pendingStake?: bigint;
   /** max(0, min(balance − locked, balance − staked)). */
   readonly available: bigint;
 }
 
 /**
- * Master's getTokenStats on Gnosis (src/api/side-chain/xdai-api.js:26-74). Master reads the balance through
- * WrappedPinakion.balanceOf (wrapped-pinakion.json) at REACT_APP_PINAKION_XDAI_ADDRESS: the same address and the
- * same balanceOf(address) call as readPnkBalance on chain 100.
+ * The side-chain token stats on Gnosis. The previous app reads the balance through WrappedPinakion.balanceOf at
+ * REACT_APP_PINAKION_XDAI_ADDRESS: the same address and the same balanceOf(address) call as readPnkBalance on chain
+ * 100.
  */
 export async function readSideChainTokenStats(config: CourtConfig, account: Address): Promise<SideChainTokenStats> {
   const client = readClient(config, SIDE_CHAIN_ID);
-  // Every address before any read starts, in master's order (create-side-chain-api.js:26-32): a missing one
-  // rejects this call alone, with no read in flight and nothing left unhandled.
+  // Every address before any read starts, in the previous app's order: a missing one rejects this call alone, with no
+  // read in flight and nothing left unhandled.
   const pinakion = contractAddress(config, SIDE_CHAIN_ID, "pinakion");
   const klerosLiquidExtraViews = contractAddress(config, SIDE_CHAIN_ID, "klerosLiquidExtraViews");
   const klerosLiquid = contractAddress(config, SIDE_CHAIN_ID, "klerosLiquid");

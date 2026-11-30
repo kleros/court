@@ -23,10 +23,7 @@ function testChain(id: number): Chain {
 
 /** Court's chains with `first` first: wagmi's mock connector starts on the first chain. */
 function testChains(first: number): readonly [Chain, ...Chain[]] {
-  const ids = [first, ...[1, 100, 11155111, 10200].filter((id) => id !== first)];
-  const [head, ...rest] = ids.map(testChain);
-  if (head === undefined) throw new Error("No test chain.");
-  return [head, ...rest];
+  return [testChain(first), ...[1, 100, 11155111, 10200].filter((id) => id !== first).map(testChain)];
 }
 
 /** Tests read through core's own test transports, never through wagmi's. */
@@ -46,8 +43,8 @@ interface ProviderRequest {
 
 /** A request the wallet keeps open until the test answers it; left alone, it never settles. */
 interface HeldRequest {
-  /** The wallet answers, with its default answer when `answer` is left out. */
-  release(answer?: unknown): void;
+  /** The wallet answers with its default answer. */
+  release(): void;
   /** The wallet answers with this error. */
   reject(error: unknown): void;
 }
@@ -61,7 +58,7 @@ interface ProviderOptions {
   readonly sign?: (params: readonly unknown[]) => unknown;
 }
 
-type HeldAnswer = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: unknown };
+type HeldAnswer = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
 
 /**
  * The wallet behind a mock connector. wagmi's mock connector forwards every method it does not answer itself to its
@@ -111,7 +108,7 @@ function interceptProvider(connector: Connector, options: ProviderOptions) {
       if (held === undefined) return answer(method, list);
       const settled = await held;
       if (!settled.ok) throw settled.error;
-      return settled.value === undefined ? answer(method, list) : settled.value;
+      return answer(method, list);
     },
   };
   vi.spyOn(connector, "getProvider").mockResolvedValue(provider);
@@ -136,7 +133,7 @@ function interceptProvider(connector: Connector, options: ProviderOptions) {
       });
       holds.set(method, [...(holds.get(method) ?? []), settled]);
       return {
-        release: (value?: unknown) => settle({ ok: true, value }),
+        release: () => settle({ ok: true }),
         reject: (error: unknown) => settle({ ok: false, error }),
       };
     },

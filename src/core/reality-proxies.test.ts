@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { KNOWN_QUESTION_ROWS, REGISTRY_SNAPSHOT_BLOCKS, knownQuestion } from "./reality-known-questions.ts";
 import { REALITY_PROXIES, getRealityProxy } from "./reality-proxies.ts";
 
-// The digest below was computed from master's own files (origin/master 6df637a: src/temp/reality-proxies.js and
-// src/temp/reality-known-questions.js, evaluated as written) with node's sha256 over the same canonical JSON; this
-// test rebuilds master's shapes (known keys "<chain>:<proxy>:<dispute id>") from the court's modules and hashes them
-// with another sha256 implementation (viem's). Equal digests = every field equal.
+// The digest below was computed from the previous app's own files (commit 6df637a: src/temp/reality-proxies.js and
+// src/temp/reality-known-questions.js, evaluated as written) with node's sha256 over the same canonical JSON; this test
+// rebuilds the previous app's shapes (known keys "<chain>:<proxy>:<dispute id>") from the court's modules and hashes
+// them with another sha256 implementation (viem's). Equal digests = every field equal.
 const MASTER_DIGEST = "0xbbfa8d788dcec91dfd5c4567713676148693cf0bd69fe251f8c0297991cbf0c9";
 
 const sorted = (value: unknown): unknown =>
@@ -19,7 +19,7 @@ const sorted = (value: unknown): unknown =>
     : value;
 
 describe("Reality registry", () => {
-  it("equals master's registry, snapshot blocks and known questions, field for field", () => {
+  it("equals the previous app's registry, snapshot blocks and known questions, field for field", () => {
     const known = Object.fromEntries(
       KNOWN_QUESTION_ROWS.map(({ chainId, proxy, disputeId, questionId, questionBlock, templateId }) => [
         `${chainId}:${proxy}:${disputeId}`,

@@ -64,7 +64,7 @@ describe("moduleIds plugin", { timeout: 60_000 }, () => {
     for (const chunk of list.chunks) expect(chunk.modules).toEqual([...chunk.modules].sort());
   });
 
-  it("deletes an earlier build's list when a build starts, so a failed build leaves none", async () => {
+  it("deletes an earlier build's list, so a build that fails on a missing import leaves none", async () => {
     const root = await app("failing", 'import { missing } from "./missing.js";\nmissing();\n');
     await mkdir(path.join(root, path.dirname(MODULE_IDS_FILE)), { recursive: true });
     await writeFile(path.join(root, MODULE_IDS_FILE), '{"chunks":[]}\n');

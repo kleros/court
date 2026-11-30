@@ -1,5 +1,6 @@
-// The UI-free core: plain TypeScript over viem, no React, no wagmi, no import.meta. Runs in Node 22 with
-// --experimental-strip-types (the lab proof imports this file directly).
+// The UI-free core: plain TypeScript over viem, no React, no wagmi, no import.meta. Comments that say "the previous
+// app" mean this repository at commit 6df637a. Runs in Node 22 with --experimental-strip-types (the lab proof imports
+// this file directly).
 export * from "./answer-format.ts";
 export {
   createAppealSession,

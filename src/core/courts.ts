@@ -4,11 +4,9 @@ import { readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 
 /**
- * Courts: parameters, children and policy URI, one read per contract call, as master reads them: courts(id) and
- * policies(id) are separate useCacheCalls (stake-modal.js:57,64; court-card.js:93,99; court-cascader-modal.js:104),
- * and the Join Court tree makes separate calls per court (court-cascader-modal.js:50,60). Each read here needs only
- * its own contract address and its own eth_call, so one failing or unconfigured read does not fail the others.
- * Fetching and checking the policy JSON behind the URI: core/policy.ts.
+ * Courts: parameters, children and policy URI, one read per contract call. Each read here needs only its own contract
+ * address and its own eth_call, so one failing or unconfigured read does not fail the others. Fetching and checking the
+ * policy JSON behind the URI: core/policy.ts.
  *
  * Exports and the screens that use them:
  * - readCourtParams: court card Coherence Reward feeForJuror (05.2); stake modal minStake (05.4); Join Court
@@ -19,9 +17,9 @@ import { contractAddress, type CourtConfig } from "./config.ts";
  * - readPolicyUri: the court name on the court card (05.2), stake modal (05.4), dashboard Courts card (04.4),
  *   Join Court (05.3) and Court Details (05.5).
  * - GENERAL_COURT: the tree's root (05.3 selection starts at court 0; 05.5 walk ends there).
- * Screens read the tree the way master does: Join Court per selected level, Court Details by walking
- * courts(id).parent, both with the per-court reads above. There is no whole-tree read here (master has none; it
- * would cost far more RPC calls than today). The lab proof's whole-tree walk is in testing/court-tree.ts.
+ * Screens read the tree per court: Join Court per selected level, Court Details by walking courts(id).parent, both with
+ * the per-court reads above. There is no whole-tree read here (it would cost far more RPC calls than the per-court
+ * reads). The lab proof's whole-tree walk is in testing/court-tree.ts.
  */
 
 /** Court 0, the root; its parent is itself. */
@@ -80,7 +78,8 @@ export async function readSubcourt(config: CourtConfig, chainId: CourtChainId, c
   return { children, timesPerPeriod };
 }
 
-/** PolicyRegistry.policies(id) alone, as stored; "" when the court has none (master then shows no name, 02.5). */
+/** PolicyRegistry.policies(id) alone, as stored; "" when the court has none (P27: the court is then named
+ * "Court #N"). */
 export async function readPolicyUri(config: CourtConfig, chainId: CourtChainId, courtId: bigint): Promise<string> {
   return readClient(config, chainId).readContract({
     address: contractAddress(config, chainId, "policyRegistry"),

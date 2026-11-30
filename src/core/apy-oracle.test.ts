@@ -5,8 +5,9 @@ import type { CourtConfig } from "./config.ts";
 import { apyOracle } from "./testing/apy-oracle.ts";
 import { addresses, calldata, fixtureConfig, words } from "./testing/rpc-fixture.ts";
 
-// Today's APY rule run by master's own code (testing/apy-oracle.ts) against ours on the same inputs, with the same
-// injected clock: ours is today's figure to the last bit, or `unavailable` with the vector's reason (T29#3, D-57).
+// The previous app's APY rule run by its own code (testing/apy-oracle.ts) against ours on the same inputs, with the
+// same injected clock: ours is the previous app's figure to the last bit, or `unavailable` with the vector's reason
+// (T29#3, D-57).
 
 interface Vector {
   readonly name: string;
@@ -75,14 +76,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("APY against today's code", () => {
+describe("APY against the previous app's code", () => {
   it("has vectors of both kinds", () => {
     expect(oracle.vectors.filter((vector) => vector.expect === undefined).length).toBeGreaterThan(5);
     expect(oracle.vectors.filter((vector) => vector.expect !== undefined).length).toBeGreaterThan(5);
   });
 
   for (const vector of oracle.vectors.filter((v) => v.expect === undefined))
-    it(`gives today's figure to the last bit: ${vector.name}`, async () => {
+    it(`gives the previous app's figure to the last bit: ${vector.name}`, async () => {
       const { result, calls } = run(vector);
       const value = vector.master.value as number;
       expect(await result).toEqual({ status: "ok", chainId: vector.chainId, percent: value });

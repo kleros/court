@@ -1,9 +1,8 @@
-import { gnosis, gnosisChiado, mainnet, sepolia } from "@reown/appkit/networks";
-import { getBlockchainApiRpcUrl } from "@reown/appkit-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chainName, explorerBaseUrl } from "../core/index.ts";
 import { stubTestEnv, TEST_ENV } from "../test/env.ts";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
+import { rpcKind } from "../test/wallet/appKitFixtures.ts";
 import { createWallet, readOnlyWallet, walletTransports } from "./setup.ts";
 
 // AppKit itself is replaced (createAppKit only, from the entry setup imports); the wagmi adapter is the real one, so the
@@ -40,28 +39,6 @@ vi.mock("@reown/appkit/react", () => ({
 }));
 
 let fetch: ReturnType<typeof stubOfflineFetch>;
-
-const CONFIGURED_RPCS = new Set<string>([
-  TEST_ENV.REACT_APP_WEB3_FALLBACK_HTTPS_URL,
-  TEST_ENV.REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL,
-  TEST_ENV.REACT_APP_WEB3_FALLBACK_SEPOLIA_HTTPS_URL,
-  TEST_ENV.REACT_APP_WEB3_FALLBACK_CHIADO_HTTPS_URL,
-]);
-
-/** Each chain's own default RPC, as its definition gives it before AppKit adds its own. */
-const CHAIN_DEFAULTS = new Map(
-  [mainnet, gnosis, sepolia, gnosisChiado].map((chain) => [Number(chain.id), chain.rpcUrls.default.http[0]]),
-);
-
-/** Which kind of RPC a URL is on a chain, so a failing assertion names the kind and never the URL. */
-function rpcKind(chainId: number, url: string | undefined): string {
-  if (url === undefined) return "none";
-  if (CONFIGURED_RPCS.has(url)) return "configured read RPC";
-  if (url === CHAIN_DEFAULTS.get(chainId)) return "chain default";
-  if (url === getBlockchainApiRpcUrl(`eip155:${String(chainId)}`, TEST_ENV.REACT_APP_WALLETCONNECT_PROJECT_ID))
-    return "Reown RPC";
-  return "other";
-}
 
 interface ChainView {
   readonly id: number;

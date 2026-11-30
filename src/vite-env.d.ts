@@ -1,5 +1,3 @@
-/// <reference types="vite/client" />
-
 interface ImportMetaEnv {
   readonly REACT_APP_WALLETCONNECT_PROJECT_ID?: string;
   readonly REACT_APP_WEB3_FALLBACK_HTTPS_URL?: string;

@@ -23,14 +23,14 @@ function boundOf(rulingOptions: { type: string; titles: readonly string[] }): bi
     : BigInt(rulingOptions.titles.length);
 }
 
-describe("recovery search (C8) against master's search on the same commit and salt", () => {
+describe("recovery search (C8) against the previous app's search on the same commit and salt", () => {
   const rows = voteOracle.recovery.map((row) => ({
     ...row,
     options: answerOptions(row.rulingOptions, { reality: false }),
     bound: boundOf(row.rulingOptions as never),
   }));
 
-  it.each(rows.map((row) => [row.label, row]))("finds the value master finds: %s", async (_label, row) => {
+  it.each(rows.map((row) => [row.label, row]))("finds the value the previous app finds: %s", async (_label, row) => {
     const search = await searchCommits({
       commits: [row.commit as Hex],
       salt: row.salt as Hex,
@@ -44,7 +44,7 @@ describe("recovery search (C8) against master's search on the same commit and sa
     expect(search.complete).toBe(true);
   });
 
-  it('finds 0 for the value "", which hashes as the uint 0, as master\'s search does (C20)', async () => {
+  it('finds 0 for the value "", which hashes as the uint 0 (C20)', async () => {
     const row = rows.find((candidate) => candidate.label === 'single-select, value "" (hashes as 0)');
     expect(row?.found).toBe(0);
     const search = await searchCommits({

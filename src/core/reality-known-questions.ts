@@ -1,9 +1,9 @@
 import type { Hex } from "viem";
 
-// Copied field for field from master src/temp/reality-known-questions.js (origin/master 6df637a; master generates
-// it with scripts/generate-reality-known-questions.js) by script, never edited by hand. Rows rather than master's
-// "<chain>:<proxy>:<dispute id>" keys; reality-proxies.test.ts rebuilds those keys and compares a digest of every
-// field with one computed from master's file. Kleros-made and bundled, so trusted (A9).
+// Copied field for field from the previous app's src/temp/reality-known-questions.js (commit 6df637a; the previous app
+// generates it with scripts/generate-reality-known-questions.js) by script, never edited by hand. Rows rather than the
+// previous app's "<chain>:<proxy>:<dispute id>" keys; reality-proxies.test.ts rebuilds those keys and compares a digest
+// of every field with one computed from the previous app's file. Kleros-made and bundled, so trusted (A9).
 //
 // The Reality.eth question of every dispute the registry's proxies had created up to REGISTRY_SNAPSHOT_BLOCKS. P13:
 // a speed-up only (3 single-block requests instead of a search); a dispute missing here is searched from its proxy's

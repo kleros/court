@@ -262,7 +262,7 @@ function readPlan(value: unknown): SendPlan | undefined {
   }
 }
 
-/** Every planned week's root and claimed flag at one block (Multicall3 bundles, viem multicall, stock): `blockNumber`,
+/** Every planned week's root and claimed flag at one block (Multicall3 bundles, viem multicall): `blockNumber`,
  * else the head, at least the recorded receipt floor (rejects when the head stays below it). */
 async function readWeeks(
   config: CourtConfig,

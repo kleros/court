@@ -4,8 +4,8 @@ import type { CourtConfig } from "./config.ts";
 import { SUBGRAPH_PAGE_LIMIT, SUBGRAPH_TIMEOUT_MS, readDraws, readEvidenceList, readShifts } from "./subgraph.ts";
 
 // The answers are written in the display subgraph's GraphQL answer shape, with ids built as its mappings build them
-// (Draw `<disputeID>-<appeal>-<voteID>`, TokenAndETHShift `<disputeID>-<address>-<n>`; lab worktree
-// services/subgraph/upstream/mappings/kleros-liquid.ts). A live subgraph is the lab stage's oracle, not this file's.
+// (Draw `<disputeID>-<appeal>-<voteID>`, TokenAndETHShift `<disputeID>-<address>-<n>`; kleros/kleros-display-subgraph
+// mappings/kleros-liquid.ts).
 
 const config: CourtConfig = {
   rpcUrls: {},
@@ -38,10 +38,10 @@ function fakeFetch(...answers: { readonly status?: number; readonly body: unknow
   return { fetch, sent };
 }
 
-function draw(disputeID: number, appeal = 0, voteID = 0, address = juror.toLowerCase()) {
+function draw(disputeID: number, appeal = 0, voteID = 0) {
   return {
     id: `${disputeID}-${appeal}-${voteID}`,
-    address,
+    address: juror.toLowerCase(),
     disputeID: `${disputeID}`,
     appeal: `${appeal}`,
     voteID: `${voteID}`,
@@ -82,13 +82,13 @@ describe("readDraws", () => {
     }
   });
 
-  it("asks for one more page after a full last page, as master does", async () => {
+  it("asks for one more page after a full last page", async () => {
     const { sent } = fakeFetch({ body: { data: { draws: drawPage(1000, 1000) } } }, { body: { data: { draws: [] } } });
     expect(await readDraws(config, 1, juror)).toHaveLength(1000);
     expect(sent.map((request) => request.variables.lastId)).toEqual(["", "1999-0-0"]);
   });
 
-  it("sends the address only as a variable, with master's fields and no dispute filter", async () => {
+  it("sends the address only as a variable, with the previous app's fields and no dispute filter", async () => {
     const { sent } = fakeFetch({ body: { data: { draws: [] } } });
     await readDraws(config, 1, juror);
     const [request] = sent;
@@ -120,13 +120,13 @@ describe("readDraws", () => {
     ]);
   });
 
-  it("keeps the subgraph's order: round 10 before round 2, as master gets it", async () => {
+  it("keeps the subgraph's order: round 10 before round 2", async () => {
     const page = [draw(7, 0, 0), draw(7, 10, 3), draw(7, 2, 1)];
     fakeFetch({ body: { data: { draws: page } } });
     expect(await readDraws(config, 1, juror, 7n)).toEqual(page);
   });
 
-  it("queries the zero address (no wallet), as master does", async () => {
+  it("queries the zero address (no wallet)", async () => {
     const { sent } = fakeFetch({ body: { data: { draws: [] } } });
     expect(await readDraws(config, 1, zero)).toEqual([]);
     expect(sent[0]?.variables).toEqual({ address: zero, lastId: "" });
@@ -178,20 +178,20 @@ describe("readDraws", () => {
     await expect(readDraws(config, 1, juror)).rejects.toThrow();
   });
 
-  it("uses the list when GraphQL errors come next to it, as master", async () => {
+  it("uses the list when GraphQL errors come next to it", async () => {
     const page = [draw(5, 0, 1)];
     fakeFetch({ body: { errors: [{ message: "store error" }], data: { draws: page } } });
     expect(await readDraws(config, 1, juror)).toEqual(page);
   });
 
-  it("returns nothing when a later page fails, as master's getBatch rejects", async () => {
+  it("returns nothing when a later page fails", async () => {
     fakeFetch({ body: { data: { draws: drawPage(1000, 1000) } } }, { status: 502, body: "Bad Gateway" });
     await expect(readDraws(config, 1, juror)).rejects.toThrow("answered HTTP 502");
   });
 });
 
 describe("readShifts", () => {
-  it("pages by 1000 with master's fields and returns rows as the subgraph gives them", async () => {
+  it("pages by 1000 with the previous app's fields and returns rows as the subgraph gives them", async () => {
     const first = Array.from({ length: 1000 }, (_, i) =>
       shift(1000 + i, 0, "16000000000000000", "1100000000000000000000"),
     );
@@ -232,7 +232,7 @@ describe("readEvidenceList", () => {
     { URI: "https://example.invalid/evidence.json", sender: zero, creationTime: "1729400000" },
   ];
 
-  it("sends master's query with the dispute id as its variable and returns the list in returned order", async () => {
+  it("sends the previous app's query with the dispute id as its variable and returns the list in returned order", async () => {
     const { sent } = fakeFetch({ body: { data: { dispute: { evidenceGroup: { evidence } } } } });
     expect(await readEvidenceList(config, 1, 1650n)).toEqual(evidence);
     const [request] = sent;
@@ -244,7 +244,7 @@ describe("readEvidenceList", () => {
     expect(request?.variables).toEqual({ id: "1650" });
   });
 
-  it("sends one request with no pagination, as master does", async () => {
+  it("sends one request with no pagination", async () => {
     const many = Array.from({ length: 1000 }, (_, i) => ({ URI: `/ipfs/Qm${i}`, sender: zero, creationTime: `${i}` }));
     const { fetch } = fakeFetch({ body: { data: { dispute: { evidenceGroup: { evidence: many } } } } });
     expect(await readEvidenceList(config, 1, 1n)).toHaveLength(1000);

@@ -143,9 +143,9 @@ function mine(s: Setup, voteIDs: readonly number[], patch: Partial<SeatSpec>) {
 const sends = (log: readonly WalletLog[]) =>
   log.filter((entry): entry is Extract<WalletLog, { method: "sendTransaction" }> => entry.method === "sendTransaction");
 
-/** The promise's value, or "unsettled" when it has not settled within `ms` of real time. */
-const settledWithin = <T>(promise: Promise<T>, ms = 1_000) =>
-  Promise.race([promise, new Promise<"unsettled">((resolve) => setTimeout(() => resolve("unsettled"), ms))]);
+/** The promise's value, or "unsettled" when it has not settled within 1 s of real time. */
+const settledWithin = <T>(promise: Promise<T>) =>
+  Promise.race([promise, new Promise<"unsettled">((resolve) => setTimeout(() => resolve("unsettled"), 1_000))]);
 
 /** The fixture's config, whose RPC requests never answer once `stall.on` is set. */
 function stallable(config: CourtConfig, stall: { on: boolean }): CourtConfig {
@@ -1078,7 +1078,7 @@ describe("open court (vote period, salt 0)", () => {
 });
 
 describe("recovery on view (C4, C8)", () => {
-  it("asks one signature, finds the committed value and stores it in today's form", async () => {
+  it("asks one signature, finds the committed value and stores it in the previous app's form", async () => {
     const s = setup({ period: Period.commit, seats: [{ voteID: 0, account: juror, commit: commitOf(3n) }] });
     const { wallet, log } = recordingWallet(juror, { sign: async () => signature });
     const recovered = await recoverCommittedVote(s.session, wallet, { state: await stateOf(s), rulingOptions: SINGLE });
@@ -1272,7 +1272,7 @@ describe("a commit needs a salt this browser can make again (C1, C19, T09)", () 
       }
   });
 
-  it("reveals as before when the salt signed for the reveal could not be stored and does not recover", async () => {
+  it("reveals after one salt signature, with the storage warnings, when the salt signed for the reveal could not be stored and does not recover", async () => {
     const saltValue = voteSalt(unrecoverable, DISPUTE, 0n);
     const commit = saltValue.ok ? commitHash(2n, saltValue.salt) : undefined;
     if (!saltValue.ok || !commit?.ok) throw new Error("salt");
@@ -1392,7 +1392,7 @@ describe("a commit needs a salt this browser can make again (C1, C19, T09)", () 
         castVoteData(DISPUTE, [0n, 2n], 1n, BigInt(salt0)),
       ]);
     }
-    // Working storage: one salt signature, as before.
+    // Working storage: one salt signature.
     const { s, session, plan } = await commitIn("works");
     const { wallet, log } = recordingWallet(juror, {
       sign: async () => signature,
@@ -1427,7 +1427,7 @@ describe("a commit needs a salt this browser can make again (C1, C19, T09)", () 
       expect(s.storage.items.size).toBe(0);
       expect(voteInFlight(session, 100, juror, DISPUTE)).toBeUndefined();
     }
-    // A contract wallet's answer (it recovers to no account): stopped after the first signature, as before.
+    // A contract wallet's answer (it recovers to no account): stopped after the first signature.
     const { s, session, plan } = await commitIn("write fails");
     const { wallet, log } = recordingWallet(juror, {
       sign: async () => unrecoverable,

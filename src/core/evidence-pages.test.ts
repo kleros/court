@@ -57,8 +57,8 @@ function binding(): RawLog[] {
   ];
 }
 
-const evidence = (uri: string, block: number, logIndex = 0, party = ALICE) =>
-  evidenceLog({ emitter: ARBITRABLE, arbitrator: KL, evidenceGroupId: 9n, party, uri, block, logIndex });
+const evidence = (uri: string, block: number, logIndex = 0) =>
+  evidenceLog({ emitter: ARBITRABLE, arbitrator: KL, evidenceGroupId: 9n, party: ALICE, uri, block, logIndex });
 
 type Answer = Response | Promise<Response> | (() => Response | Promise<Response>);
 
@@ -234,7 +234,7 @@ describe("evidence pages: the 65,536-byte evidence file cap", () => {
     expect(item?.state === "loaded" && (item.evidenceJSON.title as string).length).toBe(CAP - 12);
   });
 
-  it("a refused answer keeps the general cap: a 404 page above 65,536 bytes is a failed item with master's text", async () => {
+  it("a refused answer keeps the general cap: a 404 page above 65,536 bytes is a failed item with the error text", async () => {
     const { load } = world([evidence(fileUri("gone"), 300)], () => new Response("x".repeat(CAP * 2), { status: 404 }));
     const [item] = (await load()).items;
     expect(item).toMatchObject({

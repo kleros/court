@@ -36,9 +36,7 @@ import { commitHash, voteSalt } from "./vote-secrets.ts";
 import { readVoteState } from "./vote-state.ts";
 import { createVoteSession, recoverCommittedVote } from "./vote.ts";
 
-// Expected values are written from master's getMetaEvidence (src/bootstrap/dataloader.js:200-347), its
-// sanitizeRulingOptions tests (src/temp/reality-ruling-options.test.js:83-101) and the binding rules of core/binding.ts
-// and core/casefile.ts. Real logs and master's loader on real data are the lab stage's oracle, not this file's.
+// Expected values follow the binding rules of core/binding.ts and core/casefile.ts.
 
 const KL = addresses[1].klerosLiquid;
 const ARBITRABLE = getAddress("0x00000000000000000000000000000000000ab1e0");
@@ -126,7 +124,7 @@ afterEach(() => {
 });
 
 describe("loadCaseFile: binding statuses (S-B-bind)", () => {
-  it("verified: loads the creation-time file the pointer names, with master's steps and the binding facts", async () => {
+  it("verified: loads the creation-time file the pointer names, with the load steps and the binding facts", async () => {
     const { chain, config, http, session } = world();
     const result = await loadCaseFile(config, session, request());
     expect(result).toMatchObject({
@@ -383,7 +381,7 @@ describe("loadCaseFile: binding statuses (S-B-bind)", () => {
 });
 
 describe("loadCaseFile: read caps (requests counted at the transport)", () => {
-  it("an always-throttling provider: 2 attempts, 2 eth_getLogs, then unverifiable (throttled) and master's flow", async () => {
+  it("an always-throttling provider: 2 attempts, 2 eth_getLogs, then unverifiable (throttled) with the pointer's file", async () => {
     const { config, getLogs, http, session } = world({
       chain: { fail: () => providerErrors.throttled() },
       pointer: () => ({ body: { metaEvidenceUri: CREATION_URI } }),
@@ -635,7 +633,7 @@ describe("loadCaseFile on the app's own http transport (no configured transport)
   });
 });
 
-describe("loadCaseFile: master's 5 s / 120 s loop", () => {
+describe("loadCaseFile: the 5 s / 120 s loop", () => {
   it("unverifiable: repeats the service request every 5 s until a pointer comes, never the binding read", async () => {
     const { clock, config, getLogs, http, session } = world({
       logs: [],
@@ -661,7 +659,7 @@ describe("loadCaseFile: master's 5 s / 120 s loop", () => {
     expect(clock.now()).toBe(10000);
   });
 
-  it("ends on master's tamper notice after the 120 s window, after 24 service requests", async () => {
+  it("ends on the tamper notice after the 120 s window, after 24 service requests", async () => {
     const { clock, config, http, session } = world({ logs: [], pointer: () => ({ body: {} }) });
     const result = await loadCaseFile(config, session, request());
     expect(result).toMatchObject({ status: "unverifiable", fallback: "retry-window" });
@@ -701,7 +699,7 @@ describe("loadCaseFile: master's 5 s / 120 s loop", () => {
   });
 });
 
-describe("loadCaseFile: master's load steps", () => {
+describe("loadCaseFile: the load steps", () => {
   it("moves the legacy display keys over any value there and defaults the ruling options type", async () => {
     const body = {
       title: "T",
@@ -792,7 +790,7 @@ describe("loadCaseFile: master's load steps", () => {
     expect(storage.items.size).toBe(0);
   });
 
-  it("records master's dispute 1621 script for Mainnet dispute 1621", async () => {
+  it("selects a fixed script for Mainnet dispute 1621, keeping the file's dynamicScriptURI beside it", async () => {
     const body = { title: "T", dynamicScriptURI: `/ipfs/${SCRIPT_CID}` };
     const { config, session } = world({ logs: boundLogs(1621n), files: { [gateway(CREATION_URI)]: { body } } });
     const result = await loadCaseFile(config, session, request({ disputeId: 1621n }));
@@ -878,7 +876,7 @@ describe("loadCaseFile and finishCaseFile: boundary schema (T01#0)", () => {
     ]);
   });
 
-  it("applies master's sanitizeRulingOptions to a valid file (master's own vectors)", () => {
+  it("applies sanitizeRulingOptions to a valid file", () => {
     const options = (rulingOptions: unknown) =>
       (finishCaseFile({ title: "T", rulingOptions }).caseFile as { rulingOptions: unknown }).rulingOptions;
     expect(options(undefined)).toEqual({ type: "single-select", titles: [] });
@@ -990,7 +988,7 @@ describe("loadCaseFile: cache (T10#0, T16#5)", () => {
     expect(storage.items.size).toBe(0);
   });
 
-  it("reads the cache only for ruled disputes and never the old app's entries", async () => {
+  it("reads the cache only for ruled disputes and never the previous app's entries", async () => {
     const OLD = `@@kleros/court/metaevidence/v2/1/${KL}/7`;
     const { storage } = await cachedOnce({ storage: memoryStorage({ [OLD]: JSON.stringify({ title: "Old" }) }) });
     const unruled = world({ storage });

@@ -12,7 +12,7 @@ import { SIDE_CHAIN_ID } from "./juror.ts";
  * page words them.
  *
  * - readTokens: one block (eth_blockNumber uncached, then every call at that block). Ethereum: PNK.balanceOf. Gnosis,
- *   in one Multicall3 aggregate3 call (viem multicall, stock): xPNK.balanceOf, stPNK.balanceOf, xPNK.allowance(account,
+ *   in one Multicall3 aggregate3 call (viem multicall): xPNK.balanceOf, stPNK.balanceOf, xPNK.allowance(account,
  *   stPNK), KlerosLiquid.jurors(account) and KlerosLiquid.lockInsolventTransfers(). All or nothing: any failed request
  *   or call is `read-failed`, never a 0 (P21). An account is required (C12); Sepolia and Chiado are
  *   `unsupported-chain` (C16).
@@ -41,7 +41,7 @@ import { SIDE_CHAIN_ID } from "./juror.ts";
 export type TokenId = "PNK" | "xPNK" | "stPNK";
 
 /** The token in the chain's `pinakion` slot, the one staking counts: PNK on Ethereum and Sepolia, stPNK on Gnosis and
- * Chiado (the token master labels with getTokenSymbol(chainId, "PNK"), src/helpers/get-token-symbol.js:26-31). */
+ * Chiado. */
 export function stakeTokenId(chainId: CourtChainId): "PNK" | "stPNK" {
   return chainId === 100 || chainId === 10200 ? "stPNK" : "PNK";
 }
@@ -188,9 +188,8 @@ export function showDepositButton(read: GnosisTokens): boolean {
   return read.balances.xPNK > 0n;
 }
 
-/** What pressing Stake opens on Gnosis (master src/components/stake-modal.js:30-33, then
- * src/components/side-chain/pnk-actions.js:68-74): the stake form with any stPNK; else the deposit window with any
- * xPNK (D-49), else the "no PNK" window. */
+/** What pressing Stake opens on Gnosis: the stake form with any stPNK; else the deposit window with any xPNK (D-49),
+ * else the "no PNK" window. */
 export type StakePressAction = "stake-form" | "deposit" | "no-pnk";
 
 export function stakePressAction(read: GnosisTokens): StakePressAction {
@@ -221,9 +220,8 @@ export function checkConvert(read: GnosisTokens, amount: bigint): ConvertCheck {
   }
 }
 
-/** The chain the Convert page reads and sends on for its route's chain: Gnosis for a Gnosis or an Ethereum route
- * (master src/containers/convert-pnk/convert-pnk.js:18-27 reads Gnosis from Ethereum); else `unsupported-chain`
- * (C16). The wallet itself must be on Gnosis to send (T27#0, core/token-send.ts). */
+/** The chain the Convert page reads and sends on for its route's chain: Gnosis for a Gnosis or an Ethereum route; else
+ * `unsupported-chain` (C16). The wallet itself must be on Gnosis to send (T27#0, core/token-send.ts). */
 export function convertChain(routeChainId: unknown): typeof SIDE_CHAIN_ID | "unsupported-chain" {
   return routeChainId === 1 || routeChainId === SIDE_CHAIN_ID ? SIDE_CHAIN_ID : "unsupported-chain";
 }

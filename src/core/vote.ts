@@ -88,12 +88,10 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
  * - voteInFlight, VoteInFlight: the panel's locked controls and progress (T19#2, T21#2).
  * - obtainSaltSecret, SaltSecretResult: an account's salt secret; sendVote and recoverCommittedVote use it for the
  *   plan's account. Not re-exported by core/index.ts (the lab proof imports it from this file).
- * Internal to core (core/vote-flow.ts, core/justification.ts, core/staking-send.ts, core/token-send.ts,
- * core/buy-pnk.ts; not re-exported by core/index.ts):
- * sendVoteWith, CastHooks (the justification steps around each castVote), obtainDerivedSecret, callWallet,
- * walletAccount, chainCheck, within.
  * - recoverCommittedVote, RecoveryResult: the case page on view (committed, not voted, nothing stored, options
  *   loaded) and the panel's "find my vote" action (07.3).
+ * Internal to core (not re-exported by core/index.ts): sendVoteWith, CastHooks (the justification steps around each
+ * castVote), obtainDerivedSecret, callWallet, walletAccount, chainCheck, within, chainNumber, isPlainObject.
  */
 
 export interface VoteClock {
@@ -297,9 +295,9 @@ export async function obtainSaltSecret(
 }
 
 /**
- * The derived-key secret of `account` (the wallet's account when omitted) (D-50, M-CUT, C1; master
- * src/temp/web3-derive-account.js): the stored one when it is well formed, else a new signature of DERIVED_KEY_MESSAGE
- * under the same rules as the salt's (obtainSaltSecret), except that an empty signature ("0x") is `invalid-signature`.
+ * The derived-key secret of `account` (the wallet's account when omitted) (D-50, M-CUT, C1): the stored one when it is
+ * well formed, else a new signature of DERIVED_KEY_MESSAGE under the same rules as the salt's (obtainSaltSecret),
+ * except that an empty signature ("0x") is `invalid-signature`.
  */
 export async function obtainDerivedSecret(
   session: VoteSession,
@@ -841,8 +839,7 @@ async function freshRead(config: CourtConfig, planned: VotePlan): Promise<FreshR
   return { ok: true, fresh, status };
 }
 
-/** The promise's value, or undefined when it fails or has not settled within `ms` on the session clock. Also
- * core/staking-send.ts's bound on its reads. */
+/** The promise's value, or undefined when it fails or has not settled within `ms` on the session clock. */
 export async function within<T>(
   session: Pick<VoteSession, "clock">,
   ms: number,
@@ -859,7 +856,7 @@ export async function within<T>(
   }
 }
 
-/** T27#2: the wallet's chain is the plan's chain; undefined when it is. Also core/staking-send.ts's check. */
+/** T27#2: the wallet's chain is the plan's chain; undefined when it is. */
 export async function chainCheck(
   session: Pick<VoteSession, "clock" | "timing">,
   wallet: Pick<VoteWallet, "getChainId">,
@@ -1326,7 +1323,7 @@ export type RecoveryResult =
  * options loaded; or the panel's action after a rejected signature: never repeated on its own). The salt of the
  * state's account: stored, or one signature request. Then the stored vote or the search per commit group (C8, D-13).
  * When every group that has a value has the same one and the stored vote does not already hold it, that value is
- * stored in today's form (C16).
+ * stored in the previous app's form (C16).
  */
 export async function recoverCommittedVote(
   session: VoteSession,
@@ -1367,7 +1364,7 @@ export async function recoverCommittedVote(
   }
 }
 
-/** Committed, not voted seats grouped by commit, in any period before appeal (recovery runs on view, as today). */
+/** Committed, not voted seats grouped by commit, in any period before appeal (recovery runs on view). */
 function voteStatusGroups(state: VoteState) {
   return voteStatus({ ...state, period: 2, hiddenVotes: true }).commitGroups;
 }

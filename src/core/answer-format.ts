@@ -6,11 +6,9 @@ import { realityPrecision } from "./reality-safe-question.ts";
  * input, ruling or bound every result is a value, an error included; nothing here sends a request. An `options`
  * argument is what answerOptions returned (another value may throw).
  *
- * Behaviour reference: master's src/helpers/reality-answer-format.js (answerToBytes32, getAnswerString: the
- * reality-eth-lib 3.4.6 formatters), src/temp/answer-string.js (vote - 1, getRulingLabel, the uint display modes) and
- * the vote form of src/components/case-details-card.jsx (origin/master 6df637a). A ruling is the Reality.eth answer + 1
- * (ruling 0 = Refuse to Arbitrate); for the same answer the ruling equals master's and the library's encoding, every
- * type, except a uint with precision 0, which reads the typed number as decimal (M-A3). Rules on top:
+ * A ruling is the Reality.eth answer + 1 (ruling 0 = Refuse to Arbitrate); for the same answer the ruling equals the
+ * previous app's and the reality-eth-lib 3.4.6 encoding, every type, except a uint with precision 0, which reads the
+ * typed number as decimal (M-A3). Rules on top:
  * - Options (answerOptions): reserved keys only as canonical uint256 values (parseRuling); "", "0" and anything else
  *   dropped (M-R2, T04#1); creator titles and reserved labels kept as written (A3). A case file's single- or
  *   multiple-select with more than 255 titles, and a Reality-derived one with more than 128, offers only Refuse (A1,
@@ -25,7 +23,7 @@ import { realityPrecision } from "./reality-safe-question.ts";
  * - Decoding (decodeRuling): every type, exact values (no rounding), ruling 0 as Refuse whether "0" or 0,
  *   multiple-select bits past the list named by option number, ruling 1 of a multiple-select = "None of the options",
  *   and 2^256 - 1 with both its echo text and the reserved label, when the options reserve it (the page picks).
- * Pages and later pieces read ruling options only through answerOptions: the case file keeps them as loaded.
+ * answerOptions reads the ruling options that the case file load returns (core/casefile.ts), for display and voting.
  *
  * Exports and the screens that use them:
  * - answerOptions, AnswerOptions, AnswerOption, ReservedAnswer, InputType, AnswerOptionsProblem, DroppedReserved: the
@@ -41,13 +39,12 @@ import { realityPrecision } from "./reality-safe-question.ts";
  * - REFUSE_LABEL, NONE_OF_THE_OPTIONS_LABEL: the vote form's Refuse and "None of the options" buttons (07.1, A6).
  */
 
-/** Master's RTA_LABEL (answer-string.js:6). */
 export const REFUSE_LABEL = "Refuse to Arbitrate / Invalid";
 
 /** A6: the fixed answer of every multiple-select case, ruling 1 (Reality answer 0x0, nothing selected). */
 export const NONE_OF_THE_OPTIONS_LABEL = "None of the options";
 
-/** How master's echoes name ruling 2^256 - 1 (reality-answer-format.js:148). */
+/** How echoes name ruling 2^256 - 1. */
 const ANSWERED_TOO_SOON_TEXT = "Answered too soon";
 
 const MAX_UINT256 = (1n << 256n) - 1n;
@@ -78,7 +75,7 @@ export type InputType = "single-select" | "multiple-select" | "uint" | "datetime
 
 /**
  * Why options offer no typed input: `unsupported-type` (int, bool, string, address or another type: Refuse and the
- * reserved answers only, as master); `too-many-options` (A1) and `invalid-precision` (M-A3): only Refuse.
+ * reserved answers only); `too-many-options` (A1) and `invalid-precision` (M-A3): only Refuse.
  */
 export type AnswerOptionsProblem = "unsupported-type" | "too-many-options" | "invalid-precision";
 
@@ -104,7 +101,7 @@ export interface DroppedReserved {
 }
 
 export interface AnswerOptions {
-  /** The type as the options state it; anything but text is "single-select" (master's sanitizeRulingOptions). */
+  /** The type as the options state it; anything but text is "single-select". */
   readonly type: string;
   /** The typed input the vote form offers; null when there is none (see `problem`). */
   readonly input: InputType | null;
@@ -166,7 +163,7 @@ export type AnswerResult =
   | { readonly ok: true; readonly ruling: bigint; readonly decoded: DecodedRuling }
   | { readonly ok: false; readonly error: AnswerError; readonly max?: string };
 
-/** uint and int labels: master's Decimal, Scientific and Hex modes (answer-string.js:17-33), on the exact value. */
+/** uint and int labels: Decimal, Scientific and Hex modes, on the exact value. */
 export type NumberDisplay = "dec" | "sci" | "hex";
 
 /** Present on a type-decoded ruling that is also a reserved key's value: that key's label. */
@@ -179,7 +176,6 @@ export type DecodedRuling =
   | ({
       readonly kind: "answered-too-soon";
       readonly ruling: bigint;
-      /** Master's echo text. */
       readonly label: string;
     } & Reserved)
   | { readonly kind: "reserved"; readonly ruling: bigint; readonly label: string }
@@ -389,9 +385,9 @@ function bigNumberText(value: bigint, precision: number, low: number, high: numb
 }
 
 /**
- * Master's number label (answer-string.js:17-33 over reality-answer-format.js:80-100), on the exact value: Decimal =
- * plain; Scientific = exponent notation from 0.001 down (EXPONENTIAL_AT [-3, 1e9]); Hex = the answer as 0x + 64 hex. A
- * negative int keeps the formatter's own text in every mode (bignumber.js defaults [-7, 21] when it has decimals).
+ * The number label, on the exact value: Decimal = plain; Scientific = exponent notation from 0.001 down (EXPONENTIAL_AT
+ * [-3, 1e9]); Hex = the answer as 0x + 64 hex. A negative int keeps the formatter's own text in every mode
+ * (bignumber.js defaults [-7, 21] when it has decimals).
  */
 function numberLabel(value: bigint, answer: bigint, precision: number, display: NumberDisplay): string {
   if (value < 0n) return precision > 0 ? bigNumberText(value, precision, -7, 21) : plainDecimal(value, 0);
@@ -400,7 +396,7 @@ function numberLabel(value: bigint, answer: bigint, precision: number, display: 
   return plainDecimal(value, precision);
 }
 
-/** reality-eth-lib 3.4.6's datetime label at day precision (master's datetimeToString with no precision). */
+/** reality-eth-lib 3.4.6's datetime label at day precision. */
 function datetimeLabel(seconds: number): string {
   const date = new Date(seconds * 1000);
   const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];

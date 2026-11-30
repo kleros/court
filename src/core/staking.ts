@@ -4,8 +4,7 @@ import type { CourtChainId } from "./chains.ts";
 /**
  * The stake rules as pure functions over chain values. Amounts are PNK wei (bigint; stPNK on Gnosis). The chain read
  * they take is core/staking-read.ts's readStaking; sending setStake is core/staking-send.ts. KlerosLiquid.sol:n cites
- * the verified contract source; in the source text embedded in master's kleros-liquid.json _setStake's lines sit 5
- * lines earlier, and xKlerosLiquid.sol (Gnosis) has the same code at :1860-1902.
+ * the verified contract source, and xKlerosLiquid.sol (Gnosis) has the same code at :1860-1902.
  *
  * checkStake decides what the stake form may send (H6, D-26, D-42):
  * - Staking phase (phase() == 0): KlerosLiquid's _setStake runs now on the applied state, and checkStake blocks
@@ -100,8 +99,8 @@ export interface StakingRead {
   readonly queue: StakingQueue;
 }
 
-/** Wallet balance minus the total staked as read (master stake-modal.js:24-28 with ExtraViews' total, queued stakes
- * included). Negative when the balance fell below the total stake; it is shown negative, as today. */
+/** Wallet balance minus the total staked as read (ExtraViews' total, queued stakes included). Negative when the
+ * balance fell below the total stake; it is shown negative, as in the previous app. */
 export function availableToStake(balance: bigint, stakedTokens: bigint): bigint {
   return balance - stakedTokens;
 }
@@ -113,8 +112,8 @@ export function meetsMinStake(newCourtStake: bigint, minStake: bigint): boolean 
 }
 
 /**
- * Rule 2 (master stake-modal.js:189-206): with available ≥ 0 the change must be ≤ available; with available < 0
- * the check flips to change ≥ available, so any increase passes (COURTS-Q4).
+ * Rule 2: with available ≥ 0 the change must be ≤ available; with available < 0 the check flips to change ≥ available,
+ * so any increase passes (COURTS-Q4).
  */
 export function withinAvailable(change: bigint, available: bigint): boolean {
   return available >= 0n ? change <= available : change >= available;
@@ -122,10 +121,9 @@ export function withinAvailable(change: bigint, available: bigint): boolean {
 
 /**
  * D-26's condition over a court list: true when the list already has `maxStakePaths` courts and a non-zero stake is
- * asked for a court not in it. KlerosLiquid's own cap (`_stake == 0 || currentStake > 0 ||
- * juror.subcourtIDs.length < MAX_STAKE_PATHS`) is KlerosLiquid.sol:874 (:869 in the source embedded in master's
- * kleros-liquid.json; xKlerosLiquid.sol:1875); it counts the applied list and exempts a court by its applied stake,
- * which checkStake evaluates as written.
+ * asked for a court not in it. KlerosLiquid's own cap (`_stake == 0 || currentStake > 0 || juror.subcourtIDs.length <
+ * MAX_STAKE_PATHS`) is KlerosLiquid.sol:874 (xKlerosLiquid.sol:1875); it counts the applied list and exempts a court by
+ * its applied stake, which checkStake evaluates as written.
  */
 export function stakePathCapReached(
   jurorCourtIds: readonly bigint[],

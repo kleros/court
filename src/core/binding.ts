@@ -21,7 +21,7 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
  * Events (kleros/erc-792 contracts/erc-1497/IEvidence.sol, sha256 b66d737f…): MetaEvidence(uint256 indexed
  * _metaEvidenceID, string _evidence) :22; Evidence(address indexed _arbitrator, uint256 indexed _evidenceGroupID,
  * address indexed _party, string _evidence) :31-36; Dispute(address indexed _arbitrator, uint256 indexed _disputeID,
- * uint256 _metaEvidenceID, uint256 _evidenceGroupID) :45-50. topic0 values: checked on real logs.
+ * uint256 _metaEvidenceID, uint256 _evidenceGroupID) :45-50. topic0 values: keccak256 of these signatures.
  *
  * Rules:
  * 1. The binding Dispute log is the one Dispute log emitted by `arbitrated` with topics [Dispute, KlerosLiquid, id];
@@ -67,8 +67,8 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
  *   EvidenceLog: used by core/casefile.ts and core/evidence.ts only (not re-exported by core/index.ts).
  * - EVIDENCE_URI_MAX_LENGTH: core/evidence.ts (re-exported there).
  * - rangeLimitSeen: core/evidence.ts only (the list's "possibly incomplete" mark; not re-exported).
- * - logClient, classifyLogError, isHexData: also the Reality question lookup's reads (core/reality-question.ts; not
- *   re-exported).
+ * - logClient, classifyLogError: also the appeal reads (core/appeal-rpc.ts) and the Reality question lookup
+ *   (core/reality-question.ts); isHexData: also the Reality question lookup. None is re-exported.
  */
 
 const DISPUTE_TOPIC: Hex = "0x74baab670a4015ab2f1b467c5252a96141a2573f2908e58a92081e80d3cfde3d";
@@ -86,10 +86,9 @@ const LOG_DATA_MAX_BYTES = 64 * 1024;
  * core/evidence.ts fetches, in characters.
  */
 export const EVIDENCE_URI_MAX_LENGTH = 8_192;
-/** Wait before a second attempt: the first retry delay of master's chain log reads
- * (src/temp/reality-question.js:44). */
+/** Wait before a second attempt. */
 const RETRY_DELAY_MS = 500;
-/** Per-request timeout of master's chain log reads (src/temp/reality-question.js:41). */
+/** Per-request timeout of chain log reads. */
 const LOG_REQUEST_TIMEOUT_MS = 20_000;
 /** Card binding reads in flight at once, per page session (default of createCaseFileSession). */
 const DEFAULT_CARD_CONCURRENCY = 4;
@@ -100,9 +99,9 @@ export type ReadContext = "page" | "card";
 /**
  * Why a binding or evidence read gives no facts: `dispute-log-count` (rule 1), `no-metaevidence-before` (rule 4),
  * `invalid-log` (a requested Dispute or MetaEvidence log fails rule 2's check), `range-error` (the provider refused the
- * range or timed out, as master's classifier reads it), `throttled`, `failed` (any other error, after the second
- * attempt), `cap-reached` (the caller's attempts for this dispute are spent in this session: the case page's own, or
- * every attempt for a card load).
+ * range or timed out, as the previous app's classifier reads it), `throttled`, `failed` (any other error, after the
+ * second attempt), `cap-reached` (the caller's attempts for this dispute are spent in this session: the case page's
+ * own, or every attempt for a card load).
  */
 export type UnverifiableReason =
   | "dispute-log-count"
@@ -522,9 +521,9 @@ function addressTopic(address: Address): Hex {
 }
 
 /**
- * Log reads use their own client on the chain's read RPC: master's per-request timeout for chain log reads and no
- * retries inside the transport, so every request on the wire is one the caps count. A configured transport (tests,
- * lab) is used as given. Throws `Unsupported chain ID` for a chain without a read RPC (core/config.ts).
+ * Log reads use their own client on the chain's read RPC: LOG_REQUEST_TIMEOUT_MS per request and no retries inside the
+ * transport, so every request on the wire is one the caps count. A configured transport (tests, lab) is used as given.
+ * Throws `Unsupported chain ID` for a chain without a read RPC (core/config.ts).
  */
 const logClients = new WeakMap<CourtConfig, Map<number, PublicClient>>();
 
@@ -700,16 +699,17 @@ function comparePositions(a: LogPosition, b: LogPosition): number {
   return a.logIndex - b.logIndex;
 }
 
-/** Master's patterns for throttling and range limits (src/temp/reality-question.js:62-75). */
+/** The previous app's patterns for throttling and range limits. */
 const RATE_LIMIT_ERROR = /rate[\s-]?limit|too many requests|\b429\b|capacity|throughput|request count|compute units/i;
 const RANGE_LIMIT_ERROR =
   /range|limit|exceed|too many|too large|10[,_]?000|response size|size exceeded|more than|\b413\b|timeout|timed out/i;
 const RANGE_LIMIT_CODES = [-32005, -32602, -32600, -32614, 413];
 
 /**
- * Master's isRangeLimitError order (src/temp/reality-question.js:69-75): a throttling text or code 429 first, then a
- * range code or text (a timeout counts as a range limit there), else any other failure. Reads the codes, HTTP status
- * and texts along the error's cause chain; a message that carries the request URL is never read.
+ * The previous app's order: a throttling text or code 429 first, then a range code or text (a timeout counts as a
+ * range limit there), else any other failure. Reads the codes, HTTP status and texts along the error's cause chain:
+ * shortMessage and details when an error has a shortMessage, else message. viem's HttpRequestError, RpcRequestError
+ * and TimeoutError put the request URL in message, not in shortMessage.
  */
 export function classifyLogError(error: unknown): "throttled" | "range" | "failed" {
   const codes: number[] = [];
@@ -736,7 +736,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Case-file cache entries (T10#0, T16#5). Written by core/casefile.ts only for ruled disputes whose binding read and
-// whose file passed every check; read only for ruled disputes. Never the old app's `@@kleros/court/metaevidence/v2`.
+// whose file passed every check; read only for ruled disputes. Never the previous app's
+// `@@kleros/court/metaevidence/v2`.
 
 const CACHE_PREFIX = "@@kleros/court/case-file/v1";
 
@@ -827,7 +828,7 @@ export function writeCachedEntry(
     if (utf8Length(text) > MAX_FILE_BYTES) return;
     session.storage?.setItem(cacheKey(chainId, facts.arbitrator, disputeId), text);
   } catch {
-    // Caching is best-effort, as on master.
+    // Caching is best-effort.
   }
 }
 

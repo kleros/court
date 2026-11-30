@@ -176,8 +176,8 @@ async function check(s: Setup, answer: VoteAnswer, text: unknown = TEXT, rulingO
   return prepareVote(s.session, s.config, { state: read.state, answer, rulingOptions, text });
 }
 
-async function planned(s: Setup, answer: VoteAnswer, text: unknown = TEXT, rulingOptions: unknown = SINGLE) {
-  const checked = await check(s, answer, text, rulingOptions);
+async function planned(s: Setup, answer: VoteAnswer, text: unknown = TEXT) {
+  const checked = await check(s, answer, text, SINGLE);
   if (!checked.ok) throw new Error(`check: ${checked.error}`);
   return checked.plan;
 }

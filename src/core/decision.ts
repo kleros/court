@@ -39,8 +39,8 @@ import { needsNumber, type LookAlikeResult } from "./look-alike.ts";
  * - decisionFacts, DecisionFactsInput, DecisionFacts, DecisionExecution: the decision box in the execution period
  *   (06.12).
  * Internal to core (not re-exported by core/index.ts): tallySeats, readSeatTally, SeatVote, SeatTally,
- * SeatTallyResult, MAX_TALLY_SEATS (readRoundCause; the lab proof compares the seat tally with the counter),
- * optionsKnown (decisionFacts).
+ * SeatTallyResult, MAX_TALLY_SEATS (readRoundCause; core/dashboard.ts's Voting Performance uses readSeatTally,
+ * SeatTally and MAX_TALLY_SEATS above 512 choices), optionsKnown (decisionFacts).
  */
 
 /** Seats of one round the seat tally reads at most (10 getVote reads per eth_call); more = unreadable. */
@@ -348,10 +348,10 @@ export async function readRoundCause(
 // Decision box facts
 
 /**
- * Whether Court has the case's options to name a ruling with, and so to say that a ruling is not one of them: master's
- * hasRulingOptions (src/helpers/appeal-display.js:51-52: a type, and not a single-select without titles) on the
- * options as answerOptions reads them, except options that offer only Refuse because they hold too many titles or an
- * unreadable precision (decodeRuling names no ruling of those).
+ * Whether Court has the case's options to name a ruling with, and so to say that a ruling is not one of them: the
+ * previous app's hasRulingOptions (a type, and not a single-select without titles) on the options as answerOptions
+ * reads them, except options that offer only Refuse because they hold too many titles or an unreadable precision
+ * (decodeRuling names no ruling of those).
  */
 export function optionsKnown(options: AnswerOptions): boolean {
   try {

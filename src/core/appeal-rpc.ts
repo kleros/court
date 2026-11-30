@@ -313,10 +313,10 @@ export async function getLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, to
 }
 
 /**
- * Master's findLogs: the logs matching `filter` in [fromBlock, toBlock]. The whole range is tried in one request first;
- * if the provider refuses it for its range or size, the range is scanned backwards (newest blocks first) in windows
- * fetched `concurrency` at a time, shrinking the windows while they are refused, and the scan stops at the newest
- * window with matching logs. Other errors are thrown, never split.
+ * The logs matching `filter` in [fromBlock, toBlock]. The whole range is tried in one request first; if the provider
+ * refuses it for its range or size, the range is scanned backwards (newest blocks first) in windows fetched
+ * `concurrency` at a time, shrinking the windows while they are refused, and the scan stops at the newest window with
+ * matching logs. Other errors are thrown, never split.
  */
 export async function findLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, toBlock: number): Promise<Log[]> {
   if (toBlock < fromBlock) return [];
@@ -366,9 +366,9 @@ export async function findLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, t
 }
 
 /**
- * Master's findAllLogs: every log matching `filter` in [fromBlock, toBlock]. The whole range is tried in one request
- * first and refused ranges are split into shrinking windows, but every window must be answered: the scan never stops
- * early and any other error is thrown, so an empty result means that the range has no such log.
+ * Every log matching `filter` in [fromBlock, toBlock]. The whole range is tried in one request first and refused ranges
+ * are split into shrinking windows, but every window must be answered: the scan never stops early and any other error
+ * is thrown, so an empty result means that the range has no such log.
  */
 export async function findAllLogs(rpc: Rpc, filter: LogFilter, fromBlock: number, toBlock: number): Promise<Log[]> {
   if (toBlock < fromBlock) return [];

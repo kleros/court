@@ -188,10 +188,9 @@ describe("snapshotManifest", () => {
   });
 });
 
-// The snapshot-load cases of claim-snapshots.test.js, on our read. Named differences: the files are real trees with
-// roots and proofs (each entry is checked against the on-chain root, C2); a week whose file failed is `unchecked`
-// (never 0 or absent, C9); stored weeks are checked again against the fresh roots (C7); a stored value that does not
-// parse is removed.
+// The files are real trees with roots and proofs (each entry is checked against the on-chain root, C2); a week whose
+// file failed is `unchecked` (never 0 or absent, C9); stored weeks are checked again against the fresh roots (C7); a
+// stored value that does not parse is removed.
 describe("snapshot load (ported cases)", () => {
   const entries = [PORTED.A, PORTED.B, PORTED.C];
 

@@ -52,13 +52,13 @@ type Receipt = { status: string; blockNumber: string; logs: unknown[] } | null;
  * `head`) moves to it. `lag`: a read node one block behind: the head stays 0x100 and every read at 0x100 answers the
  * state before the claim. `head.behind`: that many more eth_blockNumber answers are 0x100.
  */
-async function setup(name = "mixed", options: { failReads?: boolean; lag?: boolean } = {}) {
+async function setup(name = "mixed", options: { lag?: boolean } = {}) {
   const s = scenario(name);
   const spec: ClaimChainSpec = { chainId: s.chainId, roots: [...s.roots], status: { [s.account]: [...s.status] } };
   const files: Record<string, FileAnswer> = { ...FILES };
   for (const entry of s.failing) files[entry] = "network error";
   const receipts = new Map<string, Receipt>();
-  const flags = { failReads: options.failReads ?? false };
+  const flags = { failReads: false };
   const balance = { pnk: 100n * E18 };
   const extra: Answer[] = [];
   /** Answers at block 0x100 from before a claim (`lag`). */

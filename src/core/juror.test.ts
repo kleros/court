@@ -57,7 +57,7 @@ describe("readJuror", () => {
     });
   });
 
-  it("gives no courts for a juror with only empty slots (the zero address master uses without a wallet)", async () => {
+  it("gives no courts for a juror with only empty slots (the zero address read without a wallet)", async () => {
     const { config } = fixtureConfig([getJurorAnswer(1, zeroAddress, [0, 0, 0, 0], 0n, 0n, [0, 0, 0, 0])]);
     expect(await readJuror(config, 1, zeroAddress)).toEqual({ courtIds: [], stakedTokens: 0n, lockedTokens: 0n });
   });
@@ -122,8 +122,8 @@ describe("readXPnkBalance", () => {
 });
 
 describe("readSideChainTokenStats", () => {
-  /** jurors(address) = (uint stakedTokens, uint lockedTokens); its lockedTokens differs on purpose: master uses
-   * the views' lockedTokens. */
+  /** jurors(address) = (uint stakedTokens, uint lockedTokens); its lockedTokens differs on purpose: the views'
+   * lockedTokens are read. */
   function statsAnswers(balance: bigint, staked: bigint, stakedPlusPending: bigint, locked: bigint): Answer[] {
     return [
       balanceAnswer(100, addresses[100].pinakion, juror, balance),
@@ -165,7 +165,7 @@ describe("readSideChainTokenStats", () => {
     return { config: { ...config, contracts: { 100: contracts } }, calls };
   }
 
-  it("checks all three addresses before it starts any read (master checks them when it creates the API)", async () => {
+  it("checks all three addresses before it starts any read", async () => {
     const { config, calls } = without("klerosLiquid");
     await expect(readSideChainTokenStats(config, juror)).rejects.toThrow(
       "No klerosLiquid address configured for chain 100",
@@ -180,7 +180,7 @@ describe("readSideChainTokenStats", () => {
     process.on("unhandledRejection", onUnhandled);
     try {
       const { config, calls } = without("pinakion", "klerosLiquid");
-      // Master's order (create-side-chain-api.js:26-32): the stPNK token, then the views, then KlerosLiquid.
+      // The previous app's order: the stPNK token, then the views, then KlerosLiquid.
       await expect(readSideChainTokenStats(config, juror)).rejects.toThrow(
         "No pinakion address configured for chain 100",
       );

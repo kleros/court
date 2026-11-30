@@ -33,7 +33,7 @@ describe("meetsMinStake (rule 1 with D-42)", () => {
   it("passes a resulting 0: leaving the court from the form (D-42)", () => {
     expect(meetsMinStake(0n, minStake)).toBe(true);
   });
-  it("refuses between 0 and the minimum, as today (D-42)", () => {
+  it("refuses between 0 and the minimum (D-42)", () => {
     expect(meetsMinStake(500n * E18 - 1n, minStake)).toBe(false);
     expect(meetsMinStake(1n, minStake)).toBe(false);
   });

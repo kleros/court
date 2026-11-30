@@ -6,7 +6,7 @@ import { moduleIds } from "./vite-plugins/moduleIds.ts";
 
 export default defineConfig({
   plugins: [react(), headers(), moduleIds()],
-  // Same variable names as the current app, read from .env at the repository root.
+  // The REACT_APP_* names the deployed site sets, read from .env at the repository root.
   envPrefix: "REACT_APP_",
   build: { sourcemap: true },
   test: {

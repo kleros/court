@@ -17,22 +17,22 @@ import { fetchFileText, isContentAddressed, isFileTooLarge, parseJsonLikeAxios, 
 import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
 
 /**
- * A dispute's evidence, by pages (rows T02#2, D-16; master's evidenceFetcher, src/bootstrap/dataloader.js:412-483, spec
- * 02.6, 06.8, for the GET, the parsing, the PoH `evidence` copy and the error texts).
+ * A dispute's evidence, by pages (rows T02#2, D-16, spec 02.6, 06.8; the previous app's GET, parsing, PoH `evidence`
+ * copy and error texts).
  *
  * The list is read first and held as small facts per entry (EvidenceEntry: URI text, time, sender, log position),
  * newest first: the bound list (C3 rule 7, core/binding.ts) newer blocks first with chain order kept inside a block;
- * the unverifiable list (master's subgraph list, at most its first SUBGRAPH_FIRST_PAGE rows) by submittedAt as master's
- * timeline sorts it (evidence-timeline.js:63-66). Pages hold EVIDENCE_PAGE_SIZE entries; only the shown page's files
- * are fetched, and the core keeps none of them (another page is loadEvidencePage on the same list, no log read).
+ * the unverifiable list (the subgraph list, at most its first SUBGRAPH_FIRST_PAGE rows) by submittedAt as the previous
+ * app's timeline sorts it. Pages hold EVIDENCE_PAGE_SIZE entries; only the shown page's files are fetched, and the core
+ * keeps none of them (another page is loadEvidencePage on the same list, no log read).
  *
  * Every entry of a page becomes an item in its place with its state (EvidenceItem), nothing hidden: a URI that is not
  * text is undecodable, one that is not content-addressed (T33#1 included) or longer than EVIDENCE_URI_MAX_LENGTH, or
  * whose gateway URL is, is not-content-addressed and never fetched; a content-addressed file is fetched once per page
  * per gateway URL, for at most EVIDENCE_FILE_TIMEOUT_MS including the body, and is loaded, too-large (a 200-range
  * answer over EVIDENCE_FILE_MAX_BYTES), not-json, invalid (not an evidence object the court's card can show) or failed
- * (master's error text; EVIDENCE_STOPPED_ERROR when its page load stopped first, below). Items settle one by one
- * (`onItem`), so no file holds the others. A loaded item keeps only the card's fields (EvidenceCardFields).
+ * (the previous app's error text; EVIDENCE_STOPPED_ERROR when its page load stopped first, below). Items settle one by
+ * one (`onItem`), so no file holds the others. A loaded item keeps only the card's fields (EvidenceCardFields).
  *
  * One page at a time per CourtConfig object: the page loads and reloads of a config share one queue of
  * EVIDENCE_GETS_IN_FLIGHT GETs, and a page load (loadBoundEvidence, loadEvidencePage, loadEvidence) stops the previous
@@ -41,11 +41,11 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * item as it was). A page load's `signal` stops it, and the reloads started while it is the current one, the same way.
  *
  * loadBoundEvidence: the Evidence logs of the dispute's own arbitrable for the evidence group its Dispute log binds;
- * the subgraph rows only add their time (creationTime) and sender text to the logs they match (same URI, same sender
- * in any letter case). Chain entries no row matches are kept and marked (`hasSubgraphRow: false`, no time); rows no log
+ * the subgraph rows only add their time (creationTime) and sender text to the logs they match (same URI, same sender in
+ * any letter case). Chain entries no row matches are kept and marked (`hasSubgraphRow: false`, no time); rows no log
  * matches are dropped and reported. The group is the binding Dispute log's, also when no MetaEvidence binds the case
  * file (rule 4: the case file stays unverifiable, the evidence list is bound). When the Dispute log or the evidence
- * logs cannot be read, the list is master's subgraph list with status unverifiable, marked `possiblyIncomplete` when a
+ * logs cannot be read, the list is the subgraph list with status unverifiable, marked `possiblyIncomplete` when a
  * binding or evidence read of the dispute hit the provider's range limit in this page session (later loads keep the
  * mark) or the subgraph answered a full first page (SUBGRAPH_FIRST_PAGE rows). A ruled dispute with a case-file cache
  * entry takes its facts from the entry (core/binding.ts). No block is read: times are the subgraph rows'.
@@ -54,21 +54,21 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * - readBoundEvidence, loadBoundEvidence, loadEvidencePage, EvidenceList, BoundEvidenceLoad, EvidenceEntry,
  *   EvidenceItem, EvidenceCardFields, EvidenceItemListener, EvidencePageOptions, EVIDENCE_PAGE_SIZE: the case page
  *   Evidence card, its count, timeline, evidence cards and item states (06.8).
- * - loadEvidence: master's subgraph list (the unverifiable list), one page.
+ * - loadEvidence: the subgraph list (the unverifiable list), one page.
  * - reloadEvidenceItem, createEvidenceReloads, EvidenceReloads: the reload of a failed item (page rules).
  * - EVIDENCE_FILE_MAX_BYTES, EVIDENCE_FILE_TIMEOUT_MS, EVIDENCE_URI_MAX_LENGTH: the limits above.
  * - EVIDENCE_STOPPED_ERROR: the error of an item a stopped page load did not settle.
  */
 
-/** Entries per page: every real court list (31 logs at most) fits one, as master's 100 rows. */
+/** Entries per page: every real court list (31 logs at most) fits one. */
 export const EVIDENCE_PAGE_SIZE = 100;
 
 /**
- * The most bytes read of one evidence file (64 KiB). 11x the largest real court evidence file measured, 5,871 bytes
- * (240 of the 249 golden evidence files of the lab captures; the other 9 were not in the capture); real lists
- * hold at most 31 entries. A loaded item keeps only card fields of scalars, whose text comes from distinct bytes of
- * its file, so a held page of 100 loaded items holds at most 100 x 64 KiB characters (12.5 MiB as two-byte strings);
- * a file over the cap is never read past it nor parsed.
+ * The largest evidence file body accepted (64 KiB). 11x the largest real court evidence file, 5,871 bytes (measured
+ * over 240 of the 249 golden evidence files; the other 9 were not captured); real lists hold at most 31 entries. A
+ * loaded item keeps only card fields of scalars, whose text comes from distinct bytes of its file, so a held page of
+ * 100 loaded items holds at most 100 x 64 KiB characters (12.5 MiB as two-byte strings); a file over the cap is never
+ * read beyond the chunk that crosses the cap, nor parsed.
  */
 export const EVIDENCE_FILE_MAX_BYTES = 65_536;
 
@@ -99,8 +99,8 @@ export type EvidenceCardValue = string | number | boolean | null;
 
 /**
  * The fields of an evidence file the court's evidence card uses (06.8.5): title || name, description, the attachment
- * fileURI (PoH files: `evidence` copied in when fileURI is not truthy, master's normalizeEvidenceJSON) and its
- * fileTypeExtension. Only keys the file has.
+ * fileURI (PoH files: `evidence` copied in when fileURI is not truthy) and its fileTypeExtension. Only keys the file
+ * has.
  */
 export interface EvidenceCardFields {
   readonly title?: EvidenceCardValue;
@@ -133,8 +133,8 @@ export interface EvidenceEntry {
 }
 
 /**
- * One entry of a loaded page with its state; `error` is master's text for a failed GET, or EVIDENCE_STOPPED_ERROR for
- * an item its stopped page load did not settle.
+ * One entry of a loaded page with its state; `error` is the previous app's text for a failed GET, or
+ * EVIDENCE_STOPPED_ERROR for an item its stopped page load did not settle.
  */
 export type EvidenceItem = EvidenceEntry &
   (
@@ -155,7 +155,7 @@ export interface EvidencePageOptions {
 }
 
 export interface EvidenceList {
-  /** bound: Evidence logs of the bound group; unverifiable: master's subgraph list (at most one page). */
+  /** bound: Evidence logs of the bound group; unverifiable: the subgraph list (at most one page). */
   readonly status: "bound" | "unverifiable";
   readonly reason?: UnverifiableReason;
   /** Every entry, newest first; pages are cut from it. */
@@ -186,7 +186,7 @@ export interface BoundEvidenceLoad extends EvidenceList {
 }
 
 /**
- * Master's subgraph list (the unverifiable list), one page: its first SUBGRAPH_FIRST_PAGE rows, newest first, each
+ * The subgraph list (the unverifiable list), one page: its first SUBGRAPH_FIRST_PAGE rows, newest first, each
  * item as `onItem` gets it. Rejects when the list cannot be read (readEvidenceList throws: no subgraph, no dispute,
  * GraphQL error) or the config has no gateway; one item's failure never rejects the list. A page load: it stops the
  * config's previous one, and `signal` stops it.
@@ -221,9 +221,10 @@ export async function loadEvidencePage(
 
 /**
  * The case page's evidence list bound on chain (C3, rule 7), and the items of one page. One filtered eth_getLogs per
- * attempt, at most 2 attempts per page session (core/binding.ts), plus master's one subgraph request. Rejects when the
- * configuration cannot load one, or, unverifiable, when master's list cannot be read either (as loadEvidence rejects).
- * A page load: it stops the config's previous one when called, before the list is read; `options.signal` stops it.
+ * attempt, at most 2 attempts per page session (core/binding.ts), plus one subgraph request. Rejects when the
+ * configuration cannot load one, or, unverifiable, when the subgraph list cannot be read either (as loadEvidence
+ * rejects). A page load: it stops the config's previous one when called, before the list is read; `options.signal`
+ * stops it.
  */
 export async function loadBoundEvidence(
   config: CourtConfig,
@@ -373,8 +374,8 @@ function unverifiableList(
 }
 
 /**
- * The first SUBGRAPH_FIRST_PAGE rows as entries, newest first by submittedAt compared as master's timeline compares
- * it (a stable sort, so equal times keep the subgraph's order).
+ * The first SUBGRAPH_FIRST_PAGE rows as entries, newest first by submittedAt compared as the previous app's timeline
+ * compares it (a stable sort, so equal times keep the subgraph's order).
  */
 function subgraphEntries(rows: readonly unknown[]): EvidenceEntry[] {
   return rows
@@ -611,9 +612,9 @@ function slots(limit: number): Slot {
 }
 
 /**
- * Master's GET of one evidence file, capped at EVIDENCE_FILE_MAX_BYTES (a 200-range answer over it is too-large, a
- * refused answer keeps fetchFile's general cap and fails) and ended after EVIDENCE_FILE_TIMEOUT_MS. When `stop`
- * aborts first, the request ends at once and the outcome is undefined. Never rejects.
+ * The GET of one evidence file, capped at EVIDENCE_FILE_MAX_BYTES (a 200-range answer over it is too-large, a refused
+ * answer keeps fetchFile's general cap and fails) and ended after EVIDENCE_FILE_TIMEOUT_MS. When `stop` aborts first,
+ * the request ends at once and the outcome is undefined. Never rejects.
  */
 async function fetchEvidenceFile(url: string, stop: AbortSignal): Promise<FileOutcome | undefined> {
   const controller = new AbortController();
@@ -654,7 +655,7 @@ async function fetchEvidenceFile(url: string, stop: AbortSignal): Promise<FileOu
   }
 }
 
-/** Master's parsing of the body: not JSON (an empty body included), JSON the card cannot show, or the card's fields. */
+/** The parsing of the body: not JSON (an empty body included), JSON the card cannot show, or the card's fields. */
 function bodyOutcome(text: string): FileOutcome {
   const parsed = parseJsonLikeAxios(text);
   if (parsed === undefined) return { state: "not-json" };
@@ -667,9 +668,9 @@ const CARD_KEYS = ["title", "name", "description", "fileURI", "fileTypeExtension
 /**
  * The card's fields of an evidence object, or undefined (invalid): not an object, an array, a field the card shows
  * (title when truthy, else name; description; fileURI; fileTypeExtension) that is an object or array, or a truthy
- * fileURI that is not text. A field the card does not show is dropped whatever its value. Master's
- * normalizeEvidenceJSON (dataloader.js:412-422) first: PoH files put the attachment's URI in `evidence`, copied into
- * fileURI when fileURI is not truthy.
+ * fileURI that is not text. Otherwise every card key (CARD_KEYS) with a scalar value is kept, a hidden one too (such as
+ * name beside a truthy title); a hidden object or array is dropped, as is every other key. Before the field checks, a
+ * truthy `evidence` (where PoH files put the attachment's URI) is copied into fileURI when fileURI is not truthy.
  */
 function cardFields(json: unknown): EvidenceCardFields | undefined {
   if (typeof json !== "object" || json === null || Array.isArray(json)) return undefined;

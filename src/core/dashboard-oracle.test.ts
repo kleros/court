@@ -15,9 +15,9 @@ import type { VoteSlot } from "./dispute.ts";
 import { dashboardOracle as oracle } from "./testing/dashboard-oracle.ts";
 import { stakeTokenId } from "./tokens.ts";
 
-// Master's own card code on seeded vectors (src/core/testing/dashboard-oracle.ts, generated outside this repository).
-// Every difference below is a named rule: D-38, D-39, D-40, D-48, C7 (Ongoing Cases: every seat of the current
-// round), C26 (Cases card: every seat of the current round), P22.
+// The previous app's own card code on seeded vectors (src/core/testing/dashboard-oracle.ts, generated outside this
+// repository). Every difference below is a named rule: D-38, D-39, D-40, D-48, C7 (Ongoing Cases: every seat of the
+// current round), C26 (Cases card: every seat of the current round), P22.
 
 const juror = getAddress(oracle.juror);
 
@@ -81,7 +81,7 @@ const named = (name: string) => {
   return vector;
 };
 
-describe("oracle: master's reward-card.js sums", () => {
+describe("oracle: the reward card's sums", () => {
   it("covers the vectors the oracle made", () => {
     expect(oracle.meta.master).toBe("6df637a");
     expect(oracle.shifts.length).toBe(9);
@@ -89,7 +89,7 @@ describe("oracle: master's reward-card.js sums", () => {
   });
 
   for (const vector of oracle.shifts)
-    it(`gives master's net sums in wei: ${vector.name}`, () => {
+    it(`gives the oracle's net sums in wei: ${vector.name}`, () => {
       const shifts = parseShifts(vector.rows, juror);
       expect(shifts).toBeDefined();
       const totals = rewardTotals(shifts ?? []);
@@ -101,21 +101,21 @@ describe("oracle: master's reward-card.js sums", () => {
     });
 });
 
-describe("oracle: master's performance-card.js percent", () => {
+describe("oracle: the performance card's percent", () => {
   for (const vector of oracle.shifts)
-    it(`gives master's percent for master's counts: ${vector.name}`, () => {
+    it(`gives the oracle's percent for the oracle's counts: ${vector.name}`, () => {
       const { totalCases, coherentVote, percent } = vector.performance;
       expect(performancePercent(coherentVote, totalCases)).toBe(percent);
     });
 
-  it("counts rounds, not cases (D-39): the per-round figure needs chain reads these rows do not carry", () => {
+  it("has a performance vector with a nonzero case count", () => {
     // core/dashboard.ts counts paid rounds (D-39) from getDispute / getVote / getVoteCounter; these rows carry no
-    // round (unit tests in dashboard.test.ts, proof on the lab).
+    // round (unit tests in dashboard.test.ts).
     expect(oracle.shifts.some((vector) => vector.performance.totalCases > 0)).toBe(true);
   });
 });
 
-describe("oracle: master's get-token-symbol.js", () => {
+describe("oracle: the token symbol", () => {
   it("names the same native coin and stake token on every Court chain", () => {
     for (const { chainId, native, pnk } of oracle.symbols) {
       expect(nativeCoin(chainId)).toBe(native);
@@ -124,9 +124,9 @@ describe("oracle: master's get-token-symbol.js", () => {
   });
 });
 
-describe("oracle: master's cases-list-card.js", () => {
+describe("oracle: the cases list card", () => {
   for (const vector of plain)
-    it(`counts as master does: ${vector.name}`, () => {
+    it(`counts as the oracle does: ${vector.name}`, () => {
       const card = casesCard(factsOf(vector));
       const master = vector.master.cases;
       expect(card).toEqual({
@@ -191,12 +191,12 @@ describe("oracle: master's cases-list-card.js", () => {
   });
 });
 
-describe("oracle: master's ongoing-cases-card.js", () => {
+describe("oracle: the ongoing cases card", () => {
   const subject = { chainId: 100 as const, account: juror, blockNumber: 1n };
   const stageOf = { Voting: "voting", Appealed: "appealed", Pending: "pending" } as const;
 
   for (const vector of plain)
-    it(`lists master's open cases with master's status and master's Vote Pending set as the ones needing action: ${vector.name}`, () => {
+    it(`lists the oracle's open cases with its status and its Vote Pending set as the ones needing action: ${vector.name}`, () => {
       const entries = ongoingOrder(factsOf(vector), subject);
       const master = vector.master.ongoing;
       const ids = (list: readonly (string | bigint)[]) => [...list].map(String).sort();
@@ -235,7 +235,7 @@ describe("oracle: master's ongoing-cases-card.js", () => {
   });
 });
 
-describe("oracle: master's case-card.js and case.js figures", () => {
+describe("oracle: the case card's and case page's figures", () => {
   const all = oracle.cases.flatMap((vector) =>
     vector.disputes.map((dispute) => ({
       dispute,
@@ -243,7 +243,7 @@ describe("oracle: master's case-card.js and case.js figures", () => {
     })),
   );
 
-  it("gives master's Coherence Reward and stake locked before the execution period, and D-40's result or Payout pending in it", () => {
+  it("gives the oracle's Coherence Reward and stake locked before the execution period, and D-40's result or Payout pending in it", () => {
     let open = 0;
     let closed = 0;
     for (const { dispute, master } of all) {

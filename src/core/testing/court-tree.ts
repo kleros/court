@@ -9,8 +9,8 @@ import {
   type Subcourt,
 } from "../courts.ts";
 
-// Test and lab use only (unit tests, the lab proof): no screen reads every court at once. Master has no
-// whole-tree read; pages read per level with the per-court reads in ../courts.ts.
+// Test and lab use only (unit tests, the lab proof): no screen reads every court at once; pages read per level with the
+// per-court reads in ../courts.ts.
 
 export interface Court extends CourtParams, Subcourt {
   readonly id: bigint;

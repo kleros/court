@@ -17,8 +17,7 @@
  *   node scripts/verify-snapshot-roots.js                 verify every entry (manual audit)
  *   --strict                                              fail on not-yet-seeded weeks too
  *
- * Needs node >= 18 for global fetch, but package.json pins 16 through volta, so locally run it as
- *   volta run --node 22 node scripts/verify-snapshot-roots.js
+ * Needs global fetch (node >= 18): the workflow's Node in CI, the version in .nvmrc locally.
  *
  * A week that is not seeded yet reads as the zero root on-chain, and is reported as "pending"
  * rather than failing unless --strict is passed. The rewards runbook seeds both chains before
@@ -26,26 +25,20 @@
  * where mainnet is seeded but gnosis is not. Seed it, then re-run. A non-zero root that differs
  * from the file always fails.
  */
-// CLI script; the console output is its interface.
-/* eslint-disable no-console */
 const fs = require("node:fs");
 const path = require("node:path");
 
-// package.json pins node 16 through volta, which predates global fetch (node 18). Without this
-// guard every entry fails with "fetch is not defined", which reads as a manifest full of bad
-// snapshots rather than as the wrong node version.
+// Without global fetch (node < 18) every entry fails with "fetch is not defined", which reads as a manifest full of
+// bad snapshots rather than as the wrong node version.
 if (typeof fetch !== "function") {
-  console.error(
-    `This script needs node >= 18; running ${process.version}.\n` +
-      `Run it as: volta run --node 22 node scripts/verify-snapshot-roots.js`,
-  );
+  console.error(`This script needs node >= 18; running ${process.version}. Use the version in .nvmrc.`);
   process.exit(1);
 }
 
 const root = path.join(__dirname, "..");
 
 // An RPC endpoint set through the environment or a local .env wins, through the same variables the
-// app itself uses (see chainIdToRpcEndpoint in src/bootstrap/web3.js). Without one — CI and fork
+// app itself uses (see src/env.ts). Without one — CI and fork
 // PRs, where .env is untracked and secrets are unavailable — the public endpoints in CHAINS serve.
 function readDotEnv() {
   const values = {};
@@ -69,7 +62,7 @@ function rpcUrls(chain) {
 }
 
 // The MerkleRedeem deployments. The addresses are immutable deployed contracts, kept in sync with
-// chainIdToParams in src/components/claim-modal.js (the mainnet one also matches
+// MERKLE_REDEEM_ADDRESSES in src/core/config.ts (the mainnet one also matches
 // @kleros/pnk-merkle-drop-contracts/deployments/mainnet/MerkleRedeem.json).
 const CHAINS = {
   1: {
@@ -85,7 +78,7 @@ const CHAINS = {
     publicRpcUrls: ["https://rpc.gnosischain.com", "https://gnosis-rpc.publicnode.com"],
   },
 };
-// Mirrors IPFS_GATEWAY in src/utils/ipfs.js (an ES module a node script cannot require).
+// Mirrors DEFAULT_IPFS_GATEWAY in src/core/ipfs.ts (a TypeScript module this script cannot require).
 const IPFS_GATEWAY = env("IPFS_GATEWAY") || "https://cdn.kleros.link";
 const WEEK_MERKLE_ROOTS_SELECTOR = "0xdd8c9c9d"; // keccak256("weekMerkleRoots(uint256)")[0..4]
 const ZERO_ROOT = `0x${"0".repeat(64)}`;
@@ -147,9 +140,9 @@ async function fetchOnChainRoot(chainId, week) {
   const root = await callWeekRoot(chainId, week, urls);
   if (root !== ZERO_ROOT || urls.length === 1) return root;
   // A zero root means the week is not seeded — or that whichever endpoint answered is behind the
-  // seeding transaction. Since a pending week fails the check under --strict, ask the rest of the
-  // endpoints before reporting one: a non-zero root from any of them wins. If they all read zero,
-  // or none can be reached, the zero stands and the week is genuinely pending.
+  // seeding transaction. Since a pending week fails the check under --strict, ask every endpoint again
+  // before reporting one: a non-zero root from any of them wins. If the retry gets no valid non-zero
+  // root, this read returns zero.
   return callWeekRoot(chainId, week, urls, (candidate) => candidate !== ZERO_ROOT).catch(() => ZERO_ROOT);
 }
 

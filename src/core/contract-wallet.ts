@@ -4,10 +4,9 @@ import type { CourtConfig } from "./config.ts";
 import { Period } from "./dispute.ts";
 
 /**
- * D-20 (contract wallets): the detection today's app-wide banner uses (master src/components/smart-contract-wallet-
- * warning.js): an account with code on chain is a contract wallet, except code starting 0xef0100 (an EIP-7702
- * delegated account); a failed read counts as not a contract. The code is read on the court's read RPC. Nothing is
- * blocked by it.
+ * D-20 (contract wallets): the previous app's detection: an account with code on chain is a contract wallet, except
+ * code starting 0xef0100 (an EIP-7702 delegated account); a failed read counts as not a contract. The code is read on
+ * the court's read RPC. Nothing is blocked by it.
  *
  * Exports and the screens that use them:
  * - isContractWallet: the app-wide contract-wallet banner (01) and the vote panel's line (07.2).

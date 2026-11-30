@@ -1,15 +1,14 @@
 /**
- * A Reality.eth question rendered from its template and parameters without letting a parameter change the structure
- * of the question JSON: master's src/temp/reality-safe-question.js (origin/master 6df637a), ported line for line, with
- * these rules on top:
+ * A Reality.eth question rendered from its template and parameters without letting a parameter change the structure of
+ * the question JSON: the previous app's renderer, with these rules on top:
  * - A1 / M-A2: a select question with more than 128 outcomes has no options (reason `too-many-outcomes`);
  *   reality-eth-lib 3.4.6 marks any question with more than 128 outcomes as an error (formatters/question.js:7,
  *   :199-202), single-select included.
  * - M-A3: a uint question's `decimals` is its precision only as an integer 0..77 (a number, or a string of digits read
  *   as a number); a question without `decimals` has precision 0; anything else gives no options (reason
  *   `invalid-precision`).
- * - Reason codes: fewer parameters than placeholders is `param-count-mismatch` (master's code), more is `extra-params`;
- *   a question with no options says why (`unsupported-type`, `missing-outcomes`, `too-many-outcomes`,
+ * - Reason codes: fewer parameters than placeholders is `param-count-mismatch` (the previous app's code), more is
+ *   `extra-params`; a question with no options says why (`unsupported-type`, `missing-outcomes`, `too-many-outcomes`,
  *   `invalid-precision`).
  *
  * How placeholders are filled: every placeholder's JSON context is learned from the template first, and each parameter
@@ -35,7 +34,7 @@ const PLACEHOLDER = /%s/g;
 // they are dropped even when the template itself declares them.
 const DERIVED_KEYS = ["title_html", "title_text"];
 
-/** The reserved "Answered Too Soon" ruling (2^256 - 1), written as master writes it. */
+/** The reserved "Answered Too Soon" ruling (2^256 - 1), written as the previous app writes it. */
 export const ANSWERED_TOO_SOON = "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
 
 /** A1: reality-eth-lib 3.4.6 QUESTION_MAX_OUTCOMES. */

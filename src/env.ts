@@ -28,16 +28,9 @@ export const env = {
 } as const;
 
 /**
- * What core reads with: the read RPCs above (the court chains', and the Reality.eth chains the question lookup reads;
- * a missing one makes that lookup unavailable, core/reality-question.ts) and the contract addresses per chain. A
- * missing setting is left out here, and the read that needs it fails then (core/config.ts): a missing display subgraph
- * URL fails its query (core/subgraph.ts), a missing case file service URL fails the case file load (core/casefile.ts),
- * a missing justification service URL makes justifications unavailable and the vote goes on without them
- * (core/justification.ts), and a missing Atlas URL makes the email notification settings and the email confirmation
- * answer `not-configured` while the rest of the app runs (core/atlas.ts). KlerosLiquid's deploy blocks are the
- * notification scan's earliest block, from the first block when missing (core/notifications.ts). Buy PNK's Uniswap V2
- * router and factory are Ethereum only (core/buy-pnk.ts). The IPFS gateway, the reward claims' MerkleRedeem addresses
- * (Ethereum and Gnosis only) and klerosboard's subgraphs (core/apy.ts) are constants, not settings.
+ * What core reads with (CourtConfig, core/config.ts). A missing setting is left out here, and only the read that needs
+ * it fails. The IPFS gateway, the reward claims' MerkleRedeem addresses and klerosboard's subgraphs are constants, not
+ * settings.
  */
 export const courtConfig: CourtConfig = {
   rpcUrls: env.rpcUrls,

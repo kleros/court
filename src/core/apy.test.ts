@@ -141,7 +141,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("readApy: today's rule", () => {
+describe("readApy: the previous app's rule", () => {
   it("in October uses September's files of both chains and klerosboard's totals", async () => {
     const { config, options, requests } = setup();
     for (const chainId of [1, 100] as const) {

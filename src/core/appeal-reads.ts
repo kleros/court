@@ -35,8 +35,7 @@ import { contractAddress, type CourtConfig } from "./config.ts";
 import { Period, type Dispute } from "./dispute.ts";
 
 /**
- * The appeal reads of the case page, as master after #640 (src/temp/appeal-display-reads.js and
- * src/hooks/use-appeal-display.js, origin/master 6df637a), from the chain only:
+ * The appeal reads of the case page, from the chain only:
  * - readLoserDeadline (appeal period): the arbitrable's family by code hash and, for the "multiplier" families, its
  *   live loserAppealPeriodMultiplier, read again on every call (C6), then the losing side's deadline (bigint, C13).
  * - readExecutedRuling (execution period, once ruled): the ruling the dispute's arbitrable applied, read only from the
@@ -93,7 +92,7 @@ export type AppealReadError = { readonly status: "error"; readonly kind: ReadErr
 export type AppealUnreadable = {
   readonly status: "unreadable";
   readonly reason: UnreadableReason | "no-ruling-log" | "several-values" | "malformed-data";
-  /** For `unexpected`: which funding check failed (master's name for it). */
+  /** For `unexpected`: which funding check failed (the previous app's name for it). */
   readonly what?: string;
 };
 

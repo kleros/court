@@ -1,5 +1,4 @@
 import { ApiController } from "@reown/appkit-controllers";
-import { mainnet } from "@reown/appkit/networks";
 import { act, render, waitFor } from "@testing-library/react";
 import { createElement, useEffect, type ComponentType } from "react";
 import { BrowserRouter, useLocation } from "react-router";
@@ -32,34 +31,6 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
   "net_version",
   "eth_getBlockByNumber",
 ]);
-
-/**
- * What a connection through `rdns` on chain 1 leaves in localStorage for the next visit, as a connect through AppKit's
- * wagmi config writes it (AppKit's caches left out).
- */
-export function storeConnection(rdns: string): void {
-  const connection = {
-    accounts: [TEST_ACCOUNT],
-    chainId: 1,
-    connector: { id: rdns, name: "Test Wallet", type: "injected", uid: "stored" },
-  };
-  const items: Record<string, string> = {
-    "wagmi.store": JSON.stringify({
-      state: { connections: { __type: "Map", value: [["stored", connection]] }, chainId: 1, current: "stored" },
-      version: 2,
-    }),
-    "wagmi.recentConnectorId": JSON.stringify(rdns),
-    "@appkit/active_caip_network_id": "eip155:1",
-    "@appkit/active_namespace": "eip155",
-    "@appkit/connected_namespaces": "eip155",
-    "@appkit/connection_status": "connected",
-    "@appkit/eip155:connected_connector_id": rdns,
-    "@appkit/connections": JSON.stringify({
-      eip155: [{ accounts: [{ address: TEST_ACCOUNT }], caipNetwork: mainnet, connectorId: rdns }],
-    }),
-  };
-  for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value);
-}
 
 /** A URL the router showed, with wagmi's connection status and the main element's text (null: no main) at that time. */
 interface ShownUrl {

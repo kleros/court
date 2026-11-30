@@ -26,57 +26,56 @@ import {
 import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
 
 /**
- * A dispute's case file: master's getMetaEvidence (src/bootstrap/dataloader.js:200-347, spec 02.3) with the on-chain
- * binding of S-B-bind (core/binding.ts), the boundary schema of T01#0 and a cache of bound files of ruled disputes
- * (T10#0, T16#5). What a screen shows for each status is the page's decision: core returns the file and the status.
+ * A dispute's case file: the previous app's load (spec 02.3) with the on-chain binding of S-B-bind (core/binding.ts),
+ * the boundary schema of T01#0 and a cache of bound files of ruled disputes (T10#0, T16#5). What a screen shows for
+ * each status is the page's decision: core returns the file and the status.
  *
  * Status and the file loaded:
- * - verified: the binding read, and the service's pointer names the creation-time file (master's toIpfsPath on both;
- *   an http(s) URL whose path starts with /ipfs/<CID>, as written and as the URL standard parses it, counts as that
- *   path, for this comparison only).
+ * - verified: the binding read, and the service's pointer names the creation-time file (toIpfsPath on both; an
+ *   http(s) URL whose path starts with /ipfs/<CID>, as written and as the URL standard parses it, counts as that path,
+ *   for this comparison only).
  * - mismatch: the binding read, and the pointer names another file. Both URIs are returned.
  * - no-pointer: the binding read, and the service answered no pointer or failed.
  *   These three load the creation-time file (the MetaEvidence log the binding names), never the pointer's file.
- * - unverifiable: the binding facts could not be read (`reason`); master's flow as today: the pointer's file, the
+ * - unverifiable: the binding facts could not be read (`reason`); the previous app's flow: the pointer's file, the
  *   5 s / 120 s loop, the tamper notice.
- * The service GET is master's request (D-14), sent once per load in every status; the loop repeats it only while
- * unverifiable (SERVICE_GET_IN_EVERY_STATUS below). The loop repeats a failed file GET in every status and never
- * repeats a binding read. The window starts once the binding read and the first service answer are in. A 2xx file
- * above the per-file byte cap (T22#2, core/ipfs.ts isFileTooLarge) is never repeated: the tamper notice at once.
+ * The service GET is the previous app's request (D-14). A load the cache does not serve sends it at the start in every
+ * status; the loop repeats it only while unverifiable (SERVICE_GET_IN_EVERY_STATUS below). The loop repeats a failed
+ * file GET in every status and never repeats a binding read. The window starts once the binding read and the first
+ * service answer are in. A 2xx file above the per-file byte cap (T22#2, core/ipfs.ts isFileTooLarge) is never
+ * repeated: the tamper notice at once.
  *
- * Load steps (02.3.3, 02.3.4 row 1), as master: the content-address check (core/ipfs.ts, T33#1 included; not
- * content-addressed = the tamper notice at once), the gateway GET (any 2xx body), the legacy key moves, the
+ * Load steps (02.3.3, 02.3.4 row 1), as in the previous app: the content-address check (core/ipfs.ts, T33#1 included;
+ * not content-addressed = the tamper notice at once), the gateway GET (any 2xx body), the legacy key moves, the
  * rulingOptions.type default, then a content-addressed dynamicScriptURI or the tamper notice. A file with a dynamic
  * script is returned as is with `script` set: running the script and finishCaseFile on the merged result are the
  * runner's steps; such a file is not cached here. Otherwise finishCaseFile: sanitizeRulingOptions on a valid file, then
  * the schema; a file that fails the schema gives the tamper notice and `fallback: "schema"`.
  *
- * Registry Reality disputes (getRealityProxy(chainId, arbitrated), core/reality-proxies.ts; master's
- * dataloader.js:237-243, :313-326): the file's script link is ignored (P12: never fetched or run, never a script step,
- * content-addressed or not). A case page load of a valid file (master's validity rule) then reads the dispute's
- * Reality question from the chain (core/reality-question.ts) and derives the ruling options, `realityQuestion` and the
- * question line from it (core/reality-ruling-options.ts; a file's own `realityQuestion` is replaced, T15#2), and
- * finishCaseFile runs on the derived file (T13#3). A lookup that fails for a transport reason (an attempt's spent 90 s
- * deadline included) is tried again every 5 s inside the same 120 s window, with one request budget for the load: only
- * the lookup, after the service GET while unverifiable; never the binding read or the file GET. A
- * failure a retry cannot change (`invalid`), a missing read RPC or a spent budget ends it at once; then `reality` says
- * why and the file keeps no ruling options (never the tamper notice; the display is the page's). Card loads read no
- * question (cards show title and category only) and drop the file's own `realityQuestion`. Every other dispute's
- * file loses its own `realityQuestion` too, cached copies included: the Reality notice inputs come only from the
- * derivation (T15#2).
+ * Registry Reality disputes (getRealityProxy(chainId, arbitrated), core/reality-proxies.ts): the file's script link is
+ * ignored (P12: never fetched or run, never a script step, content-addressed or not). A case page load of a valid file
+ * then reads the dispute's Reality question from the chain (core/reality-question.ts) and derives the ruling options,
+ * `realityQuestion` and the question line from it (core/reality-ruling-options.ts; a file's own `realityQuestion` is
+ * replaced, T15#2), and finishCaseFile runs on the derived file (T13#3). A lookup that fails for a transport reason (an
+ * attempt's spent 90 s deadline included) is tried again every 5 s inside the same 120 s window, with one request
+ * budget for the load: only the lookup, after the service GET while unverifiable; never the binding read or the file
+ * GET. A failure a retry cannot change (`invalid`), a missing read RPC or a spent budget ends it at once; then
+ * `reality` says why and the file keeps no ruling options (never the tamper notice; the display is the page's). Card
+ * loads read no question (cards show title and category only) and drop the file's own `realityQuestion`. Every other
+ * dispute's file loses its own `realityQuestion` too, cached copies included: the Reality notice inputs come only from
+ * the derivation (T15#2).
  *
- * Cache (storage passed in through the session; key prefix `@@kleros/court/case-file/v1`, never the old app's
+ * Cache (storage passed in through the session; key prefix `@@kleros/court/case-file/v1`, never the previous app's
  * `@@kleros/court/metaevidence/v2`): written only for a ruled dispute whose status is verified, mismatch or no-pointer
  * and whose file passed finishCaseFile with no script pending, with its status, pointer and binding facts; never for
  * unverifiable, throttled, failed or fallback results. A registry Reality file is written only by a case page load,
  * once derived (T01#7: never after a failed lookup), with a mark on the entry, outside the file (T15#2); a cached one
- * is accepted only with that mark and a derived `realityQuestion` status, and costs no request at all, as on master.
- * Read only for ruled disputes. A cached copy is accepted when its
- * stored facts name the same chain, KlerosLiquid, dispute id and the caller's fresh `disputes(id).arbitrated`, its
- * stored status agrees with its stored pointer, and its file passes the same steps, sanitize and schema as a fresh one
- * (finishCaseFile: M-B3 for fresh, cached and merged files alike). The logs themselves are not read
- * again: the stored facts are what this code wrote after reading them; the read checks them against the dispute, it
- * does not prove them.
+ * is accepted only with that mark and a derived `realityQuestion` status, and costs no request at all. Read only for
+ * ruled disputes. A cached copy is accepted when its stored facts name the same chain, KlerosLiquid, dispute id and the
+ * caller's fresh `disputes(id).arbitrated`, its stored status agrees with its stored pointer, and its file passes the
+ * same steps, sanitize and schema as a fresh one (finishCaseFile: M-B3 for fresh, cached and merged files alike). The
+ * logs themselves are not read again: the stored facts are what this code wrote after reading them; the read checks
+ * them against the dispute, it does not prove them.
  *
  * Exports and the screens that use them:
  * - loadCaseFile, CaseFileRequest, CaseFileLoad, CaseFileStatus, CaseFileFallback, ScriptStep, RealityStep: the case
@@ -85,23 +84,23 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  *   labels (06.10).
  * - finishCaseFile, CaseFileProblem: here, and the dynamic-script runner and the Reality step on their merged result
  *   (T01#0, T13#3).
- * - TAMPER_NOTICE_TITLE: the case page's tamper-notice check (02.3.7, case-details-card.jsx:532).
+ * - TAMPER_NOTICE_TITLE: the case page's tamper-notice check (02.3.7).
  * - isWithinTextCap: the description (S-A6; the limit is open decision D7, so no default here) and, later, policy
  *   text.
  */
 
 /** D-14 "Service requests unchanged." The loop below repeats the service GET only while unverifiable; true = in every
- * status, as master's loop does. */
+ * status, as the previous app's loop does. */
 const SERVICE_GET_IN_EVERY_STATUS = false;
 
-/** Master's waitTime and maxTime (dataloader.js:206-208). */
+/** The loop's wait and window: the previous app's, so the service gets the same requests (D-14). */
 const RETRY_WAIT_MS = 5000;
 const RETRY_WINDOW_MS = 120000;
 
-/** Master's dispute 1621 script (dataloader.js:252-255, quirk DATA-Q9), recorded for the runner. */
+/** The previous app's dispute 1621 script (quirk DATA-Q9), recorded for the runner. */
 const DISPUTE_1621_SCRIPT = "/ipfs/Qmf1k727vP7qZv21MDB8vwL6tfVEKPCUQAiw8CTfHStkjf";
 
-/** Master's legacy keys (dataloader.js:221-224). */
+/** Old case file keys, moved to their current names as the previous app does. */
 const LEGACY_KEYS = [
   ["evidenceDisplayInterfaceURL", "evidenceDisplayInterfaceURI"],
   ["evidenceDisplayInterfaceURLHash", "evidenceDisplayInterfaceHash"],
@@ -110,11 +109,11 @@ const LEGACY_KEYS = [
 export type CaseFileStatus = BoundStatus | "unverifiable";
 
 /**
- * Why `caseFile` is the tamper notice: `schema` (T01#0, the flagged fallback; a `rulingOptions` that is truthy and
- * not an object gives it at once, before any later step), `uri-not-content-addressed` and
- * `script-uri-not-content-addressed` (master's immediate stop), `file-too-large` (the gateway sent a 2xx body above
- * the per-file byte cap, T22#2; stopped at once, as the same address gives the same bytes), `retry-window` (master's
- * 120 s window ran out).
+ * Why `caseFile` is the tamper notice: `schema` (T01#0, the flagged fallback; a `rulingOptions` that is truthy and not
+ * an object gives it at once, before any later step), `uri-not-content-addressed` and
+ * `script-uri-not-content-addressed` (an immediate stop), `file-too-large` (the gateway sent a 2xx body above the
+ * per-file byte cap, T22#2; stopped at once, as the same address gives the same bytes), `retry-window` (the 120 s
+ * window ran out).
  */
 export type CaseFileFallback =
   "schema" | "uri-not-content-addressed" | "script-uri-not-content-addressed" | "file-too-large" | "retry-window";
@@ -145,9 +144,9 @@ export interface CaseFileProblem {
 export interface ScriptStep {
   /** The file's dynamicScriptURI, content-addressed (row 1 passed). */
   readonly dynamicScriptURI: string;
-  /** The script master fetches: dynamicScriptURI, except Mainnet dispute 1621 (row 4). */
+  /** The script to fetch: dynamicScriptURI, except Mainnet dispute 1621 (row 4). */
   readonly fetchURI: string;
-  /** The chain ids master passes to the script: the file's own value, else the page chain (dataloader.js:263-265). */
+  /** The chain ids passed to the script: the file's own value, else the page chain. */
   readonly arbitratorChainID: unknown;
   readonly arbitrableChainID: unknown;
 }
@@ -165,8 +164,8 @@ export interface CaseFileLoad {
   /** Why the binding gave no facts (unverifiable only). */
   readonly reason?: UnverifiableReason;
   /**
-   * Master's value: the file after the load steps and finishCaseFile; the tamper notice when `fallback` is set; the
-   * file before the script and Reality steps when `script` is set.
+   * The file after the load steps and finishCaseFile; the tamper notice when `fallback` is set; the file before the
+   * script and Reality steps when `script` is set.
    */
   readonly caseFile: unknown;
   readonly fallback?: CaseFileFallback;
@@ -189,10 +188,10 @@ export interface CaseFileLoad {
   readonly reality?: RealityStep;
 }
 
-/** Master's tamper notice title (dataloader.js:344); the case page compares it exactly (case-details-card.jsx:532). */
+/** The previous app's tamper notice title; the case page compares it exactly. */
 export const TAMPER_NOTICE_TITLE = "Invalid or tampered case data, refuse to arbitrate.";
 
-/** Master's tamper notice (dataloader.js:341-346), a new object per call. */
+/** The previous app's tamper notice, a new object per call. */
 function tamperNotice() {
   return {
     description:
@@ -203,8 +202,8 @@ function tamperNotice() {
 }
 
 /**
- * The case file of a dispute. Rejects only for a configuration that cannot load one (no service URL, gateway,
- * KlerosLiquid address or read RPC), before any request; every other outcome is a result.
+ * The case file of a dispute. The dispute id (a non-negative bigint), the service URL, the gateway, the KlerosLiquid
+ * address and the read RPC are checked before the first request; one that is invalid or missing throws.
  */
 export async function loadCaseFile(
   config: CourtConfig,
@@ -451,9 +450,9 @@ function boundStatus(facts: BindingFacts, pointer: unknown): BoundStatus {
 }
 
 /**
- * An http(s) URL whose path starts with /ipfs/<CID> becomes that path (with its query and fragment); then master's
- * toIpfsPath. Comparison only. The path counts only when it is, character for character, the path, query and
- * fragment the URL standard parses from the URL (what a browser requests); otherwise the URL is compared as written.
+ * An http(s) URL whose path starts with /ipfs/<CID> becomes that path (with its query and fragment); then toIpfsPath.
+ * Comparison only. The path counts only when it is, character for character, the path, query and fragment the URL
+ * standard parses from the URL (what a browser requests); otherwise the URL is compared as written.
  */
 function comparablePath(uri: string): string {
   const text = uri.trim();
@@ -477,7 +476,7 @@ interface PointerAnswer {
   readonly error?: unknown;
 }
 
-/** Master's service GET (dataloader.js:211-215): never rejects; a failed request comes back as `error`. */
+/** The service GET: never rejects; a failed request comes back as `error`. */
 async function readPointer(serviceUrl: string, chainId: CourtChainId, disputeId: bigint): Promise<PointerAnswer> {
   try {
     const { data } = await fetchFile(`${serviceUrl}?chainId=${chainId}&disputeId=${disputeId}`);
@@ -489,7 +488,7 @@ async function readPointer(serviceUrl: string, chainId: CourtChainId, disputeId:
   }
 }
 
-/** Master's unverifiable path (dataloader.js:215-216): a failed GET or a missing pointer throws into the loop. */
+/** The unverifiable path: a failed GET or a missing pointer throws into the loop. */
 function pointerUri(answer: PointerAnswer, chainId: CourtChainId, disputeId: bigint): unknown {
   if ("error" in answer) throw answer.error;
   if (!answer.uri) throw new Error(`No MetaEvidence log for disputeId ${disputeId} on chainID ${chainId}`);
@@ -497,12 +496,12 @@ function pointerUri(answer: PointerAnswer, chainId: CourtChainId, disputeId: big
 }
 
 /**
- * Master's steps after the gateway GET (dataloader.js:219-239): the legacy key moves, the rulingOptions.type default
- * and the dynamicScriptURI check (not for a registry Reality dispute, P12), on the parsed body in place; for any other
- * dispute the file's own `realityQuestion` is removed first (T15#2). loadCaseFile's
- * loop retries a body that is null or undefined, as it retries a failed GET. A `rulingOptions` that is truthy, has no
- * `type` and is not an object cannot take the type default: `fallback: "schema"` with the schema's problems at once
- * (the same file gives the same result on every try), before the script step.
+ * The steps after the gateway GET: the legacy key moves, the rulingOptions.type default and the dynamicScriptURI check
+ * (not for a registry Reality dispute, P12), on the parsed body in place; for any other dispute the file's own
+ * `realityQuestion` is removed first (T15#2). loadCaseFile's loop retries a body that is null or undefined, as it
+ * retries a failed GET. A `rulingOptions` that is truthy, has no `type` and is not an object cannot take the type
+ * default: `fallback: "schema"` with the schema's problems at once (the same file gives the same result on every try),
+ * before the script step.
  */
 function prepareCaseFile(
   data: unknown,
@@ -552,10 +551,10 @@ function prepareCaseFile(
 
 /**
  * The last step every case file passes, fresh, cached, or merged by the script runner or the Reality step (T01#0,
- * T13#3): master's sanitizeRulingOptions on a valid file (validity: dataloader.js:48-52), then the schema. Returns the
- * file (a copy with sanitized ruling options) and no problems, or the tamper notice with `fallback: "schema"` and the
- * problems. A ruling option title or reserved label that is a list or has no text form gives the tamper notice and
- * the schema's problems for the file as given. Never throws on data that JSON or structured clone produces.
+ * T13#3): sanitizeRulingOptions on a valid file, then the schema. Returns the file (a copy with sanitized ruling
+ * options) and no problems, or the tamper notice with `fallback: "schema"` and the problems. A ruling option title or
+ * reserved label that is a list or has no text form gives the tamper notice and the schema's problems for the file as
+ * given. Never throws on data that JSON or structured clone produces.
  */
 export function finishCaseFile(file: unknown): {
   caseFile: unknown;
@@ -575,7 +574,7 @@ export function finishCaseFile(file: unknown): {
   return { caseFile: sanitized, problems };
 }
 
-/** Master's isValidMetaEvidence (dataloader.js:48-52): a truthy object with a truthy title or rulingOptions. */
+/** The previous app's validity rule: a truthy object with a truthy title or rulingOptions. */
 function isValidCaseFile(file: unknown): file is Record<string, unknown> {
   return (
     Boolean(file) &&
@@ -588,10 +587,10 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
- * Master's sanitizeRulingOptions (src/temp/reality-ruling-options.js:8-32), not Reality-specific, with two rules on
- * top. A title or reserved label that is a list throws, so it gives the tamper notice at every depth (T01#0). A stated
- * precision is kept as stated: answerOptions judges it, and offers only Refuse for one it cannot read (M-A3, D-07). A
- * number JSON cannot write back (beyond number range) is kept as its text, so the cached copy stays unreadable too.
+ * The previous app's sanitizeRulingOptions, not Reality-specific, with two rules on top. A title or reserved label that
+ * is a list throws, so it gives the tamper notice at every depth (T01#0). A stated precision is kept as stated:
+ * answerOptions judges it, and offers only Refuse for one it cannot read (M-A3, D-07). A number JSON cannot write back
+ * (beyond number range) is kept as its text, so the cached copy stays unreadable too.
  */
 function sanitizeRulingOptions(rulingOptions: unknown): Record<string, unknown> {
   if (!isPlainObject(rulingOptions)) return { type: "single-select", titles: [] };
@@ -613,18 +612,15 @@ function sanitizeRulingOptions(rulingOptions: unknown): Record<string, unknown> 
   return sanitized;
 }
 
-/** A title or reserved label as text (master's String(title)); a list throws. */
+/** A title or reserved label as text (String(title)); a list throws. */
 function optionText(value: unknown): string {
   if (Array.isArray(value)) throw new TypeError("A ruling option title or reserved label is a list");
   return String(value);
 }
 
 /**
- * Fields master's consumers render as text: title (case-card.js:247, case-details-card.jsx:741,
- * case-summary-card.js:53), category (case-card.js:242), description (case-details-card.jsx:754), question
- * (case-details-card.jsx:606), fileURI (case-details-card.jsx:509-512, attachment.js:43 splits it), fileTypeExtension
- * (case-details-card.jsx:514), evidenceDisplayInterfaceURI (case-details-card.jsx:544-549) and arbitrableInterfaceURI
- * (case-details-card.jsx:579-580), both turned into URLs.
+ * Fields rendered as text: title, category, description, question, fileURI, fileTypeExtension,
+ * evidenceDisplayInterfaceURI and arbitrableInterfaceURI, both turned into URLs.
  */
 const TEXT_FIELDS = [
   "title",
@@ -637,24 +633,19 @@ const TEXT_FIELDS = [
   "arbitrableInterfaceURI",
 ] as const;
 
-/** Chain ids master reads to pick an RPC and the evidence display allowlist row (case-details-card.jsx:523-524,
- * dataloader.js:264-265). */
+/** Chain ids read to pick an RPC and the evidence display allowlist row. */
 const CHAIN_ID_FIELDS = ["arbitratorChainID", "arbitrableChainID"] as const;
 
 /**
- * The boundary schema (T01#0): only the fields master's consumers read, each as the type they use it as. Absent and
- * null are fine for every field (master renders nothing); fields no consumer reads, and `_v`
- * (case-details-card.jsx:551, any value works), are not checked.
- * - The file: an object with a truthy title or rulingOptions (master's validity rule, dataloader.js:48-52; its
- *   rulingOptions.type is read at case-details-card.jsx:686).
+ * The boundary schema (T01#0): only the fields the previous app's consumers read, each as the type they use it as.
+ * Absent and null are fine for every field; fields no consumer reads, and `_v` (any value works), are not checked.
+ * - The file: an object with a truthy title or rulingOptions (the validity rule).
  * - TEXT_FIELDS: strings. CHAIN_ID_FIELDS: a non-negative integer or a string of decimal digits.
- * - aliases (evidence-card.js:94, :113, an address-to-name map rendered as text): an object of strings (or null).
- * - rulingOptions (case-details-card.jsx:65-69, :102, :119, :141, :151, :353-354, :441-447, :469-470, :613, :636-637,
- *   :646, :672, :686, :709, :837-838, :868; case-round-history.js:192, :205-212; evidence-timeline.js:54;
- *   appeal-display.js:52; answer-string.js:10-18): an object; type a string; titles a list of strings; reserved an
- *   object of strings; precision any value (answerOptions judges it: M-A3). Always true after sanitizeRulingOptions;
- *   checked for callers that merge after it.
- * - realityQuestion (case-details-card.jsx:753, reality-question-notice.js:33-57): an object whose title is text.
+ * - aliases (an address-to-name map rendered as text): an object of strings (or null).
+ * - rulingOptions: an object; type a string; titles a list of strings; reserved an object of strings; precision any
+ *   value (answerOptions judges it: M-A3). Always true after sanitizeRulingOptions; checked for callers that merge
+ *   after it.
+ * - realityQuestion: an object whose title is text.
  */
 function caseFileProblems(file: unknown): CaseFileProblem[] {
   if (!isPlainObject(file)) return [{ problem: "not an object" }];

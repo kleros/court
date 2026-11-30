@@ -1,11 +1,11 @@
-// Copied field for field from master src/temp/reality-proxies.js (origin/master 6df637a) by script, never edited by
-// hand; reality-proxies.test.ts compares a digest of every field with one computed from master's file. Kleros-made
-// and bundled, so trusted (A9).
+// Copied field for field from the previous app's src/temp/reality-proxies.js (commit 6df637a) by script, never edited
+// by hand; reality-proxies.test.ts compares a digest of every field with one computed from the previous app's file.
+// Kleros-made and bundled, so trusted (A9).
 //
 // Reality.eth-based arbitrables whose disputes the court shows, keyed by "<arbitrator chain ID>:<lowercase arbitrable>"
-// (master's comments, as written, two of them reworded). The court looks up each dispute's Reality.eth question
-// on-chain instead of running the dispute's dynamic script. Every entry was verified on-chain: arbitrator, deployment
-// blocks, and the disputeID -> questionID mapping event (DisputeIDToQuestionID for single-chain proxies,
+// (the previous app's comments, as written, two of them reworded). The court looks up each dispute's Reality.eth
+// question on-chain instead of running the dispute's dynamic script. Every entry was verified on-chain: arbitrator,
+// deployment blocks, and the disputeID -> questionID mapping event (DisputeIDToQuestionID for single-chain proxies,
 // ArbitrationCreated for cross-chain foreign proxies). The last three fields reproduce the behaviour of the dynamic
 // script referenced by the arbitrable's MetaEvidence:
 // - answeredTooSoon: whether the script offers the reserved "Answered Too Soon" answer (Reality.eth v2 has none).
@@ -416,8 +416,8 @@ export const REALITY_PROXIES: Readonly<Record<string, RealityProxy>> = {
 };
 
 /**
- * The registry entry of a dispute's arbitrable on an arbitrator chain, or undefined (master's getRealityProxy,
- * src/temp/reality-question.js:53-54): the only Reality detection on the case-file path.
+ * The registry entry of a dispute's arbitrable on an arbitrator chain, or undefined: the only Reality detection on
+ * the case-file path.
  */
 export function getRealityProxy(arbitratorChainId: number, arbitrated: string | undefined): RealityProxy | undefined {
   if (!arbitrated) return undefined;

@@ -17,7 +17,7 @@ describe("readRpcUrl", () => {
   it("returns the configured URL", () => {
     expect(readRpcUrl(config, 1)).toBe("http://rpc.invalid/1");
   });
-  it("throws master's message for a missing or empty setting", () => {
+  it("throws `Unsupported chain ID: <id>` for a missing or empty setting", () => {
     expect(() => readRpcUrl(config, 100)).toThrow(new Error("Unsupported chain ID: 100"));
     expect(() => readRpcUrl(config, 10200)).toThrow(new Error("Unsupported chain ID: 10200"));
   });
@@ -72,7 +72,7 @@ describe("readClient", () => {
 });
 
 describe("chains", () => {
-  it("are master's four chains with master's names", () => {
+  it("are the four Court V1 chains with their names", () => {
     expect(courtChainIds).toEqual([1, 100, 10200, 11155111]);
     expect(courtChainIds.map(chainName)).toEqual([
       "Ethereum Mainnet",
@@ -84,7 +84,7 @@ describe("chains", () => {
     expect(isCourtChainId(100)).toBe(true);
     expect(isCourtChainId(137)).toBe(false);
   });
-  it("link to master's explorers, Etherscan for any other chain", () => {
+  it("link to each chain's explorer, Etherscan for any other chain", () => {
     expect(explorerTransactionUrl(1, "0xab")).toBe("https://etherscan.io/tx/0xab");
     expect(explorerTransactionUrl(100, "0xab")).toBe("https://gnosis.blockscout.com/tx/0xab");
     expect(explorerAddressUrl(10200, "0xcd")).toBe("https://blockscout.chiadochain.net/address/0xcd");

@@ -13,11 +13,11 @@ import {
 import { appealOracle } from "./testing/appeal-oracle.ts";
 import { word } from "./testing/appeal-fixture.ts";
 
-// Vectors ported from master's src/helpers/appeal-display.test.js (origin/master 6df637a; disputes, rulings and appeal
-// periods there are real), and the oracle's rows from master's own module under web3 1.5.2. Named differences:
+// Vectors with real disputes, rulings and appeal periods, and the oracle's rows from the previous app's own module
+// under web3 1.5.2. Named differences:
 // - C13: rulings and times are bigint; a deadline above 2^53 − 1 is exact (the oracle marks those rows `aboveSafe`).
-// - C4: master's decisionLines (the box's sentences) and hasRulingOptions are not ported here: the page words the box
-//   from the facts the reads return.
+// - C4: the previous app's decisionLines (the box's sentences) and hasRulingOptions are not ported here: the page words
+//   the box from the facts the reads return.
 
 const MAX_UINT = (1n << 256n) - 1n;
 
@@ -41,7 +41,7 @@ describe("the recognition table", () => {
 });
 
 describe("appliedRuling", () => {
-  it("is the value of the Ruling logs when there is exactly one", () => {
+  it("is the value of the Ruling logs when they hold exactly one distinct value", () => {
     expect(appliedRuling([word(2)])).toEqual({ ok: true, applied: 2n });
     expect(appliedRuling([word(1), word(1)])).toEqual({ ok: true, applied: 1n });
     expect(appliedRuling([word(MAX_UINT)])).toEqual({ ok: true, applied: MAX_UINT });

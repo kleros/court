@@ -3,9 +3,9 @@ import { FAMILIES, RECOGNISED_CODE, type Family, type FamilyRules } from "./appe
 
 /**
  * The pure appeal rules behind the losing side's deadline (appeal period) and the decision box (execution period), as
- * master's src/helpers/appeal-display.js (origin/master 6df637a) has them, with rulings and times as bigint (C13):
- * recognition from code hashes (families by code hash, never by address), the ruling an arbitrable applied, whether a
- * funding list confirms it, and the losing side's deadline. Chain reads: core/appeal-reads.ts.
+ * the previous app has them, with rulings and times as bigint (C13): recognition from code hashes (families by code
+ * hash, never by address), the ruling an arbitrable applied, whether a funding list confirms it, and the losing side's
+ * deadline. Chain reads: core/appeal-reads.ts.
  *
  * Exports and their consumers (none is re-exported by core/index.ts):
  * - cloneTarget, isRecognisedProxy, familyOf: core/appeal-reads.ts recognition (timeline notice 06.9, decision box

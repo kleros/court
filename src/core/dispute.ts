@@ -7,12 +7,12 @@ import { contractAddress, type CourtConfig } from "./config.ts";
 import type { Subcourt } from "./courts.ts";
 
 /**
- * A dispute, its rounds and its votes, read from KlerosLiquid (xKlerosLiquid on Gnosis) one eth_call per read as
- * master reads them (drizzle cacheCall of disputes, getDispute, currentRuling, getVote, getVoteCounter), except an
- * account's vote slots, which are read in Multicall3 bundles at one block (D-15); and the period deadline and Pass
- * Period rule master computes from them, as pure functions. No event-log reads. Amounts are wei, times are seconds
- * (bigint) except where a name says ms; the period is a number (master compares strings). `at.blockNumber` reads at
- * that block (core/vote-state.ts reads a dispute, its rounds, its court and the slots at one block); absent = latest.
+ * A dispute, its rounds and its votes, read from KlerosLiquid (xKlerosLiquid on Gnosis) one eth_call per read
+ * (disputes, getDispute, currentRuling, getVote, getVoteCounter), except an account's vote slots, which are read in
+ * Multicall3 bundles at one block (D-15); and the period deadline and Pass Period rule computed from them, as pure
+ * functions. No event-log reads. Amounts are wei, times are seconds (bigint) except where a name says ms; the period is
+ * a number (the previous app compares strings). `at.blockNumber` reads at that block (core/vote-state.ts reads a
+ * dispute, its rounds, its court and the slots at one block); absent = latest.
  *
  * Exports and the screens that use them:
  * - Period: every period branch: My Cases tabs (06.1.4), case card period block (06.2.5), case header (06.4),
@@ -32,15 +32,15 @@ import type { Subcourt } from "./courts.ts";
  *   (06.4.1) with "all"; core/vote-state.ts readVoteState (D-15: the vote panel's seats, re-read when drawing
  *   completes, at each period change and right before a commit or vote is sent). The list screens keep readDraws
  *   (core/subgraph.ts).
- * - readVoteCounter: round history vote counts (06.10.4); gated as master gates it, so a call that would revert is
- *   never sent.
+ * - readVoteCounter: round history vote counts (06.10.4); gated as the previous app gates it, so a call that would
+ *   revert is never sent.
  * - isRoundTallyFinal: round history "<cast> of <drawn> votes cast" (06.10.4).
  * - periodDeadline: header deadline (06.4.2), case card period block (06.2.5), dashboard "Next voting deadline"
- *   (04.5), timeline countdown (06.9.1); later Ongoing Cases order (D-48).
+ *   (04.5), timeline countdown (06.9.1); Ongoing Cases order (D-48, core/dashboard-rules.ts ongoingOrder).
  * - showPassPeriod: header Pass Period and Execute Ruling buttons (06.4.3-4).
  * - Dispute, DisputeRounds, Vote, VoteSlot, VoteCounter: the values of the above.
- * - MULTICALL3: the Multicall3 address per chain, for these reads and core/staking-read.ts (Courts page and stake
- *   form, 05.1-05.4).
+ * - MULTICALL3: the Multicall3 address per chain, for these reads and the bundled reads of core/staking-read.ts
+ *   (Courts page and stake form, 05.1-05.4), staking-send.ts, tokens.ts, buy-pnk.ts, claim-send.ts and dashboard.ts.
  */
 
 /** KlerosLiquid.Period (KlerosLiquid.sol:37-43), the number disputes(id).period decodes to. */
@@ -52,7 +52,7 @@ export interface Dispute {
   readonly subcourtID: bigint;
   readonly arbitrated: Address;
   /** The highest choice a vote may carry (castVote: choice <= numberOfChoices; 0 = refuse to arbitrate), not a
-   * count of options: Reality disputes carry huge values (master case-round-history.js:32-36). */
+   * count of options: Reality disputes carry huge values. */
   readonly numberOfChoices: bigint;
   /** Period.evidence .. Period.execution. */
   readonly period: number;
@@ -77,7 +77,7 @@ export interface DisputeRounds {
   readonly totalFeesForJurors: readonly bigint[];
   /** Votes cast or revealed (castVote). */
   readonly votesInEachRound: readonly bigint[];
-  /** No master screen reads this or the next field; decoded with the rest of the one call. */
+  /** Decoded with the rest of the one call, as is the next field. */
   readonly repartitionsInEachRound: readonly bigint[];
   readonly penaltiesInEachRound: readonly bigint[];
 }
@@ -88,8 +88,8 @@ export interface Vote {
   readonly account: Address;
   /** bytes32; zero until castCommit (hidden-votes courts only). */
   readonly commit: Hex;
-  /** Meaningful only when voted. 0n is refuse to arbitrate and is falsy, unlike master's string "0", which its
-   * `vote.voted && vote.choice` relies on (case-details-card.jsx:262-264): compare with `voted`, not truthiness. */
+  /** Meaningful only when voted. 0n is refuse to arbitrate and is falsy, unlike the previous app's string "0", which
+   * its `vote.voted && vote.choice` relies on: compare with `voted`, not truthiness. */
   readonly choice: bigint;
   readonly voted: boolean;
 }
@@ -109,8 +109,8 @@ export interface VoteCounter {
   readonly tied: boolean;
 }
 
-/** KlerosLiquid.disputes(id). An id past the last dispute reverts (public array getter), so this rejects; master's
- * case page shows its 404 on any rejection of this call (case.js:41-54, :127-129). */
+/** KlerosLiquid.disputes(id). An id past the last dispute reverts (public array getter), so this rejects; the
+ * case page shows its 404 on any rejection of this call (06.3.1). */
 export async function readDispute(
   config: CourtConfig,
   chainId: CourtChainId,
@@ -160,7 +160,7 @@ export async function readDisputeRounds(
 }
 
 /** KlerosLiquid.currentRuling(id): the last round's winning choice, 0 when it is tied (KlerosLiquid.sol:840-844).
- * 0n is falsy; master's string "0" is not (its `loading: !currentRuling`, case-details-card.jsx:262). */
+ * 0n is falsy; the previous app's string "0" is not. */
 export async function readCurrentRuling(
   config: CourtConfig,
   chainId: CourtChainId,
@@ -191,8 +191,7 @@ export async function readVote(
   return { account, commit, choice, voted };
 }
 
-/** D-15: Multicall3 per court chain, from viem's chain definitions (the read client carries no chain). Also the staking
- * read's bundles (core/staking-read.ts). */
+/** D-15: Multicall3 per court chain, from viem's chain definitions (the read client carries no chain). */
 export const MULTICALL3: Readonly<Record<CourtChainId, Address>> = {
   1: mainnet.contracts.multicall3.address,
   100: gnosis.contracts.multicall3.address,
@@ -213,8 +212,8 @@ export const MULTICALL3: Readonly<Record<CourtChainId, Address>> = {
  * - Complete only once drawing is: in the evidence period a current-round slot past disputes(id).drawsInRound
  *   still holds the zero address. Once the dispute has left the evidence period every slot is drawn
  *   (KlerosLiquid.sol:420).
- * - The zero address (master's account without a wallet, 02.9) is what undrawn slots hold, so it never matches: it
- *   gets [] with no read.
+ * - The zero address (the account without a wallet, 02.9) is what undrawn slots hold, so it never matches: it gets []
+ *   with no read.
  * Rows come in round order, then vote ID order.
  */
 export async function readAccountVoteSlots(
@@ -240,9 +239,9 @@ export async function readAccountVoteSlots(
 
 /**
  * getVote of each listed slot, in list order, in Multicall3 bundles at one block (`at.blockNumber`, else the latest
- * block number read first, uncached). Any failed read or chunk rejects the whole read. Used by readAccountVoteSlots
- * and by core/vote.ts's seat re-reads after a commit or vote is sent (the done check). Exported, and re-exported by
- * core/index.ts with the rest of this module.
+ * block number read first, uncached). Any failed read or chunk rejects the whole read. Used by readAccountVoteSlots,
+ * core/vote.ts's seat re-reads after a commit or vote is sent (the done check), core/decision.ts's seat tally and
+ * core/notifications.ts's draw checks.
  */
 export async function readSlotVotes(
   config: CourtConfig,
@@ -270,20 +269,17 @@ export async function readSlotVotes(
   });
 }
 
-/** Master's MAX_TALLYABLE_CHOICES (case-round-history.js:32-38): getVoteCounter allocates numberOfChoices + 1
- * counts and reverts for huge values, so above this it is not called. */
+/** getVoteCounter allocates numberOfChoices + 1 counts and reverts for huge values, so above this it is not called. */
 const MAX_TALLYABLE_CHOICES = 512n;
 
-/** A round's tally is final once it is an earlier round or the dispute reached the appeal period (master
- * isRoundTallyFinal, case-round-history.js:27-30). */
+/** A round's tally is final once it is an earlier round or the dispute reached the appeal period. */
 export function isRoundTallyFinal(appeal: bigint, currentRound: bigint, period: number): boolean {
   return appeal < currentRound || period >= Period.appeal;
 }
 
 /**
- * KlerosLiquid.getVoteCounter(id, appeal), only where master calls it (case-round-history.js:124-134): the round's
- * tally is final and numberOfChoices <= 512. Otherwise undefined with no call sent. `currentRound` = votesLengths
- * length − 1.
+ * KlerosLiquid.getVoteCounter(id, appeal), only where the previous app calls it: the round's tally is final and
+ * numberOfChoices <= 512. Otherwise undefined with no call sent. `currentRound` = votesLengths length − 1.
  */
 export async function readVoteCounter(
   config: CourtConfig,
@@ -304,14 +300,12 @@ export async function readVoteCounter(
   return { winningChoice, counts, tied };
 }
 
-/** Master's MANUAL_PASS_DELAY (case.js:22), seconds. */
+/** Seconds after the period's end before Pass Period shows (see showPassPeriod). */
 const MANUAL_PASS_DELAY = 3600;
 
 /**
- * When the current period ends, in ms since the epoch: (lastPeriodChange + timesPerPeriod[period]) × 1000, added as
- * master adds them, in floating point (case.js:86-89, case-card.js:204-206, cases-list-card.js:63-65,
- * dispute-timeline.js:48-50). null in the execution period, which has no length: master's header and cards compute
- * no deadline there (case.js:87-89, case-card.js:200) and its timeline's NaN shows no countdown.
+ * When the current period ends, in ms since the epoch: (lastPeriodChange + timesPerPeriod[period]) × 1000, added as the
+ * previous app adds them, in floating point. null in the execution period, which has no length.
  */
 export function periodDeadline(
   dispute: Pick<Dispute, "period" | "lastPeriodChange">,
@@ -323,9 +317,9 @@ export function periodDeadline(
 }
 
 /**
- * Master's showPassPeriod (case.js:82-95): in periods 0-3, true once `floor(nowMs / 1000) − lastPeriodChange >
- * timesPerPeriod[period] + 3600` (Pass Period, strictly more than an hour after the deadline); in the execution
- * period always true (Execute Ruling); false once ruled (master shows Resolved and computes nothing).
+ * The previous app's showPassPeriod: in periods 0-3, true once `floor(nowMs / 1000) − lastPeriodChange >
+ * timesPerPeriod[period] + 3600` (Pass Period, strictly more than an hour after the deadline); in the execution period
+ * always true (Execute Ruling); false once ruled.
  */
 export function showPassPeriod(
   dispute: Pick<Dispute, "period" | "lastPeriodChange" | "ruled">,

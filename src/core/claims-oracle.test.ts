@@ -16,7 +16,7 @@ import { claimsSetup, type FileAnswer } from "./testing/claims-fixture.ts";
 import { claimsOracle } from "./testing/claims-oracle.ts";
 import { fakeClock, recordingWallet } from "./testing/vote-fixture.ts";
 
-// Our claim reads, plan and send against the values master's own code gives on the same files and chain state
+// Our claim reads, plan and send against the values the previous app's own code gives on the same files and chain state
 // (testing/claims-oracle.ts, generated under web3 1.5.2). A week whose file failed is `unchecked` (never 0), and the
 // Claim button rule is exact in wei (see the threshold test).
 

@@ -1,37 +1,41 @@
 import type { CourtConfig } from "./config.ts";
 
 /**
- * IPFS URIs and link safety, as master's src/utils/ipfs.js and src/utils/urlValidation.js (spec 02.2), plus the
- * gateway GET master does with axios.get. Rule T33#1, binding: a URI whose path after the CID holds a dot-segment
- * (literal, `%2e`-encoded, or formed by `%2f`) is not content-addressed (see isContentAddressed). The gateway is
- * CourtConfig ipfsGateway (master's constant IPFS_GATEWAY is the app's value, set in src/env.ts); core never falls back
- * to it, so a config without one (a lab run) cannot reach the production gateway by accident.
+ * IPFS URIs and link safety (spec 02.2), as the previous app has them, plus the gateway GET as the previous app's
+ * axios.get does it. Rule T33#1, binding: a URI whose path after the CID holds a dot-segment (literal, `%2e`-encoded,
+ * or formed by `%2f`) is not content-addressed (see isContentAddressed). The gateway is CourtConfig ipfsGateway (the
+ * app's value, set in src/env.ts); core never falls back to it, so a config without one (a lab run) cannot reach the
+ * production gateway by accident.
  *
  * Exports and the screens that use them:
- * - DEFAULT_IPFS_GATEWAY: src/env.ts courtConfig (the app's gateway, master's value).
+ * - DEFAULT_IPFS_GATEWAY: src/env.ts courtConfig (the app's gateway).
  * - toHttpUrl: the evidence card attachment href and its "flagged as unsafe" tooltip (06.7, 06.8), the case file
- *   attachment (06.5), the evidence display URL and "Go to the Arbitrable Application" link (06.6, 02.2); loadPolicy
- *   and loadEvidence here; later the case file and dynamic script GETs (02.3.3, 02.3.4).
- * - isContentAddressed: the attachment enable rule (06.7, with isSafeNavigationUrl); loadPolicy (05.6) and
- *   loadEvidence (06.8) here; later the case file and dynamic script URI checks (02.3.3, 02.3.4).
+ *   attachment (06.5), the evidence display URL and "Go to the Arbitrable Application" link (06.6, 02.2);
+ *   core/policy.ts loadPolicy, core/evidence.ts loadEvidence, the case file GET (core/casefile.ts, 02.3.3) and the
+ *   reward snapshot files (core/claims.ts, core/apy.ts); later the dynamic script GET (02.3.4).
+ * - isContentAddressed: the attachment enable rule (06.7, with isSafeNavigationUrl); loadPolicy (05.6), loadEvidence
+ *   (06.8), the case file and dynamic script URI checks (core/casefile.ts, 02.3.3, 02.3.4) and the Courts card's policy
+ *   check (core/dashboard.ts).
  * - isSafeNavigationUrl: the attachment enable rule (06.7); the evidence display iframe and arbitrable link (06.6,
  *   02.2).
- * - fetchFile, GatewayFile, MAX_FILE_BYTES: loadPolicy here; the case file service and gateway GETs (core/casefile.ts,
- *   02.3.3); later the dynamic script GET (02.3.4).
+ * - fetchFile, GatewayFile, MAX_FILE_BYTES: core/policy.ts's loadPolicy; the case file service and gateway GETs
+ *   (core/casefile.ts, 02.3.3); later the dynamic script GET (02.3.4).
  * - fetchFileText, FetchFileOptions, parseJsonLikeAxios: the evidence file GETs (core/evidence.ts), with their own cap
  *   and timeout.
+ * - AXIOS_ACCEPT, readCapped, and parseJsonLikeAxios again: core/atlas.ts's request header, its bounded read of a
+ *   reply and the reply's parse.
  * - isFileTooLarge: the case file GET's stop on a file above the cap (core/casefile.ts); the evidence too-large item
  *   (core/evidence.ts).
  * - toIpfsPath: the pointer comparison of core/casefile.ts (S-B-bind, 02.3.3).
  */
 
-/** Master's IPFS_GATEWAY (src/utils/ipfs.js:1): the app's CourtConfig ipfsGateway. */
+/** The app's CourtConfig ipfsGateway. */
 export const DEFAULT_IPFS_GATEWAY = "https://cdn.kleros.link";
 
-/** Master's CID shape check (src/utils/ipfs.js:4): CIDv0, or CIDv1 in base32, then the end or one of / ? #. */
+/** The CID shape check: CIDv0, or CIDv1 in base32, then the end or one of / ? #. */
 const CID_REGEX = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,})([/?#]|$)/;
 
-/** Master's toIpfsPath (src/utils/ipfs.js:7-11): strips the common IPFS URI prefixes, leaving the CID or CID/path. */
+/** Strips the common IPFS URI prefixes, leaving the CID or CID/path. */
 export function toIpfsPath(uri: string): string {
   return uri
     .trim()
@@ -45,9 +49,9 @@ function ipfsGateway(config: CourtConfig): string {
 }
 
 /**
- * Master's toHttpUrl (src/utils/ipfs.js:15-19): undefined for a non-string or blank URI; a trimmed absolute http(s)
- * URL unchanged (only lowercase `http://` / `https://` count, as on master); anything else becomes
- * `<gateway>/ipfs/<path>`, content-addressed or not. Throws only when it needs the gateway and the config has none.
+ * Undefined for a non-string or blank URI; a trimmed absolute http(s) URL unchanged (only lowercase `http://` /
+ * `https://` count, as in the previous app); anything else becomes `<gateway>/ipfs/<path>`, content-addressed or not.
+ * Throws only when it needs the gateway and the config has none.
  */
 export function toHttpUrl(config: CourtConfig, uri: unknown): string | undefined {
   if (typeof uri !== "string" || uri.trim() === "") return undefined;
@@ -56,9 +60,8 @@ export function toHttpUrl(config: CourtConfig, uri: unknown): string | undefined
 }
 
 /**
- * Master's isContentAddressed (src/utils/ipfs.js:22): the IPFS path starts with a CID (02.2); and, by T33#1, no
- * segment of the path after the CID is a dot-segment, literal, `%2e`-encoded (any case) or formed by `%2f` (any
- * case); see hasDotSegment.
+ * The IPFS path starts with a CID (02.2), as in the previous app; and, by T33#1, no segment of the path after the CID
+ * is a dot-segment, literal, `%2e`-encoded (any case) or formed by `%2f` (any case); see hasDotSegment.
  */
 export function isContentAddressed(uri: unknown): boolean {
   if (typeof uri !== "string") return false;
@@ -86,8 +89,8 @@ function hasDotSegment(ipfsPath: string): boolean {
 }
 
 /**
- * Master's isSafeNavigationUrl (src/utils/urlValidation.js:1-13): true only for a string that parses (trimmed) as a
- * URL with protocol `https:`; javascript:, data:, http:, file: and unparsable values are refused.
+ * True only for a string that parses (trimmed) as a URL with protocol `https:`; javascript:, data:, http:, file: and
+ * unparsable values are refused.
  */
 export function isSafeNavigationUrl(url: unknown): boolean {
   if (!url || typeof url !== "string") return false;
@@ -98,28 +101,28 @@ export function isSafeNavigationUrl(url: unknown): boolean {
   }
 }
 
-/** What fetchFile returns: master's `res.status` and `res.data`. */
+/** What fetchFile returns: axios's `res.status` and `res.data`. */
 export interface GatewayFile {
   readonly status: number;
   readonly data: unknown;
 }
 
 /**
- * T22#2: the most bytes fetchFile reads of one body (24 MiB). At least 10x the largest real file a case-file load
+ * T22#2: the largest body fetchFile accepts (24 MiB). At least 10x the largest real file a case-file load
  * fetched (2,097,849 bytes as a CAR, a dynamic script bundle; the case files, policies and evidence files were
  * smaller); the largest real IPFS object of any kind seen is 12,049,342 bytes.
  */
 export const MAX_FILE_BYTES = 24 * 1024 * 1024;
 
-/** axios's default Accept header (axios 1.5.1 lib/defaults/index.js:149), which master's axios.get sends. */
+/** axios's default Accept header (axios 1.5.1 lib/defaults/index.js:149), which the previous app's axios.get sends. */
 export const AXIOS_ACCEPT = "application/json, text/plain, */*";
 
 /** Opt-in limits of one fetchFile call (core/evidence.ts); without them a call is as described at fetchFile. */
 export interface FetchFileOptions {
   /**
-   * The most bytes read of a 2xx body, instead of MAX_FILE_BYTES: a 2xx answer declaring a longer Content-Length is
-   * refused before its body is read, and the stream is cancelled once it passes this. A body of any other status keeps
-   * MAX_FILE_BYTES.
+   * The largest 2xx body accepted, instead of MAX_FILE_BYTES: a 2xx answer declaring a longer Content-Length is
+   * refused before its body is read, and the reader cancels after the first chunk that crosses this. A body of any
+   * other status keeps MAX_FILE_BYTES.
    */
   readonly maxBytes?: number;
   /** Passed to fetch, so aborting it ends the request and the body download (a `Network Error`). */
@@ -127,16 +130,15 @@ export interface FetchFileOptions {
 }
 
 /**
- * A GET as master's axios.get does it (axios 1.5.1, master's lockfile; browser XHR adapter, default config), with
- * fetch: same Accept header; resolves for any 2xx (master's callers then refuse anything but 200); rejects with axios's
- * texts, `Request failed with status code <n>` for any other status (lib/core/settle.js:19-20) and `Network Error`
- * when the request or the body download fails (lib/adapters/xhr.js:163); no timeout (axios's default 0). The body is
- * decoded as XHR's responseText decodes it (see decodeLikeXhr) and parsed as JSON whatever its content type; a body
- * that is not JSON comes back as the string itself, an empty body as "" (lib/defaults/index.js:102-121, transitional
- * silentJSONParsing and forcedJSONParsing). T22#2: a body longer than MAX_FILE_BYTES (or options.maxBytes for a 2xx
- * body) is not read past the cap (the download is cancelled) and rejects with `File larger than <cap> bytes`, so
- * memory stays bounded whatever the size; for a 2xx status that error is final (isFileTooLarge), since the same
- * address gives the same bytes again.
+ * A GET as the previous app's axios.get does it (axios 1.5.1, browser XHR adapter, default config), with fetch: same
+ * Accept header; resolves for any 2xx (a caller can refuse anything but 200); rejects with axios's texts, `Request
+ * failed with status code <n>` for any other status (lib/core/settle.js:19-20) and `Network Error` when the request or
+ * the body download fails (lib/adapters/xhr.js:163); no timeout (axios's default 0). The body is decoded as XHR's
+ * responseText decodes it (see decodeLikeXhr) and parsed as JSON whatever its content type; a body that is not JSON
+ * comes back as the string itself, an empty body as "" (lib/defaults/index.js:102-121, transitional silentJSONParsing
+ * and forcedJSONParsing). T22#2: a body longer than MAX_FILE_BYTES (or options.maxBytes for a 2xx body) rejects with
+ * `File larger than <cap> bytes`; the download is cancelled no later than the first chunk that crosses the cap, and
+ * the body is discarded. A 2xx size error is marked for isFileTooLarge.
  */
 export async function fetchFile(url: string, options: FetchFileOptions = {}): Promise<GatewayFile> {
   const { status, text } = await fetchFileText(url, options);
@@ -173,7 +175,7 @@ export async function fetchFileText(
   return { status, text: decodeLikeXhr(bytes, contentType) };
 }
 
-/** The Content-Length header as a number of bytes; 0 when absent or not a plain decimal. */
+/** The Content-Length header as a number of bytes; 0 when absent or not 1 to 16 decimal digits. */
 function declaredLength(response: Response): number {
   const value = response.headers.get("Content-Length")?.trim() ?? "";
   return /^\d{1,16}$/.test(value) ? Number(value) : 0;
@@ -189,8 +191,9 @@ async function refuse(response: Response): Promise<undefined> {
 const tooLarge = new WeakSet<Error>();
 
 /**
- * Whether fetchFile rejected with the size error of a 2xx body: a final outcome, which a caller that repeats failed
- * GETs does not repeat. A size error with another status is a failed request like any other (false).
+ * Whether fetchFile rejected with the size error of a 2xx body. The content-addressed file GETs (core/casefile.ts,
+ * core/evidence.ts) take it as final, since the same address gives the same bytes again. A size error with another
+ * status is a failed request like any other (false).
  */
 export function isFileTooLarge(error: unknown): boolean {
   return error instanceof Error && tooLarge.has(error);
@@ -223,11 +226,11 @@ export async function readCapped(response: Response, limit: number): Promise<Uin
 }
 
 /**
- * Master passes no responseType, so axios leaves XHR's empty and reads responseText (lib/adapters/xhr.js:52, 101-102,
- * 215-217), which the XMLHttpRequest standard decodes ("text response", then the Encoding standard's decode): a
- * byte-order mark (UTF-8, UTF-16LE, UTF-16BE) wins, else the Content-Type charset when it names an encoding, else
- * UTF-8; invalid bytes become U+FFFD. fetch's text() is UTF-8 only, so a UTF-16 file master parses would come back
- * as a broken string. Not ported: XHR's XML rule (an XML Content-Type, or none, without a charset reads the XML
+ * The previous app passes no responseType, so axios leaves XHR's empty and reads responseText (lib/adapters/xhr.js:52,
+ * 101-102, 215-217), which the XMLHttpRequest standard decodes ("text response", then the Encoding standard's decode):
+ * a byte-order mark (UTF-8, UTF-16LE, UTF-16BE) wins, else the Content-Type charset when it names an encoding, else
+ * UTF-8; invalid bytes become U+FFFD. fetch's text() is UTF-8 only, so a UTF-16 file the previous app parses would come
+ * back as a broken string. Left out: XHR's XML rule (an XML Content-Type, or none, without a charset reads the XML
  * declaration's encoding), which only changes the text of a body that starts with such a declaration and is not JSON
  * either way; and the charset labels of the replacement encoding (iso-2022-kr and the like, only a gateway header can
  * carry them), read here as UTF-8.
@@ -259,7 +262,7 @@ function parseLikeAxios(text: string): unknown {
 }
 
 /**
- * Master's parsing (parseLikeAxios) with its outcome: the JSON value, or undefined when axios keeps the text (an empty
+ * axios's parsing (parseLikeAxios) with its outcome: the JSON value, or undefined when axios keeps the text (an empty
  * body, which it never parses, or a body that is not JSON).
  */
 export function parseJsonLikeAxios(text: string): { readonly json: unknown } | undefined {

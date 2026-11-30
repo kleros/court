@@ -2,9 +2,9 @@ import { custom, keccak256, toBytes, toFunctionSelector, type Hex, type Transpor
 import type { RawLog } from "./log-fixture.ts";
 import { word } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it). Reality.eth and proxy logs written word by word from the event
-// signatures of the Reality.eth v3 and Kleros proxy sources (as master's lookup names them), never encoded with the
-// code under test, and fake chains that answer the lookup's JSON-RPC methods and record every request.
+// Test support only (no app code imports it). Reality.eth and proxy logs written word by word from the event signatures
+// of the Reality.eth v3 and Kleros proxy sources, never encoded with the code under test, and fake chains that answer
+// the lookup's JSON-RPC methods and record every request.
 
 export const realityTopics = {
   mapping: keccak256(toBytes("DisputeIDToQuestionID(uint256,bytes32)")),
@@ -101,7 +101,7 @@ export const callData = (selector: Hex, arg: bigint | number): Hex => `${selecto
 export const uintResult = (value: bigint | number): Hex => `0x${word(value)}`;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Fake chains (master's reality-question.test.js harness, ported)
+// Fake chains
 
 export interface FakeChain {
   latest: number;

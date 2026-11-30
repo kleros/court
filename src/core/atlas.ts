@@ -17,13 +17,13 @@ import {
 /**
  * The email notification settings client: the Atlas sign-in, the settings popover's reads and writes (spec 04.9) and
  * the email confirmation screen (spec 04.10). Every request is one of the seven GraphQL documents below, sent byte for
- * byte as the app in production today sends them. Every function returns a value and never throws.
+ * byte as the previous app sends them. Every function returns a value and never throws.
  *
- * Sign-in state lives only in storage, under today's two keys and value format, and is derived again on every use
- * (token, stored account, the token's `sub`, its `exp`), never kept per tab: two tabs that write over each other can
- * only end signed out, never signed in as another account. A clear removes only the token it was decided for (the
- * token Atlas refused, the account it signs out, or another account's sign-in a re-check read), so a sign-in another
- * tab wrote after that decision stays.
+ * Sign-in state lives only in storage, under the previous app's two keys and value format, and is derived again on
+ * every use (token, stored account, the token's `sub`, its `exp`), never kept per tab: two tabs that write over each
+ * other can only end signed out, never signed in as another account. A clear removes only the token it was decided for
+ * (the token Atlas refused, or another account's sign-in a re-check read), so a sign-in another tab wrote after that
+ * decision stays; a sign-out and an unsubscribe remove the account's sign-in as storage holds it then.
  */
 
 /** Every Atlas request is aborted after this long and answers `timeout`; nothing is retried. */
@@ -32,7 +32,7 @@ const ATLAS_TIMEOUT_MS = 30_000;
 /** Atlas answers are a few hundred bytes; a longer body is not read past this and counts as `invalid-reply`. */
 const ATLAS_REPLY_MAX_BYTES = 1024 * 1024;
 
-/** The documents as the app in production sends them, whitespace included. */
+/** The documents as the previous app sends them, whitespace included. */
 const QUERIES = {
   nonce: "mutation GetNonce($address: Address!) { nonce(address: $address) }",
   login:
@@ -45,7 +45,7 @@ const QUERIES = {
     "mutation ConfirmEmail($confirmEmailInput: ConfirmEmailInput!) {\n      confirmEmail(confirmEmailInput: $confirmEmailInput) {\n        isConfirmed\n        isTokenInvalid\n        isTokenExpired\n      }\n    }",
 } as const;
 
-/** Today's storage keys: a sign-in made by the app in production on the same origin carries over. */
+/** The previous app's storage keys: a sign-in it made on the same origin carries over. */
 const TOKEN_KEY = "atlas_auth_token";
 const ACCOUNT_KEY = "atlas_auth_account";
 
@@ -147,14 +147,14 @@ export type AtlasSignIn =
 
 interface StoredSignIn {
   readonly token: string;
-  /** As stored (today's value is the account in lowercase); null when the key is missing. */
+  /** As stored (the previous app's value is the account in lowercase); null when the key is missing. */
   readonly account: string | null;
   readonly sub: string;
   readonly exp: unknown;
 }
 
-/** The token's payload, decoded as today (base64url of the second segment, no signature check), with `sub` an
- * address; undefined when it does not decode to that. */
+/** The token's payload, decoded as the previous app does (base64url of the second segment, no signature check), with
+ * `sub` an address; undefined when it does not decode to that. */
 function tokenPayload(token: string): { readonly sub: string; readonly exp: unknown } | undefined {
   try {
     const base64Url = token.split(".")[1] as string;
@@ -213,7 +213,7 @@ type SignInState =
   | { readonly signedIn: false; readonly reason: "none" | "expired" | "other-account" };
 
 /** A sign-in is for `account` when its stored account and the token's `sub` are both `account` (any letter case),
- * and holds while its `exp` is not past at `now` (today's rule: a token without `exp` does not expire). */
+ * and holds while its `exp` is not past at `now` (the previous app's rule: a token without `exp` does not expire). */
 function judge(signIn: StoredSignIn & { readonly account: string }, account: Address, now: number): SignInState {
   const wanted = account.toLowerCase();
   if (signIn.account.toLowerCase() !== wanted || signIn.sub.toLowerCase() !== wanted)
@@ -313,7 +313,7 @@ type Reply =
   | { readonly kind: "http-error"; readonly status: number; readonly authRefused: boolean }
   | { readonly kind: "timeout" | "network-error" | "invalid-reply" };
 
-/** A body as today reads a 2xx one: any `errors` is a refusal; `data` otherwise. */
+/** A body as the previous app reads a 2xx one: any `errors` is a refusal; `data` otherwise. */
 function readReply(text: string): Reply {
   const parsed = parseJsonLikeAxios(text);
   if (parsed === undefined || !isPlainObject(parsed.json)) return { kind: "invalid-reply" };
@@ -340,8 +340,8 @@ async function statusReply(response: Response, status: number): Promise<Reply> {
   return { kind: "http-error", status, authRefused: reply?.kind === "refused" && reply.authRefused };
 }
 
-/** One POST of `{query, variables}` (that key order) with today's headers, the bearer token only when given; bounded
- * by ATLAS_TIMEOUT_MS on the session clock, body read included. Never rejects. */
+/** One POST of `{query, variables}` (that key order) with the previous app's headers, the bearer token only when given;
+ * bounded by ATLAS_TIMEOUT_MS on the session clock, body read included. Never rejects. */
 async function post(
   session: AtlasSession,
   url: string,
@@ -447,8 +447,8 @@ export type AtlasSignInResult =
   | { readonly ok: true; readonly account: Address }
   | { readonly ok: false; readonly error: AtlasSignInError; readonly message?: string; readonly status?: number };
 
-/** The sign-in message, line for line as today's (EIP-4361 without Not Before, Request ID or Resources; no trailing
- * newline). */
+/** The sign-in message, line for line as the previous app's (EIP-4361 without Not Before, Request ID or Resources; no
+ * trailing newline). */
 function siweMessage(fields: {
   readonly host: string;
   readonly origin: string;
@@ -474,7 +474,8 @@ function siweMessage(fields: {
   ].join("\n");
 }
 
-/** The login answer's `accessToken` text: `login` as an object, or as JSON text of one (both are read today). */
+/** The login answer's `accessToken` text: `login` as an object, or as JSON text of one (the previous app reads
+ * both). */
 function accessToken(data: unknown): string | undefined {
   const login = isPlainObject(data) ? data.login : undefined;
   let parsed: unknown = login;
@@ -482,14 +483,15 @@ function accessToken(data: unknown): string | undefined {
     try {
       parsed = JSON.parse(login);
     } catch {
-      parsed = login;
+      return undefined;
     }
   }
   const token = isPlainObject(parsed) ? parsed.accessToken : undefined;
   return typeof token === "string" && token !== "" ? token : undefined;
 }
 
-/** Writes the sign-in in today's format (the token as is, then the account in lowercase) and reads it back. */
+/** Writes the sign-in in the previous app's format (the token as is, then the account in lowercase) and reads it
+ * back. */
 function storeSignIn(session: AtlasSession, token: string, account: Address): boolean {
   const { storage } = session;
   if (storage === undefined) return false;
@@ -537,7 +539,7 @@ export async function signInToAtlas(
         if (nonceReply.kind !== "data") return { ok: false, ...requestFailure(nonceReply) };
         const nonce = isPlainObject(nonceReply.data) ? nonceReply.data.nonce : undefined;
         if (!nonce) return fail("no-nonce");
-        // The message's times are read before the chain lookup, as today.
+        // The message's times are read before the chain lookup, as in the previous app.
         const now = session.clock.now();
         const chain = await callWallet(session, () => wallet.getChainId());
         if (!chain.ok) return fail(chain.error);
@@ -587,8 +589,8 @@ export type EmailSettingsResult =
   | { readonly ok: true; readonly settings: EmailSettings }
   | { readonly ok: false; readonly error: EmailSettingsError; readonly message?: string; readonly status?: number };
 
-/** The user answer's fields the popover reads, as today reads them; undefined when `email` or `isEmailVerified` is
- * missing (the query asks for both, so Atlas always sends them) or one is not of its type. */
+/** The user answer's fields the popover reads, as the previous app reads them; undefined when `email` or
+ * `isEmailVerified` is missing (the query asks for both, so Atlas always sends them) or one is not of its type. */
 function readSettings(data: unknown, account: Address): EmailSettings | undefined {
   const user = isPlainObject(data) ? data.user : undefined;
   if (!isPlainObject(user)) return undefined;
@@ -731,7 +733,7 @@ export function saveEmail(
 }
 
 /** Sends the verification email again (the popover's Resend, spec 04.9): UpdateEmail with the email `loaded` holds,
- * as today. Its success is `verification-sent`, never a save's outcome. */
+ * as the previous app does. Its success is `verification-sent`, never a save's outcome. */
 export function resendVerificationEmail(
   session: AtlasSession,
   config: CourtConfig,
@@ -769,8 +771,8 @@ export type UnsubscribeResult =
 
 /** Deletes the account's Atlas user (the popover's Confirm unsubscribe, spec 04.9). Sends nothing unless `loaded`
  * (readEmailSettings' result) is a successful read for this account holding an email, because deleteUser cannot be
- * undone. On Atlas's `true` the account's sign-in is removed, as today, whichever token storage holds for it by then:
- * the next action needs a new sign-in. */
+ * undone. On Atlas's `true` the account's sign-in is removed, as in the previous app, whichever token storage holds for
+ * it by then: the next action needs a new sign-in. */
 export async function unsubscribeFromEmails(
   session: AtlasSession,
   config: CourtConfig,
@@ -808,15 +810,15 @@ export async function unsubscribeFromEmails(
 // ---------------------------------------------------------------------------------------------------------------
 // Pure rules of the popover
 
-/** async-validator 1.11.5's email pattern, the one today's form uses (its `\[` inside the two classes written `[`, the
- * same character). */
+/** async-validator 1.11.5's email pattern, the one the previous app's form uses (its `\[` inside the two classes
+ * written `[`, the same character). */
 const EMAIL_PATTERN =
   /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
 
 export type EmailCheck = { readonly ok: true } | { readonly ok: false; readonly error: "required" | "invalid" };
 
-/** The email field's rule, as today's form checks it: `required` for an empty value (the form's first message),
- * then `invalid` unless it matches the pattern and is shorter than 255 characters. Nothing is trimmed. */
+/** The email field's rule, as the previous app's form checks it: `required` for an empty value (the form's first
+ * message), then `invalid` unless it matches the pattern and is shorter than 255 characters. Nothing is trimmed. */
 export function validateEmail(value: unknown): EmailCheck {
   if (typeof value !== "string" || value === "") return { ok: false, error: "required" };
   // The length is checked first so the pattern never runs over a long text; the result is the same.
@@ -834,7 +836,7 @@ export function canUpdateEmail(settings: EmailSettings, now: number): boolean {
 }
 
 /** The popover's "can be updated again in N minutes": the wait left at `now`, rounded to the nearest minute (0 once
- * it is over, and also in its last 30 seconds). */
+ * it is over, and with less than 30 seconds left). */
 export function minutesUntilEmailUpdate(settings: EmailSettings, now: number): number {
   try {
     const at = settings.emailUpdateableAt;
@@ -850,8 +852,8 @@ export function minutesUntilEmailUpdate(settings: EmailSettings, now: number): n
 export type EmailConfirmationParams =
   { readonly ok: true; readonly address: string; readonly token: string } | { readonly ok: false };
 
-/** The link's `address` and `token`, as today reads them: from the search when it is not empty, else from the hash
- * after its first `?`. Either missing or empty = not ok. Values are not checked here. */
+/** The link's `address` and `token`, as the previous app reads them: from the search when it is not empty, else from
+ * the hash after its first `?`. Either missing or empty = not ok. Values are not checked here. */
 export function parseEmailConfirmation(location: {
   readonly search: string;
   readonly hash: string;
@@ -884,9 +886,9 @@ export type EmailConfirmationOutcome =
 
 /**
  * Confirms the email of a confirmation link (spec 04.10): ConfirmEmail with the link's values as they are, once per
- * call, with no sign-in or wallet. Atlas's flags are read as today (confirmed, then expired, then invalid), a flag
- * counting only when it is `true`; any other answer, an error included, is `failed`. A confirmed answer for a value
- * that is not an address is `failed` too, so the screen never names anything else.
+ * call, with no sign-in or wallet. Atlas's flags are read as the previous app reads them (confirmed, then expired, then
+ * invalid), a flag counting only when it is `true`; any other answer, an error included, is `failed`. A confirmed
+ * answer for a value that is not an address is `failed` too, so the screen never names anything else.
  */
 export async function confirmEmail(
   session: AtlasSession,

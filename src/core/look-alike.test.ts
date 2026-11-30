@@ -407,8 +407,8 @@ describe("private-use characters, lone surrogates and noncharacters: painted as 
 describe("labels the court's formatter makes are compared like titles (D-11 (b))", () => {
   const ATS_KEY = `0x${"F".repeat(64)}`;
   const HASH = "0x9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
-  const labelOf = (options: ReturnType<typeof optionsOf>, ruling: bigint, display?: "dec" | "sci" | "hex") => {
-    const decoded = decodeRuling(options, ruling, display);
+  const labelOf = (options: ReturnType<typeof optionsOf>, ruling: bigint) => {
+    const decoded = decodeRuling(options, ruling);
     return "reservedLabel" in decoded && decoded.reservedLabel !== undefined ? decoded.reservedLabel : decoded.label;
   };
   const numbered = (options: ReturnType<typeof optionsOf>, rulings: readonly bigint[]) => {
@@ -489,7 +489,7 @@ describe("labels the court's formatter makes are compared like titles (D-11 (b))
 });
 
 describe("keys: a superset of skeleton(t), skeleton(fold(t)) and fold(skeleton(t))", () => {
-  // The three keys of the brief, computed here from the same table, to show every pair they join is joined.
+  // The three keys, computed here from the same table, to show every pair they join is joined.
   const normalise = (text: string) =>
     text
       .normalize("NFKC")
@@ -502,7 +502,7 @@ describe("keys: a superset of skeleton(t), skeleton(fold(t)) and fold(skeleton(t
       .join("")
       .normalize("NFD");
   const fold = (text: string) => text.toUpperCase().toLowerCase();
-  const briefKeys = (text: string) => {
+  const threeKeys = (text: string) => {
     const n = normalise(text);
     return [skeleton(n), skeleton(fold(n)), fold(skeleton(n))];
   };
@@ -516,22 +516,22 @@ describe("keys: a superset of skeleton(t), skeleton(fold(t)) and fold(skeleton(t
     ["Valid", "Va|id"],
     ["Stra\u00DFe", "STRASSE"],
   ];
-  it("flags every pair the brief's keys join", () => {
+  it("flags every pair the three keys join", () => {
     for (const [a, b] of pairs) {
-      const [ka, kb] = [briefKeys(a), briefKeys(b)];
+      const [ka, kb] = [threeKeys(a), threeKeys(b)];
       expect(ka.some((key, index) => key === kb[index])).toBe(true);
       // Both titles (and Refuse too where they also read as Refuse's words).
       expect(flagged(lookAlikes(single("Other", a, b), table))).toEqual(expect.arrayContaining([2n, 3n]));
     }
   });
 
-  it("also flags upper-case look-alikes that none of the brief's keys join", () => {
+  it("also flags upper-case look-alikes that none of the three keys join", () => {
     for (const [a, b] of [
       ["Refuse to Arbitrate", "REFUSE T0 ARBITRATE"],
       ["Submit", "SUBM1T"],
       ["Invalid", "INVAL1D"],
     ] as const) {
-      const [ka, kb] = [briefKeys(a), briefKeys(b)];
+      const [ka, kb] = [threeKeys(a), threeKeys(b)];
       expect(ka.some((key, index) => key === kb[index])).toBe(false);
       expect(flagged(lookAlikes(single("Other", a, b), table))).toContain(3n);
     }

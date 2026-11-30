@@ -57,23 +57,19 @@ import type { VoteStorage } from "./vote-secrets.ts";
  *   first, until it holds `pages` × NOTIFICATION_PAGE_SIZE unread rows of its filter, or down to the lowest block it
  *   reads: the latest of the deploy block, the first block of the first visit's window and, but for "still to vote on",
  *   the block after those "Mark all as read" covers (`markedTo`). An appeal not judged yet (its seats below are not
- *   read) is no row, so it never stops a page:
- *   until the account's seats are read, every other account's appeal waits too. A load of one page reads only blocks
- *   newer than those each kind has scanned; older ones are read on "Load older" (more pages), or while the last load
- *   of the filter has not ended (an error or a cancel), so the next load goes on with that page. The first visit is
- *   stored per chain and account once the head is read, at the head block's time (never the device clock, which can
- *   be days off), then the first block
- *   dated at most FIRST_VISIT_WINDOW_MS before it: rows older than that count as read, so they are not read at all
- *   (D-46). A provider that answers the whole range gets one request per kind, and of a kind read on the chain per
- *   log (draws, payouts) the load takes in at most a page of the answer's logs, newest blocks first and whole blocks;
- *   once a range is refused, the blocks are read in windows newest first (the window the provider accepts carries
- *   over). A filter reads only its own kinds' logs: draws and "still to vote on" the Draw logs, payouts the
+ *   read) is no row, so it never stops a page: until the account's seats are read, every other account's appeal waits
+ *   too. The first visit is stored per chain and account once the head is read, at the head block's time, then the
+ *   first block dated at most FIRST_VISIT_WINDOW_MS before it: rows older than that count as read, so they are not read
+ *   at all (D-46). A provider that answers the whole range gets one request per kind, and of a kind read on the chain
+ *   per log (draws, payouts) the load takes in at most a page of the answer's logs, newest blocks first and whole
+ *   blocks; once a range is refused, the blocks are read in windows newest first (the window the provider accepts
+ *   carries over). A filter reads only its own kinds' logs: draws and "still to vote on" the Draw logs, payouts the
  *   TokenAndETHShift logs, appeals the AppealDecision and Draw logs.
  * - Cache (this browser, per chain and EIP-55 account): the blocks scanned per kind and the logs of the rows found in
  *   them that are not read yet (and of draw rows read but not done or final, for "still to vote on"), so a later load
  *   reads only blocks it has not scanned and re-checks only the draw rows of its view on the chain. A block is recorded
- *   as scanned only after every row found in it is stored, and the newest
- *   NOTIFICATION_HEAD_MARGIN blocks never are: every load reads them again, rows are merged log by log.
+ *   as scanned only after every row found in it is stored, and the newest NOTIFICATION_HEAD_MARGIN blocks never are:
+ *   every load reads them again, rows are merged log by log.
  * - Seats: the account's Draw logs, per dispute. Below the blocks a load scans for its page, they are read back to
  *   the deploy block a slice of each load at a time (at most SEAT_READ_REQUESTS requests and SEAT_READ_MS, and only
  *   while as much is left of the load's budget), for appeals and for draw rows of the view whose dispute is too large
@@ -83,13 +79,12 @@ import type { VoteStorage } from "./vote-secrets.ts";
  * - Chain facts, counted in the same budget, only for disputes with a draw row of the view, newest rows first: per
  *   payout transaction its call, per dispute its draw rows' verdicts (readFacts, checkDraws), read at the head block
  *   for what the load shows and, for a verdict that would leave the cache, again NOTIFICATION_HEAD_MARGIN blocks below
- *   it. In a dispute too large to read whole, until the account's Draw logs are read from the deploy block to the
- *   head, a verdict its known seats alone cannot settle is
- *   `unchecked` and nothing leaves the cache: a seat not found yet can only make a round less done. A draw row whose
- *   round can no longer be voted or committed (see `voting`) keeps that verdict in the cache and is not read again,
- *   unless it rests on a read that failed. A dispute whose facts cannot be read, or whose rounds to read hold more
- *   seats than NOTIFICATION_SEAT_LIMIT, fails no load: its draw rows stay listed with `unchecked` (a case creator
- *   buys the seats); its payout and appeal rows read no chain facts.
+ *   it. In a dispute too large to read whole, until the account's Draw logs are read from the deploy block to the head,
+ *   a verdict its known seats alone cannot settle is `unchecked` and nothing leaves the cache: a seat not found yet can
+ *   only make a round less done. A draw row whose round can no longer be voted or committed (see `voting`) keeps that
+ *   verdict in the cache and is not read again, unless it rests on a read that failed. A dispute whose facts cannot be
+ *   read, or whose rounds to read hold more seats than NOTIFICATION_SEAT_LIMIT, fails no load: its draw rows stay
+ *   listed with `unchecked` (a case creator buys the seats); its payout and appeal rows read no chain facts.
  * - Read (D-46): a draw row is done, and read, once every seat of the account in its round is voted or committed (an
  *   open court has no commit period and a hidden court's vote needs its commit, so this is voted in open courts and
  *   committed in hidden ones, D-38); a row is read once opened (markRead) or covered by "Mark all as read"
@@ -107,16 +102,11 @@ import type { VoteStorage } from "./vote-secrets.ts";
  *   highest one counts), `read/<c>/<a>/<row>/<block>` or `.../<from>-<to>` {at} (the row's blocks read),
  *   `final/<c>/<a>/<row>` {at, voting}, `scanned/<c>/<a>/<kind>/<from>-<to>` {at} (ranges that touch are merged into
  *   one; a gap is never covered), `seat/<c>/<a>/<dispute>/<from>-<to>` {at, logs} (the account's Draw logs of the
- *   dispute found in those blocks),
- *   `part/<c>/<a>/<row>/<from>-<to>` {at, logs} (the row's logs found in those blocks), `filling/<c>/<a>/<filter>`
- *   {at} (a load of that filter has not ended) and `trimmed/<c>/<a>` {at}; `at` is ms since the epoch. A key or value
- *   that does not parse is removed and ignored. Past NOTIFICATION_RECORDS_KEPT records (`filling` and `trimmed` not
- *   counted), read records (but those of a row whose part is kept) and final records go first (oldest `at`), then
- *   scanned ranges and seats (a seat record with the scanned ranges it was found in), then the rows with the oldest
- *   block times, each first making the scanned blocks it came
- *   from unscanned again (so a later load finds it) and leaving `trimmed` set until a load of every kind scans every
- *   block. First visits and "Mark all" heads are never removed. Storage that fails is no storage: every visit is a
- *   first visit and nothing is marked.
+ *   dispute found in those blocks), `part/<c>/<a>/<row>/<from>-<to>` {at, logs} (the row's logs found in those blocks),
+ *   `filling/<c>/<a>/<filter>` {at} (a load of that filter has not ended) and `trimmed/<c>/<a>` {at}; `at` is ms since
+ *   the epoch. A key or value that does not parse is removed and ignored. Past NOTIFICATION_RECORDS_KEPT records the
+ *   oldest are removed in evict's order; a removed row leaves `trimmed` set until a load of every kind scans every
+ *   block. Storage that fails is no storage: every visit is a first visit and nothing is marked.
  * - Results never throw and keep loading (the promise), empty (`ok` with no rows) and failure apart (D-57): `budget`
  *   and `deadline` (the load's budget spent), `range` (a log window refused at its smallest), `rpc` (a log, header or
  *   transaction read failed), `inconsistent` (a log or transaction that does not fit), `not-configured`, each with the
@@ -252,7 +242,7 @@ export type NotificationsResult =
       readonly status: "ok";
       readonly filter: NotificationFilter;
       readonly pages: number;
-      /** The head of this load: "Mark all as read" covers every row at or below it. */
+      /** The head block of this load; markAllRead marks from it. */
       readonly headBlock: number;
       /** Newest first, at most `pages` × NOTIFICATION_PAGE_SIZE. */
       readonly rows: readonly NotificationRow[];
@@ -299,8 +289,8 @@ export interface NotificationSession {
   ): Promise<NotificationsResult>;
   /** Marks one row read (D-45: opening it). */
   markRead(row: NotificationRow): MarkResult;
-  /** "Mark all as read": every row of the result's chain and account at or below its head. Only an `ok` result of the
-   * `all` filter: the mark covers every kind. */
+  /** "Mark all as read": every row of the result's chain and account in the blocks its head covers (markedTo), and the
+   * rows the result showed above them. Only an `ok` result of the `all` filter: the mark covers every kind. */
   markAllRead(result: NotificationsResult): MarkResult;
 }
 
@@ -438,7 +428,7 @@ type PartRecord = Extract<StoredRecord, { kind: "part" }>;
 
 const RECORD_KINDS = "first-visit|read-all|read|final|scanned|seat|part|filling|trimmed";
 const KEY_PATTERN = new RegExp(
-  `^@@kleros/court/notifications/v2/(${RECORD_KINDS})/(\\d{1,10})/(0x[0-9a-fA-F]{40})(?:/(.*))?$`,
+  `^${NOTIFICATION_KEY_PREFIX}/(${RECORD_KINDS})/(\\d{1,10})/(0x[0-9a-fA-F]{40})(?:/(.*))?$`,
 );
 const COUNT = "(0|[1-9]\\d{0,15})";
 const UINT = "(0|[1-9]\\d{0,77})";
@@ -812,9 +802,9 @@ function subjectState(storage: VoteStorage | undefined, subject: string): Subjec
     if (parts.some((part) => part.row === record.row)) final.set(record.row, record.voting);
     else remove(storage, record.key);
   }
-  let scanned = new Map<Kind, Range[]>();
+  const scanned = new Map<Kind, Range[]>();
   for (const record of of("scanned"))
-    scanned = scanned.set(record.of, withRange(scanned.get(record.of) ?? [], [record.from, record.to]));
+    scanned.set(record.of, withRange(scanned.get(record.of) ?? [], [record.from, record.to]));
   const firstVisit = of("first-visit")[0];
   return {
     ...(firstVisit === undefined
@@ -875,9 +865,9 @@ function recordScanned(
  * Keeps the records within NOTIFICATION_RECORDS_KEPT, oldest `at` first within each class and never one of `keep`:
  * read records (but those of a row whose part is kept), then final ones; then scanned ranges and seats (a seat record
  * first makes the draw and seat ranges holding its blocks unscanned, so no appeal or draw is judged on blocks whose
- * seats are gone); then rows, oldest block times first, each
- * first making its kind's ranges holding its blocks unscanned (so a later load finds it) and setting its subject's
- * `trimmed`. First visits and "Mark all" heads stay. Returns the subjects that lost rows.
+ * seats are gone); then rows, oldest block times first, each first making its kind's ranges holding its blocks
+ * unscanned (so a later load finds it) and setting its subject's `trimmed`. First visits and "Mark all" heads stay.
+ * Returns the subjects that lost rows.
  */
 function evict(storage: VoteStorage | undefined, at: number, keep: ReadonlySet<string> = new Set()): Set<string> {
   const trimmedSubjects = new Set<string>();
@@ -932,7 +922,7 @@ function evict(storage: VoteStorage | undefined, at: number, keep: ReadonlySet<s
         );
       drop(record.key);
     }
-  // By the rows' block times, which compare across chains; an appeal waiting for its seats has none and goes first.
+  // By the rows' block times, which compare across chains; a part with no time goes first.
   const earliestTime = (part: PartRecord) => {
     const times = (part.draws ?? part.payouts ?? []).map((log) => log.time);
     if (part.appeal?.time !== undefined) times.push(part.appeal.time);
@@ -1051,7 +1041,6 @@ interface PayoutGroup {
   readonly disputeId: bigint;
   readonly round?: bigint;
   readonly logs: Map<string, PayoutLogEntry>;
-  readonly parts: Set<string>;
 }
 
 interface AppealEntry {
@@ -1214,7 +1203,6 @@ async function loadPage(
       disputeId,
       ...(round === undefined ? {} : { round }),
       logs: new Map(),
-      parts: new Set(),
     };
     payouts.set(key, group);
     return group;
@@ -1236,7 +1224,6 @@ async function loadPage(
       for (const log of part.draws ?? []) group.logs.set(eventText(log.position), log);
     } else if (rowKey.kind === "payout") {
       const group = payoutGroup(part.row, rowKey.disputeId, rowKey.round);
-      group.parts.add(part.key);
       for (const log of part.payouts ?? []) group.logs.set(eventText(log.position), log);
     } else {
       const entry = appealEntry(part.row, rowKey.disputeId, rowKey.position);
@@ -1294,7 +1281,7 @@ async function loadPage(
     if (filter === "to-vote") {
       if (verdict !== undefined || !logsOf(group).some((log) => log.position.block >= voteFloor)) return "read";
       if (fact === undefined) return OPEN_UNCHECKED;
-      if (fact.ended || (fact.unchecked && fact.closed === true)) return "read";
+      if (fact.ended) return "read";
       if (fact.unchecked || (!fact.acts && !complete(fact))) return OPEN_UNCHECKED;
       return fact.acts ? { voting: "open", unchecked: false } : "read";
     }
@@ -1497,7 +1484,7 @@ async function loadPage(
     for (const [row, entries] of parts) {
       const key = partKey(row);
       kept = write(storage, key, { at, logs: entries }) && kept;
-      (draws.get(row) ?? payouts.get(row) ?? appeals.get(row))?.parts.add(key);
+      (draws.get(row) ?? appeals.get(row))?.parts.add(key);
     }
     if (kept && from <= storeTo) recordScanned(storage, subject.key, kind, from, storeTo, at);
     coverage.set(kind, withRange(coverage.get(kind) ?? [], [from, to]));
@@ -1513,8 +1500,7 @@ async function loadPage(
    * hidden court's commit and hiddenVotes is set only when a court is created (KlerosLiquid.sol:235-238, :322-325,
    * :538-541; xKlerosLiquid.sol:1234-1237, :1320-1323, :1541-1544), so such a seat can no longer be voted there, while
    * a committed one can still be revealed. A read that fails leaves the rows unchecked; only the budget and the
-   * deadline
-   * end the load.
+   * deadline end the load.
    */
   const readFacts = async (disputeId: bigint, groups: readonly DrawGroup[], block: number) => {
     const result = new Map<string, DrawFacts>();
@@ -1918,7 +1904,7 @@ export function createNotificationSession(
     try {
       return await loadPage(context, subject, signal, filter, pages, progress);
     } catch (error) {
-      if (signal.aborted || error instanceof Stopped) return undefined;
+      if (signal.aborted) return undefined;
       const named = {
         chainId: subject.chainId,
         account: subject.account,

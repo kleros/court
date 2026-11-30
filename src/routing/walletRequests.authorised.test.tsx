@@ -5,10 +5,11 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { WagmiProvider } from "wagmi";
 import { AppRoutes } from "../AppRoutes.tsx";
 import { installOfflineAppKitEnvironment } from "../test/wallet/appKitEnvironment.ts";
+import { storeConnection } from "../test/wallet/appKitFixtures.ts";
 import { createFakeInjectedWallet, type FakeInjectedWallet } from "../test/wallet/fakeInjectedWallet.ts";
 import { TEST_ACCOUNT } from "../test/wallet/testWallet.ts";
 import { createWallet, type Wallet } from "../wallet/index.ts";
-import { READ_METHODS, storeConnection } from "../test/routing/walletRequests.ts";
+import { READ_METHODS } from "../test/routing/walletRequests.ts";
 
 // A file of its own: AppKit's controllers are module singletons (src/wallet/appKit.unreachable.test.ts).
 

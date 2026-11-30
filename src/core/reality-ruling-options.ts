@@ -11,10 +11,10 @@ import {
 } from "./reality-safe-question.ts";
 
 /**
- * The ruling options, notice inputs and question line of a registry Reality dispute, derived from its on-chain
- * template and question: master's deriveRealityRulingOptions (src/temp/reality-ruling-options.js:34-102, origin/master
- * 6df637a) with the rules of core/reality-safe-question.ts, the S-B2 flag for question or template bytes that were not
- * valid UTF-8 (decoded with U+FFFD replacements by core/reality-question.ts), and the source of the options.
+ * The ruling options, notice inputs and question line of a registry Reality dispute, derived from its on-chain template
+ * and question: the previous app's derivation with the rules of core/reality-safe-question.ts, the S-B2 flag for
+ * question or template bytes that were not valid UTF-8 (decoded with U+FFFD replacements by core/reality-question.ts),
+ * and the source of the options.
  *
  * Status: `verified` = safe render and options from it; `malformed` = options from the best-effort render (wrong
  * parameter count) or from the template alone, or text that was not valid UTF-8 (options intact, S-B2);
@@ -22,7 +22,7 @@ import {
  * `reason` = the first cause: the safe render's, else why the rendered question gave no options, else
  * `invalid-text-encoding`; `derivation-error` = an error was thrown inside the derivation (any class, an engine's own
  * included): unresolvable, so the derivation never throws. `divergent` = the comparison render (unsafePopulate below)
- * gives other options than ours, or options too deeply nested to compare; never for unresolvable.
+ * gives other ruling options than the derivation's, or options too deeply nested to compare; never for unresolvable.
  *
  * Exports and the screens that use them (spec 03.3, 03.7):
  * - deriveRealityRulingOptions, RealityDerivation, RealityQuestionInfo, RealityQuestionSource: core/casefile.ts (the

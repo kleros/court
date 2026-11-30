@@ -20,9 +20,9 @@ import {
 import { addresses, calldata, fixtureConfig, type Answer } from "./testing/rpc-fixture.ts";
 import { fakeClock, recordingWallet, rejection } from "./testing/vote-fixture.ts";
 
-// Pass Period and Execute Ruling (P2): plan rules (src/containers/case.js:82-95, :177-189 on origin/master 6df637a),
-// the fresh read and re-check right before the wallet request, the chain check, the receipt, the outcome at the
-// receipt's block, and the one lock per chain and account shared with the staking and token sends.
+// Pass Period and Execute Ruling (P2): plan rules, the fresh read and re-check right before the wallet request, the
+// chain check, the receipt, the outcome at the receipt's block, and the one lock per chain and account shared with the
+// staking and token sends.
 
 const ACCOUNT = "0x00000000000000000000000000000000000a11ce";
 const CHECKSUMMED = "0x00000000000000000000000000000000000A11cE";

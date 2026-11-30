@@ -19,11 +19,10 @@ import { MULTICALL3, calldata, fixtureConfig, type Answer, type Call } from "./t
 import * as confusables from "./unicode-confusables.ts";
 
 // D-31 cause facts and the decision box's facts. The vectors are the D-31 test cases (Gnosis 900, 939, 772; Mainnet
-// 1495, 1678, 1215) and Mainnet 1684 and 1325: rounds, votes, commits, court rulings and getVoteCounter answers as the
-// lab read them with cast on the lab's chain copies; the seats are one assignment that gives those counts (the
-// rounds' real seats were not read). Applied rulings: 939, 1495, 1678, 1215 as the lab read their Ruling logs
-// with cast; 900 from the recorded Curate fixture (applied 0); 772 taken from the D-31 test row (box unchanged = the
-// court's ruling applied), not read from the chain.
+// 1495, 1678, 1215) and Mainnet 1684 and 1325: rounds, votes, commits, court rulings and getVoteCounter answers as read
+// from the chain; the seats are one assignment that gives those counts (the rounds' real seats were not read). Applied
+// rulings: 939, 1495, 1678, 1215 from their Ruling logs; 900 from the recorded Curate fixture (applied 0); 772 taken
+// from the D-31 test row (box unchanged = the court's ruling applied), not read from the chain.
 
 const MAX_UINT = (1n << 256n) - 1n;
 
@@ -195,7 +194,7 @@ interface Vector {
   readonly votesInEachRound: readonly bigint[];
   readonly commits: bigint;
   readonly courtRuling: bigint;
-  /** getVoteCounter of the last round as cast read it: winningChoice, counts, tied. */
+  /** getVoteCounter of the last round as read from the chain: winningChoice, counts, tied. */
   readonly counter: readonly [bigint, readonly bigint[], boolean];
   /** The last round's seats: one assignment with the counter's counts. */
   readonly seats: readonly SeatSpec[];
@@ -808,9 +807,7 @@ describe("decisionFacts: numbers, states and checks", () => {
 
 describe("optionsKnown: whether a ruling can be named or said not to be one of the options", () => {
   const titles = (n: number) => Array.from({ length: n }, (_, i) => `Option ${i + 1}`);
-  // Each row's expected value = master's hasRulingOptions on master's sanitizeRulingOptions of the same options
-  // (src/helpers/appeal-display.js:51-52, src/temp/reality-ruling-options.js:14-31, evaluated as written in the oracle
-  // check), except where noted.
+  // known matches the previous app's hasRulingOptions on the sanitized options, except where a row notes a difference.
   const rows: readonly (readonly [name: string, raw: unknown, reality: boolean, known: boolean])[] = [
     ["absent", undefined, false, false],
     ["null", null, false, false],
@@ -833,7 +830,7 @@ describe("optionsKnown: whether a ruling can be named or said not to be one of t
     ["an empty type", { type: "" }, false, false],
     ["a type that is not text, with titles", { type: 7, titles: ["A"] }, false, true],
     // Options that offer only Refuse (A1 title caps, M-A3 precision): decodeRuling names none of their rulings, so
-    // none can be said not to be an option (hasRulingOptions: true).
+    // none can be said not to be an option (the previous app's hasRulingOptions: true).
     ["a Reality single-select with 129 titles", { type: "single-select", titles: titles(129) }, true, false],
     ["a case file's multiple-select with 256 titles", { type: "multiple-select", titles: titles(256) }, false, false],
     ["a case file's single-select with 300 titles", { type: "single-select", titles: titles(300) }, false, false],
