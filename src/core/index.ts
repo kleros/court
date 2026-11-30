@@ -64,6 +64,7 @@ export * from "./evidence.ts";
 export * from "./ipfs.ts";
 export {
   JUSTIFICATION_TIMEOUT_MS,
+  MIN_JUSTIFICATION_LENGTH,
   REQUIRE_JUSTIFICATION,
   REQUIRE_TEXT_FOR_REFUSE,
   justificationRule,

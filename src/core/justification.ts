@@ -10,10 +10,21 @@ import { callWallet, type VoteClock, type VoteSession, type VoteWallet, type Wal
  * Justifications: the text a juror sends with a vote or a reveal, and a round's justifications read back. The vote
  * never waits on any of this beyond the bounds below, and no failure here stops a vote (C9, C10, D-50).
  *
- * - Rule (D-51, C17), in one place: REQUIRE_JUSTIFICATION and REQUIRE_TEXT_FOR_REFUSE (justificationRule). A vote or a
- *   reveal needs text other than whitespace while REQUIRE_JUSTIFICATION holds; Refuse to Arbitrate needs it only while
- *   REQUIRE_TEXT_FOR_REFUSE holds too; a commit never does (its box is a draft). Whitespace = what
- *   String.prototype.trim removes. Text present is sent with a vote or reveal whether required or not.
+ * - Rule (D-51, C17), in one place: REQUIRE_JUSTIFICATION, REQUIRE_TEXT_FOR_REFUSE and MIN_JUSTIFICATION_LENGTH
+ *   (justificationRule). A vote or a reveal needs text while REQUIRE_JUSTIFICATION holds; Refuse to Arbitrate needs it
+ *   only while REQUIRE_TEXT_FOR_REFUSE holds too; a commit never does (its box is a draft). Text that is needed must
+ *   have at least MIN_JUSTIFICATION_LENGTH counted characters; with 0, text other than whitespace (what
+ *   String.prototype.trim removes). Text that is not needed is never refused for its length.
+ * - Counted characters (the vote panel's counter): the graphemes (Intl.Segmenter) of a cleaned copy of the text: the
+ *   characters read as no text removed (as core/look-alike.ts: Default_Ignorable_Code_Point, Bidi_Control, format
+ *   characters (Cf), control characters (Cc) other than tab, line feed, vertical tab, form feed and carriage return, and
+ *   U+FFFC), but U+200D between a pictograph (with the marks after it) and a pictograph, which joins an emoji sequence
+ *   into one grapheme; every run of blank characters (White_Space, U+2800) one space; none at either end. Where no
+ *   grapheme segmenter is available: each character of that copy with what joins it by UAX #29 (marks: Extend and
+ *   SpacingMark; the pictograph after a U+200D; the second regional indicator of a pair), never fewer than its
+ *   graphemes (conjoining jamo, a prepended letter and a conjunct count as more). Only the count uses this copy: text
+ *   other than whitespace goes with a vote or reveal as typed, whether needed or not, and the round read shows rows of
+ *   any length.
  * - Derived key (D-50, M-CUT; master src/temp/web3-derive-account.js): privateKeyToAccount(keccak256(secret)), the secret
  *   being the stored or new signature of DERIVED_KEY_MESSAGE (core/vote.ts obtainDerivedSecret).
  * - POST (master src/bootstrap/api.js): `<justificationsUrl>/put-justification` with the JSON body
@@ -33,8 +44,9 @@ import { callWallet, type VoteClock, type VoteSession, type VoteWallet, type Wal
  *   empty round.
  *
  * Exports and the screens that use them (spec):
- * - REQUIRE_JUSTIFICATION, REQUIRE_TEXT_FOR_REFUSE, justificationRule, JustificationRule, JustificationRules: the vote
- *   panel's Vote, Reveal and Refuse buttons (disabled with a reason while the text is missing) and core/vote-flow.ts.
+ * - REQUIRE_JUSTIFICATION, REQUIRE_TEXT_FOR_REFUSE, MIN_JUSTIFICATION_LENGTH, justificationRule, JustificationRule,
+ *   JustificationRules: the vote panel's Vote, Reveal and Refuse buttons (disabled with a reason while the text is
+ *   missing or short), its counter (counted characters and the minimum) and core/vote-flow.ts.
  * - JUSTIFICATION_TIMEOUT_MS, JustificationResult, JustificationStep, JustificationError: the panel's warning after a
  *   vote whose justification was not sent (07.2, 07.3).
  * - readRoundJustifications, RoundJustification, RoundJustificationsRead: round history's justifications, filed by the
@@ -49,6 +61,9 @@ export const REQUIRE_JUSTIFICATION = true;
 /** C17 (decided 2026-11-17): Refuse to Arbitrate needs one too (only while REQUIRE_JUSTIFICATION). One-line switch. */
 export const REQUIRE_TEXT_FOR_REFUSE = true;
 
+/** D-51: counted characters a needed justification must have (see the module comment); 0 = off. One-line switch. */
+export const MIN_JUSTIFICATION_LENGTH = 20;
+
 /** C9: every justification request. */
 export const JUSTIFICATION_TIMEOUT_MS = 20_000;
 
@@ -58,27 +73,107 @@ export const SENDER_MISMATCH = "The sender address does not match the address in
 export interface JustificationRules {
   readonly requireJustification: boolean;
   readonly requireTextForRefuse: boolean;
+  /** Counted characters needed text must have; 0 (or less) = off: text other than whitespace. */
+  readonly minJustificationLength: number;
 }
 
 const RULES: JustificationRules = {
   requireJustification: REQUIRE_JUSTIFICATION,
   requireTextForRefuse: REQUIRE_TEXT_FOR_REFUSE,
+  minJustificationLength: MIN_JUSTIFICATION_LENGTH,
 };
 
 export interface JustificationRule {
   /** This vote needs text (see the module comment). */
   readonly required: boolean;
-  /** The text holds something other than whitespace. */
+  /** The text holds something other than whitespace (String.prototype.trim). */
   readonly present: boolean;
-  /** The text goes with this vote: a vote or reveal with text present. */
+  /** The text goes with this vote, as typed: a vote or reveal with text present. */
   readonly send: boolean;
-  /** Not required, or present. False for a value that is not a vote action. */
+  /** Not required, or long enough: at least `minimum` counted characters (present, while `minimum` is 0). False for a
+   * value that is not a vote action. */
   readonly canSend: boolean;
+  /** Counted characters of the text (see the module comment); 0 for a value that is not text. */
+  readonly count: number;
+  /** Counted characters this vote needs: the minimum while text is required, else 0. */
+  readonly minimum: number;
+  /** Why a vote action cannot be sent: `empty` (no counted character), `too-short` (fewer than `minimum`). */
+  readonly reason?: "empty" | "too-short";
+}
+
+/** Read as no text (as core/look-alike.ts): Default_Ignorable_Code_Point, Bidi_Control, Cf, Cc but tab, line feed,
+ * vertical tab, form feed and carriage return, and U+FFFC. */
+const NO_TEXT = /[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\p{Cf}\uFFFC]|[^\P{Cc}\t\n\v\f\r]/u;
+/** Blank (as core/look-alike.ts): White_Space and U+2800. */
+const BLANKS = /[\p{White_Space}\u2800]+/gu;
+const EDGE_SPACE = /^ | $/g;
+const JOINER = "\u200D";
+const PICTOGRAPH = /\p{Extended_Pictographic}/u;
+/** UAX #29 Extend: what may stand between a pictograph and the U+200D that joins it to the next one. */
+const EXTEND = /[\p{Grapheme_Extend}\p{Emoji_Modifier}]/u;
+/** UAX #29 Extend and SpacingMark (but NOT_SPACING_MARK): joins the character before it. */
+const MARK = /[\p{Grapheme_Extend}\p{Emoji_Modifier}\p{Spacing_Mark}\u0E33\u0EB3]/u;
+/** The Spacing_Mark characters that UAX #29 leaves out of SpacingMark. */
+const NOT_SPACING_MARK =
+  /[\u102B\u102C\u1038\u1062-\u1064\u1067-\u106D\u1083\u1087-\u108C\u108F\u109A-\u109C\u1A61\u1A63\u1A64\uAA7B\uAA7D\u{11720}\u{11721}]/u;
+const REGIONAL = /\p{Regional_Indicator}/u;
+
+/** The cleaned copy the count reads (see the module comment). */
+function cleanedText(text: string): string {
+  const characters = Array.from(text);
+  let cleaned = "";
+  /** The last character other than an Extend one is a pictograph. */
+  let afterPictograph = false;
+  characters.forEach((character, index) => {
+    if (character === JOINER) {
+      if (afterPictograph && PICTOGRAPH.test(characters[index + 1] ?? "")) cleaned += character;
+      afterPictograph = false;
+      return;
+    }
+    if (!EXTEND.test(character)) afterPictograph = PICTOGRAPH.test(character);
+    if (!NO_TEXT.test(character)) cleaned += character;
+  });
+  return cleaned.replace(BLANKS, " ").replace(EDGE_SPACE, "");
+}
+
+/** Where no grapheme segmenter is available: the cleaned copy's characters but those UAX #29 joins to the one before
+ * (see the module comment). */
+function joinedCharacters(cleaned: string): number {
+  let count = 0;
+  let previous: string | undefined;
+  /** The previous character is a regional indicator that opens a pair. */
+  let pairOpen = false;
+  for (const character of cleaned) {
+    const regional = REGIONAL.test(character);
+    const joins =
+      previous !== undefined &&
+      (character === JOINER ||
+        (MARK.test(character) && !NOT_SPACING_MARK.test(character)) ||
+        (previous === JOINER && PICTOGRAPH.test(character)) ||
+        (pairOpen && regional));
+    if (!joins) count++;
+    pairOpen = regional && !pairOpen;
+    previous = character;
+  }
+  return count;
+}
+
+/** Counted characters (see the module comment). */
+function countedCharacters(text: string): number {
+  const cleaned = cleanedText(text);
+  let segmenter: Intl.Segmenter | undefined;
+  try {
+    segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  } catch {
+    segmenter = undefined;
+  }
+  return segmenter === undefined ? joinedCharacters(cleaned) : Array.from(segmenter.segment(cleaned)).length;
 }
 
 /**
  * The can-send rule (D-51, C17). `action`: commit, vote (open court) or reveal (hidden court); `refuse`: the vote sends
- * ruling 0 (Refuse to Arbitrate) for every seat; `text`: the justification box. `rules` defaults to the two constants.
+ * ruling 0 (Refuse to Arbitrate) for every seat; `text`: the justification box. `rules` defaults to the three
+ * constants.
  */
 export function justificationRule(
   input: { readonly action: unknown; readonly refuse: unknown; readonly text: unknown },
@@ -87,14 +182,26 @@ export function justificationRule(
   try {
     const { action, refuse, text } = input;
     const present = typeof text === "string" && text.trim().length > 0;
+    const count = typeof text === "string" ? countedCharacters(text) : 0;
     if (action !== "commit" && action !== "vote" && action !== "reveal")
-      return { required: false, present, send: false, canSend: false };
+      return { required: false, present, send: false, canSend: false, count, minimum: 0 };
     const voting = action !== "commit";
     const required =
       voting && rules.requireJustification === true && (refuse !== true || rules.requireTextForRefuse === true);
-    return { required, present, send: voting && present, canSend: !required || present };
+    const least = rules.minJustificationLength;
+    const minimum = required && typeof least === "number" && least > 0 ? least : 0;
+    const canSend = !required || (minimum > 0 ? count >= minimum : present);
+    return {
+      required,
+      present,
+      send: voting && present,
+      canSend,
+      count,
+      minimum,
+      ...(canSend ? {} : { reason: count === 0 ? "empty" : "too-short" }),
+    };
   } catch {
-    return { required: false, present: false, send: false, canSend: false };
+    return { required: false, present: false, send: false, canSend: false, count: 0, minimum: 0 };
   }
 }
 

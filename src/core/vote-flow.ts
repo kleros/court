@@ -52,12 +52,12 @@ import {
  */
 
 export interface VoteCheckRequest extends VotePlanRequest {
-  /** The justification box now (the D-51 rule). The text sent is the one submitVote gets (D-32). */
+  /** The justification box now (the D-51 rule). The text sent is the one submitVote gets, as typed (D-32). */
   readonly text?: unknown;
 }
 
 export interface JustificationCheck {
-  /** D-51 / C17 on this vote and text. */
+  /** D-51 / C17 on this vote and text (with its counted characters and the minimum). */
   readonly rule: JustificationRule;
   /** Whether a justification service is configured (unavailable: the text is not sent; the vote is). */
   readonly service: "available" | "unavailable";
@@ -76,7 +76,8 @@ export type VoteCheck =
     }
   | {
       readonly ok: false;
-      /** `justification-required`: D-51, the box holds no text (the button's reason). */
+      /** `justification-required`: D-51, the box's text fails the can-send rule: no text, or fewer counted characters
+       * than the minimum (the button's reason: justificationRule's `reason`). */
       readonly error: VotePlanError | "justification-required";
       readonly max?: string;
       readonly notSent?: VotePlan["notSent"];
@@ -154,7 +155,7 @@ export type VoteSubmitResult =
     })
   | {
       readonly ok: false;
-      /** D-51: the text at send time is missing (nothing was asked of the wallet). */
+      /** D-51: the text at send time fails the can-send rule (nothing was asked of the wallet). */
       readonly error: "justification-required";
       readonly groups: readonly [];
       readonly warnings: readonly [];

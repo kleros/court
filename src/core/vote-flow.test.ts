@@ -2,7 +2,13 @@
 import type { Hex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Period } from "./dispute.ts";
-import { JUSTIFICATION_TIMEOUT_MS, justificationRule, readRoundJustifications } from "./justification.ts";
+import {
+  JUSTIFICATION_TIMEOUT_MS,
+  MIN_JUSTIFICATION_LENGTH,
+  derivedAccount,
+  justificationRule,
+  readRoundJustifications,
+} from "./justification.ts";
 import { classifyLookAlikes, lookAlikes, needsNumber, parseConfusables } from "./look-alike.ts";
 import { justificationOracle as oracle } from "./testing/justification-oracle.ts";
 import { fixtureConfig } from "./testing/rpc-fixture.ts";
@@ -805,7 +811,9 @@ describe("hidden reveal: (salt), (derived-key signature), then per group: POST, 
 
 describe("D-32: the box's text at vote time, sent again on every attempt; the draft", () => {
   it("sends the new text after a rejected castVote, then clears the draft once the vote lands", async () => {
-    const s = setup({ stored: { [DERIVED_KEY]: oracle.derivedSecret, [DRAFT_KEY]: "Second text." } });
+    const s = setup({
+      stored: { [DERIVED_KEY]: oracle.derivedSecret, [DRAFT_KEY]: "Second text of the justification." },
+    });
     let reject = true;
     const { wallet: w } = wallet(s, {
       send: async () => {
@@ -815,16 +823,115 @@ describe("D-32: the box's text at vote time, sent again on every attempt; the dr
       },
     });
     const plan = await planned(s, { kind: "option", position: 0 });
-    const first = await submitVote(s.session, s.config, w, plan, "First text.");
+    const first = await submitVote(s.session, s.config, w, plan, "First text of the justification.");
     expect(first).toMatchObject({ ok: false, error: "rejected" });
-    expect(s.storage.items.get(DRAFT_KEY)).toBe("Second text.");
+    expect(s.storage.items.get(DRAFT_KEY)).toBe("Second text of the justification.");
     reject = false;
-    expect(await submitVote(s.session, s.config, w, plan, "Second text.")).toMatchObject({ ok: true });
+    expect(await submitVote(s.session, s.config, w, plan, "Second text of the justification.")).toMatchObject({
+      ok: true,
+    });
     expect(s.bodies.map((body) => JSON.parse(body).justification)).toEqual([
-      { appeal: 0, disputeID: "1678", justification: "First text.", voteIDs: ["0", "2"] },
-      { appeal: 0, disputeID: "1678", justification: "Second text.", voteIDs: ["0", "2"] },
+      { appeal: 0, disputeID: "1678", justification: "First text of the justification.", voteIDs: ["0", "2"] },
+      { appeal: 0, disputeID: "1678", justification: "Second text of the justification.", voteIDs: ["0", "2"] },
     ]);
     expect(s.storage.items.has(DRAFT_KEY)).toBe(false);
+  });
+});
+
+describe("D-51 minimum: the text counted at the check and again at the send, posted as typed", () => {
+  const SHORT = "x".repeat(MIN_JUSTIFICATION_LENGTH - 1);
+  const ENOUGH = "x".repeat(MIN_JUSTIFICATION_LENGTH);
+  const refused = { ok: false, error: "justification-required", groups: [], warnings: [], justifications: [] };
+
+  it("refuses Vote and Refuse under the minimum before any wallet request or POST, at the check and at the send", async () => {
+    const s = setup({ stored: { [DERIVED_KEY]: oracle.derivedSecret } });
+    const { wallet: w } = wallet(s, { sign: signs, send: async () => HASH });
+    for (const text of [".", "hello", SHORT, `  \u200B${SHORT}\u2060\uFEFF \n`]) {
+      expect(await check(s, { kind: "option", position: 0 }, text)).toEqual({
+        ok: false,
+        error: "justification-required",
+      });
+      expect(await check(s, { kind: "refuse" }, text)).toEqual({ ok: false, error: "justification-required" });
+    }
+    for (const answer of [{ kind: "option", position: 0 }, { kind: "refuse" }] as const) {
+      const plan = await planned(s, answer, ENOUGH);
+      expect(await submitVote(s.session, s.config, w, plan, SHORT)).toEqual(refused);
+    }
+    expect(s.events).toEqual([]);
+    expect(s.bodies).toEqual([]);
+  });
+
+  it("refuses Reveal under the minimum before any wallet request or POST, at the check and at the send", async () => {
+    const s = setup({
+      hiddenVotes: true,
+      seats: [{ voteID: 0, account: juror, commit: commitOf(2n) }],
+      stored: { [SALT_KEY]: saltSecret, [DERIVED_KEY]: oracle.derivedSecret },
+    });
+    const { wallet: w } = wallet(s, { sign: signs, send: async () => HASH });
+    expect(await check(s, { kind: "committed" }, SHORT)).toEqual({ ok: false, error: "justification-required" });
+    const plan = await planned(s, { kind: "committed" }, ENOUGH);
+    expect(await submitVote(s.session, s.config, w, plan, SHORT)).toEqual(refused);
+    expect(s.events).toEqual([]);
+    expect(s.bodies).toEqual([]);
+  });
+
+  it("sends Vote, Refuse and Reveal with the minimum, and names the counted characters in the check", async () => {
+    for (const answer of [{ kind: "option", position: 1 }, { kind: "refuse" }] as const) {
+      const s = setup({ stored: { [DERIVED_KEY]: oracle.derivedSecret } });
+      const { wallet: w } = wallet(s, {
+        send: async () => {
+          mine(s, [0, 2], { voted: true, choice: answer.kind === "refuse" ? 0n : 2n });
+          return HASH;
+        },
+      });
+      const checked = await check(s, answer, ENOUGH);
+      expect(checked).toMatchObject({
+        ok: true,
+        justification: { rule: { required: true, canSend: true, count: MIN_JUSTIFICATION_LENGTH, minimum: 20 } },
+      });
+      if (!checked.ok) throw new Error("check");
+      expect(await submitVote(s.session, s.config, w, checked.plan, ENOUGH)).toMatchObject({ ok: true });
+      expect(s.events).toEqual(["chain", "post:0,2", "chain", "send"]);
+      expect(s.bodies.map((body) => JSON.parse(body).justification.justification)).toEqual([ENOUGH]);
+    }
+    const s = setup({
+      hiddenVotes: true,
+      seats: [{ voteID: 0, account: juror, commit: commitOf(2n) }],
+      stored: { [SALT_KEY]: saltSecret, [DERIVED_KEY]: oracle.derivedSecret },
+    });
+    const { wallet: w } = wallet(s, {
+      send: async () => {
+        mine(s, [0], { voted: true, choice: 2n });
+        return HASH;
+      },
+    });
+    const plan = await planned(s, { kind: "committed" }, ENOUGH);
+    expect(await submitVote(s.session, s.config, w, plan, ENOUGH)).toMatchObject({ ok: true, action: "reveal" });
+    expect(s.events).toEqual(["chain", "post:0", "chain", "send"]);
+  });
+
+  it("posts a padded text as typed: the signed JSON and the body byte for byte (M-CUT)", async () => {
+    const typed =
+      "\u200B  \n Evidence is e\u0301 \u{1F468}\u200D\u{1F469}\u200D\u{1F467} \u{1F1F5}\u{1F1F9} \u2067\u05D6\u05D5\u2069\u2060\uFEFF \u00AD\t";
+    const s = setup({ stored: { [DERIVED_KEY]: oracle.derivedSecret } });
+    const { wallet: w } = wallet(s, {
+      send: async () => {
+        mine(s, [0, 2], { voted: true, choice: 2n });
+        return HASH;
+      },
+    });
+    const checked = await check(s, { kind: "option", position: 1 }, typed);
+    expect(checked).toMatchObject({ ok: true, justification: { rule: { canSend: true, count: 20, minimum: 20 } } });
+    if (!checked.ok) throw new Error("check");
+    expect(await submitVote(s.session, s.config, w, checked.plan, typed)).toMatchObject({ ok: true });
+    const json = JSON.stringify({ appeal: 0, disputeID: "1678", justification: typed, voteIDs: ["0", "2"] });
+    const key = derivedAccount(oracle.derivedSecret);
+    if (key === undefined) throw new Error("key");
+    const signature = await key.signMessage({ message: json });
+    expect(s.bodies).toEqual([
+      `{"account":"${juror}","chainId":100,"justification":${json},"signature":"${signature}"}`,
+    ]);
+    expect(JSON.parse(s.bodies[0]!).justification.justification).toBe(typed);
   });
 });
 
