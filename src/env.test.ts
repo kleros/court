@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { KLEROSBOARD_URLS } from "./core/config.ts";
 
 // Every name src/env.ts reads is stubbed with a dummy value, so nothing from a real .env reaches this test.
 const names = {
@@ -11,21 +12,25 @@ const names = {
   REACT_APP_WEB3_FALLBACK_POLYGON_HTTPS_URL: "rpc-137",
   REACT_APP_WEB3_FALLBACK_BASE_HTTPS_URL: "rpc-8453",
   REACT_APP_KLEROS_LIQUID_ADDRESS: "kl-1",
+  REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER: "1001",
   REACT_APP_KLEROS_LIQUID_EXTRA_VIEWS_ADDRESS: "ev-1",
   REACT_APP_PINAKION_ADDRESS: "pnk-1",
   REACT_APP_POLICY_REGISTRY_ADDRESS: "pr-1",
   REACT_APP_UNISWAP_V2_ROUTER_02_ADDRESS: "router-1",
   REACT_APP_UNISWAP_V2_FACTORY_ADDRESS: "factory-1",
   REACT_APP_KLEROS_LIQUID_XDAI_ADDRESS: "kl-100",
+  REACT_APP_KLEROS_LIQUID_XDAI_BLOCK_NUMBER: "1002",
   REACT_APP_KLEROS_LIQUID_EXTRA_VIEWS_XDAI_ADDRESS: "ev-100",
   REACT_APP_PINAKION_XDAI_ADDRESS: "pnk-100",
   REACT_APP_POLICY_REGISTRY_XDAI_ADDRESS: "pr-100",
   REACT_APP_RAW_PINAKION_XDAI_ADDRESS: "xpnk-100",
   REACT_APP_KLEROS_LIQUID_CHIADO_ADDRESS: "kl-10200",
+  REACT_APP_KLEROS_LIQUID_CHIADO_BLOCK_NUMBER: "1003",
   REACT_APP_KLEROS_LIQUID_EXTRA_VIEWS_CHIADO_ADDRESS: "ev-10200",
   REACT_APP_PINAKION_CHIADO_ADDRESS: "pnk-10200",
   REACT_APP_POLICY_REGISTRY_CHIADO_ADDRESS: "pr-10200",
   REACT_APP_KLEROS_LIQUID_SEPOLIA_ADDRESS: "kl-11155111",
+  REACT_APP_KLEROS_LIQUID_SEPOLIA_BLOCK_NUMBER: "1004",
   REACT_APP_KLEROS_LIQUID_EXTRA_VIEWS_SEPOLIA_ADDRESS: "ev-11155111",
   REACT_APP_PINAKION_SEPOLIA_ADDRESS: "pnk-11155111",
   REACT_APP_POLICY_REGISTRY_SEPOLIA_ADDRESS: "pr-11155111",
@@ -62,6 +67,8 @@ describe("courtConfig", () => {
     expect(courtConfig.ipfsGateway).toBe("https://cdn.kleros.link");
     expect(courtConfig.metaEvidenceUrl).toBe("metaevidence");
     expect(courtConfig.justificationsUrl).toBe("justifications");
+    expect(courtConfig.klerosLiquidBlockNumbers).toEqual({ 1: 1001, 100: 1002, 10200: 1003, 11155111: 1004 });
+    expect(courtConfig.klerosboardUrls).toEqual(KLEROSBOARD_URLS);
     expect(courtConfig.displaySubgraphUrls).toEqual({
       1: "subgraph-1",
       100: "subgraph-100",
@@ -110,6 +117,7 @@ describe("courtConfig", () => {
       REACT_APP_SUBGRAPH_CHIADO_DISPLAY: " ",
       REACT_APP_METAEVIDENCE_URL: "",
       REACT_APP_JUSTIFICATIONS_URL: "   ",
+      REACT_APP_KLEROS_LIQUID_XDAI_BLOCK_NUMBER: " ",
     });
     expect(courtConfig.rpcUrls[100]).toBeUndefined();
     expect(courtConfig.rpcUrls[137]).toBeUndefined();
@@ -118,5 +126,11 @@ describe("courtConfig", () => {
     expect(courtConfig.displaySubgraphUrls?.[10200]).toBeUndefined();
     expect(courtConfig.metaEvidenceUrl).toBeUndefined();
     expect(courtConfig.justificationsUrl).toBeUndefined();
+    expect(courtConfig.klerosLiquidBlockNumbers?.[100]).toBeUndefined();
+  });
+
+  it("reads a deploy block as master does, so text that is not a number reaches the scan as NaN", async () => {
+    const { courtConfig } = await loadEnv({ REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER: "1,001" });
+    expect(courtConfig.klerosLiquidBlockNumbers?.[1]).toBeNaN();
   });
 });

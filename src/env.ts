@@ -1,10 +1,16 @@
-import { MERKLE_REDEEM_ADDRESSES, type CourtConfig } from "./core/config.ts";
+import { KLEROSBOARD_URLS, MERKLE_REDEEM_ADDRESSES, type CourtConfig } from "./core/config.ts";
 import { DEFAULT_IPFS_GATEWAY } from "./core/ipfs.ts";
 
 /** A setting from .env, or undefined when it is missing or blank. */
 function setting(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed === undefined || trimmed === "" ? undefined : trimmed;
+}
+
+/** A block number setting read as master reads it (Number of the text); undefined when missing or blank. */
+function blockNumber(value: string | undefined): number | undefined {
+  const text = setting(value);
+  return text === undefined ? undefined : Number(text);
 }
 
 /** Build-time settings, under the same names as the current app. */
@@ -35,13 +41,23 @@ export const env = {
  * (core/casefile.ts). The justification service is master's REACT_APP_JUSTIFICATIONS_URL (src/bootstrap/api.js:7); a
  * missing one makes justifications unavailable, and the vote goes on without them (core/justification.ts). The reward
  * claims' MerkleRedeem is master's constant per chain (src/components/claim-modal.js:103, :109): no setting, as on
- * master; Ethereum and Gnosis only.
+ * master; Ethereum and Gnosis only. KlerosLiquid's deploy blocks are master's REACT_APP_KLEROS_LIQUID*_BLOCK_NUMBER
+ * (src/bootstrap/use-notifications.js:11-40): the notification scan's earliest block, from the first block when
+ * missing (core/notifications.ts). klerosboard's subgraphs are master's constants (src/bootstrap/subgraph.js:8-11): no
+ * setting, as on master (core/apy.ts).
  */
 export const courtConfig: CourtConfig = {
   rpcUrls: env.rpcUrls,
   ipfsGateway: DEFAULT_IPFS_GATEWAY,
   metaEvidenceUrl: setting(import.meta.env.REACT_APP_METAEVIDENCE_URL),
   justificationsUrl: setting(import.meta.env.REACT_APP_JUSTIFICATIONS_URL),
+  klerosLiquidBlockNumbers: {
+    1: blockNumber(import.meta.env.REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER),
+    100: blockNumber(import.meta.env.REACT_APP_KLEROS_LIQUID_XDAI_BLOCK_NUMBER),
+    10200: blockNumber(import.meta.env.REACT_APP_KLEROS_LIQUID_CHIADO_BLOCK_NUMBER),
+    11155111: blockNumber(import.meta.env.REACT_APP_KLEROS_LIQUID_SEPOLIA_BLOCK_NUMBER),
+  },
+  klerosboardUrls: KLEROSBOARD_URLS,
   displaySubgraphUrls: {
     1: setting(import.meta.env.REACT_APP_SUBGRAPH_MAINNET_DISPLAY),
     100: setting(import.meta.env.REACT_APP_SUBGRAPH_GNOSIS_DISPLAY),

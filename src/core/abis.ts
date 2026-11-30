@@ -580,7 +580,7 @@ export const policyRegistryAbi = [
   },
 ] as const;
 
-/** Pinakion (MiniMeTokenERC20; on Gnosis the stPNK WrappedPinakion at the same env name): PNK balance. Source: src/assets/contracts/pinakion.json (contractName MiniMeTokenERC20). */
+/** Pinakion (MiniMeTokenERC20; on Gnosis the stPNK WrappedPinakion at the same env name): PNK balance; PNK's total supply on Ethereum (the APY's supply when a month file has none). Source: src/assets/contracts/pinakion.json (contractName MiniMeTokenERC20). */
 export const pinakionAbi = [
   {
     constant: true,
@@ -594,6 +594,20 @@ export const pinakionAbi = [
     outputs: [
       {
         name: "balance",
+        type: "uint256",
+      },
+    ],
+    payable: false,
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    constant: true,
+    inputs: [],
+    name: "totalSupply",
+    outputs: [
+      {
+        name: "",
         type: "uint256",
       },
     ],
@@ -990,6 +1004,107 @@ export const merkleRedeemAbi = [
       },
     ],
     stateMutability: "view",
+    type: "function",
+  },
+] as const;
+
+/** KlerosLiquid's Draw, TokenAndETHShift and AppealDecision events (the notification rows). Source: src/assets/contracts/kleros-liquid.json (contractName KlerosLiquid). */
+export const klerosLiquidNotificationEventsAbi = [
+  {
+    anonymous: false,
+    inputs: [
+      {
+        indexed: true,
+        name: "_address",
+        type: "address",
+      },
+      {
+        indexed: true,
+        name: "_disputeID",
+        type: "uint256",
+      },
+      {
+        indexed: false,
+        name: "_appeal",
+        type: "uint256",
+      },
+      {
+        indexed: false,
+        name: "_voteID",
+        type: "uint256",
+      },
+    ],
+    name: "Draw",
+    type: "event",
+  },
+  {
+    anonymous: false,
+    inputs: [
+      {
+        indexed: true,
+        name: "_address",
+        type: "address",
+      },
+      {
+        indexed: true,
+        name: "_disputeID",
+        type: "uint256",
+      },
+      {
+        indexed: false,
+        name: "_tokenAmount",
+        type: "int256",
+      },
+      {
+        indexed: false,
+        name: "_ETHAmount",
+        type: "int256",
+      },
+    ],
+    name: "TokenAndETHShift",
+    type: "event",
+  },
+  {
+    anonymous: false,
+    inputs: [
+      {
+        indexed: true,
+        name: "_disputeID",
+        type: "uint256",
+      },
+      {
+        indexed: true,
+        name: "_arbitrable",
+        type: "address",
+      },
+    ],
+    name: "AppealDecision",
+    type: "event",
+  },
+] as const;
+
+/** KlerosLiquid's execute(_disputeID, _appeal, _iterations): a payout notification's round is the `_appeal` of the call that paid it. Source: src/assets/contracts/kleros-liquid.json (contractName KlerosLiquid). */
+export const klerosLiquidExecuteAbi = [
+  {
+    constant: false,
+    inputs: [
+      {
+        name: "_disputeID",
+        type: "uint256",
+      },
+      {
+        name: "_appeal",
+        type: "uint256",
+      },
+      {
+        name: "_iterations",
+        type: "uint256",
+      },
+    ],
+    name: "execute",
+    outputs: [],
+    payable: false,
+    stateMutability: "nonpayable",
     type: "function",
   },
 ] as const;

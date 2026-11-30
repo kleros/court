@@ -14,28 +14,30 @@ import { classifyLogError, logClient } from "./binding.ts";
 import type { CourtConfig } from "./config.ts";
 
 /**
- * The JSON-RPC layer of the appeal reads (core/appeal-reads.ts, core/appeal-funding.ts): master's createRpc, getLogs,
- * findLogs, findAllLogs and getBlockHeader (src/temp/reality-question.js, origin/master 6df637a) on the court's read
- * RPC through core/binding.ts logClient, with these rules on top:
+ * The JSON-RPC layer of the appeal reads (core/appeal-reads.ts, core/appeal-funding.ts) and of the notification scan
+ * (core/notifications.ts): master's createRpc, getLogs, findLogs, findAllLogs and getBlockHeader
+ * (src/temp/reality-question.js, origin/master 6df637a) on the court's read RPC through core/binding.ts logClient, with
+ * these rules on top:
  * - One read context per read: at most 1500 requests (retries included) and 30 s, checked before each request; each
  *   request has the log client's 20 s timeout. Errors other than a log search refused for its range are retried after
- *   500 ms and 2000 ms.
- * - D-57: an answer with no `result`, a `null` log list, a header that is missing or for another block, code or a
- *   storage word that is not hex: errors, never an empty value.
+ *   500 ms and 2000 ms. Requests a read sends through another client are counted with `spend` before they go out.
+ * - D-57: an answer with no `result`, a `null` log list, a header that is missing or for another block, a transaction
+ *   that is missing or another one, code or a storage word that is not hex: errors, never an empty value.
  * - Every returned log is checked here: a log whose address is not 20 bytes of hex, whose topics are not a list of
  *   32-byte hex words, or without a block number, log index or transaction hash is an error (D-57: never left out); a
  *   well-formed log is used only when emitted by the filter's address with the filter's topics, inside the requested
- *   blocks, not removed and not repeated (transaction hash and log index); other well-formed logs are ignored.
+ *   blocks, not removed and not repeated (transaction hash and log index); other well-formed logs are ignored. A log's
+ *   transaction index and block time are kept when the provider sends them as quantities.
  * - eth_call answers are used only when they are the canonical ABI encoding of the values they decode to (trailing
  *   bytes allowed); any other answer is unreadable. `string` outputs are decoded as their bytes (the same encoding)
  *   and given as 0x hex, so text that is not UTF-8 is read like any other.
  * - Error kinds stay apart: `budget`, `deadline` (LimitError), `range` (a log search refused even at the smallest
  *   window), `rpc` (any other request failure), and UnreadableError for chain data that gives no value.
  *
- * Exports (used by core/appeal-reads.ts and core/appeal-funding.ts only; not re-exported by core/index.ts): createRpc,
- * Rpc, AppealClock, UnreadableError, UnreadableReason, ReadErrorKind, readFailure, isRangeLimitError, getBlockHeader,
- * BlockHeader, getLogs, findLogs, findAllLogs, LogFilter, Log, callFunction, callRaw, decodeAnswer, getCode,
- * getStorage, uintTopic, addressTopic.
+ * Exports (used by core/appeal-reads.ts, core/appeal-funding.ts and core/notifications.ts; not re-exported by
+ * core/index.ts): createRpc, Rpc, AppealClock, UnreadableError, UnreadableReason, ReadErrorKind, readFailure,
+ * isRangeLimitError, spend, getBlockHeader, BlockHeader, getTransaction, Transaction, getLogs, findLogs, findAllLogs,
+ * LogFilter, Log, callFunction, callRaw, decodeAnswer, getCode, getStorage, uintTopic, addressTopic.
  */
 
 const APPEAL_READ_LIMITS = {
@@ -158,11 +160,17 @@ type RawRequest = (
   options: { retryCount: number; dedupe: boolean },
 ) => Promise<unknown>;
 
-async function sendOnce(rpc: Rpc, method: string, params: unknown): Promise<unknown> {
+/** Counts `requests` requests against the read context before they are sent; LimitError once that would pass its
+ * budget, or its time is spent. */
+export function spend(rpc: Rpc, requests: number): void {
   const { context } = rpc;
-  if (context.requests >= context.limit) throw new LimitError("budget");
+  if (context.requests + requests > context.limit) throw new LimitError("budget");
   if (context.clock.now() > context.deadline) throw new LimitError("deadline");
-  context.requests++;
+  context.requests += requests;
+}
+
+async function sendOnce(rpc: Rpc, method: string, params: unknown): Promise<unknown> {
+  spend(rpc, 1);
   const result = await (rpc.client.request as unknown as RawRequest)(
     { method, params },
     { retryCount: 0, dedupe: false },
@@ -208,6 +216,27 @@ export async function getBlockHeader(rpc: Rpc, block: number | "latest"): Promis
   return parsed;
 }
 
+export interface Transaction {
+  /** Lowercase; null for a contract creation. */
+  readonly to: Address | null;
+  /** Lowercase. */
+  readonly input: Hex;
+}
+
+/** eth_getTransactionByHash(hash): its recipient and input; a missing transaction, or one answered for another hash,
+ * is an error. */
+export async function getTransaction(rpc: Rpc, hash: string): Promise<Transaction> {
+  const transaction = await send(rpc, "eth_getTransactionByHash", [hash]);
+  if (!isRecord(transaction)) throw new AnswerError(`Transaction ${hash} not found`);
+  const { to, input } = transaction;
+  if (typeof transaction.hash !== "string" || transaction.hash.toLowerCase() !== hash.toLowerCase())
+    throw new AnswerError(`Transaction ${hash} answered as another transaction`);
+  if (to !== null && (typeof to !== "string" || !ADDRESS.test(to)))
+    throw new AnswerError("A transaction without its recipient");
+  if (typeof input !== "string" || !HEX_DATA.test(input)) throw new AnswerError("A transaction without its input");
+  return { to: to === null ? null : (to.toLowerCase() as Address), input: input.toLowerCase() as Hex };
+}
+
 export interface LogFilter {
   /** Lowercase. */
   readonly address: Address;
@@ -219,6 +248,10 @@ export interface Log {
   readonly blockNumber: number;
   readonly logIndex: number;
   readonly transactionHash: string;
+  /** The transaction's index in its block, when the provider sends a quantity for it. */
+  readonly transactionIndex?: number;
+  /** The block's time in seconds, when the provider sends a quantity for it with the log. */
+  readonly blockTimestamp?: number;
   readonly topics: readonly string[];
   /** As answered; checked by its reader. */
   readonly data: unknown;
@@ -248,9 +281,28 @@ function checkLogs(raw: unknown, filter: LogFilter, from: number, to: number): L
     const id = `${transactionHash.toLowerCase()}:${index}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    logs.push({ blockNumber: block, logIndex: index, transactionHash, topics: topics as string[], data: log.data });
+    const transactionIndex = optionalQuantity(log.transactionIndex);
+    const blockTimestamp = optionalQuantity(log.blockTimestamp);
+    logs.push({
+      blockNumber: block,
+      logIndex: index,
+      transactionHash,
+      ...(transactionIndex === undefined ? {} : { transactionIndex }),
+      ...(blockTimestamp === undefined ? {} : { blockTimestamp }),
+      topics: topics as string[],
+      data: log.data,
+    });
   }
   return logs;
+}
+
+/** A quantity field providers may leave out: its value, or undefined when it is missing or not a quantity. */
+function optionalQuantity(value: unknown): number | undefined {
+  try {
+    return quantity(value);
+  } catch {
+    return undefined;
+  }
 }
 
 /** One eth_getLogs over [fromBlock, toBlock] (retries as above), checked. */

@@ -97,6 +97,7 @@ import type { VoteAction } from "./vote-state.ts";
  * - DashboardFailure, DashboardErrorKind, PAID_ROUNDS_KEPT, DASHBOARD_POLICY_TIMEOUT_MS, DASHBOARD_TITLE_TIMEOUT_MS:
  *   their values and bounds.
  * - CASE_HEADER_SLOT_LIMIT: the case header's bound (internal to core; the tests read it).
+ * - Kept: also core/notifications.ts's session verdicts (internal to core).
  */
 
 /** Paid-round verdicts a session keeps (T09#5). */
@@ -301,7 +302,7 @@ function groupSeats(seats: readonly Seat[]): SeatMap {
 }
 
 /** A bounded map, the least recently used entry dropped first. */
-class Kept<V> {
+export class Kept<V> {
   private readonly entries = new Map<string, V>();
   private readonly limit: number;
   constructor(limit: number) {

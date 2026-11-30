@@ -70,6 +70,8 @@ import { Period, type Dispute } from "./dispute.ts";
  *   the execution period (06.12) and its spinner (it waits for this read).
  * - AppealReadError, AppealUnreadable, ReadErrorKind, UnreadableReason, Family: their result values.
  * - readAppealRules, AppealRules: readLoserDeadline only (not re-exported by core/index.ts).
+ * - blockAtTime, systemClock: also the notification scan's first block and default clock (core/notifications.ts; not
+ *   re-exported by core/index.ts).
  */
 
 const RULING_TOPIC: Hex = keccak256(toBytes("Ruling(address,uint256,uint256)"));
@@ -126,7 +128,7 @@ function ledgerOf(session: AppealSession): Ledger {
   return ledger;
 }
 
-const systemClock: AppealClock = {
+export const systemClock: AppealClock = {
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
@@ -423,7 +425,12 @@ async function findExecutionLogs(rpc: Rpc, filter: LogFilter, start: bigint): Pr
  * The first block whose timestamp is at or after `timestamp`, given a block before it (`low`) and one at or after it
  * (`high`). Interpolating takes few requests on regular block times; every other step bisects, so it always converges.
  */
-async function blockAtTime(rpc: Rpc, timestamp: number, low: BlockHeader, high: BlockHeader): Promise<BlockHeader> {
+export async function blockAtTime(
+  rpc: Rpc,
+  timestamp: number,
+  low: BlockHeader,
+  high: BlockHeader,
+): Promise<BlockHeader> {
   let bisect = false;
   while (high.number - low.number > 1) {
     const middle = Math.floor((low.number + high.number) / 2);

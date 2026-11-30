@@ -42,6 +42,13 @@ export const MERKLE_REDEEM_ADDRESSES = {
 
 export type CourtContracts = Readonly<Partial<Record<ContractName, string>>>;
 
+/** klerosboard's subgraph per chain, master's constants (src/bootstrap/subgraph.js:8-11; no env name): the APY's total
+ * PNK staked (core/apy.ts). Ethereum and Gnosis only. */
+export const KLEROSBOARD_URLS = {
+  1: "https://api.studio.thegraph.com/query/66145/klerosboard-mainnet/version/latest",
+  100: "https://api.studio.thegraph.com/query/66145/klerosboard-gnosis/version/latest",
+} as const satisfies Readonly<Record<1 | 100, string>>;
+
 export interface CourtConfig {
   /** Read RPC per chain id. Master's map (src/bootstrap/web3.js) is keyed by chain id, court chains or not. */
   readonly rpcUrls: Readonly<Partial<Record<number, string>>>;
@@ -63,6 +70,12 @@ export interface CourtConfig {
    * Optional: without it a justification is not sent and a round's justifications are not read, each an
    * `unavailable` value (core/justification.ts); the vote itself never depends on it. */
   readonly justificationsUrl?: string;
+  /** KlerosLiquid's deploy block per Court V1 chain (master's REACT_APP_KLEROS_LIQUID*_BLOCK_NUMBER): the earliest
+   * block the notification scan reads (core/notifications.ts). Missing = 0, from the first block, as on master. */
+  readonly klerosLiquidBlockNumbers?: Readonly<Partial<Record<CourtChainId, number>>>;
+  /** klerosboard's subgraph per chain (KLEROSBOARD_URLS in the app). Optional: without one the APY uses the snapshot
+   * files' figure for that chain, as master does when klerosboard fails (core/apy.ts). */
+  readonly klerosboardUrls?: Readonly<Partial<Record<1 | 100, string>>>;
   /** Transport for a chain's read RPC; default viem `http(url)`. Unit tests pass a viem `custom` transport. */
   readonly transport?: (rpcUrl: string, chainId: number) => Transport;
 }
