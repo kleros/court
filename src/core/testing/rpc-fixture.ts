@@ -35,6 +35,8 @@ export interface Answer {
   readonly to: Hex;
   readonly data: Hex;
   readonly result: Hex;
+  /** Answers only an eth_call at this block; an answer without one answers at any block. */
+  readonly block?: bigint;
 }
 
 export interface Call {
@@ -123,8 +125,15 @@ export function rpcFixture(answers: readonly Answer[], options: FixtureOptions =
             return handled;
           }
           const [tx, block] = list as [{ to?: string; data?: string }?, unknown?];
-          const find = (to: string | undefined, data: string | undefined) =>
-            answers.find((a) => a.chainId === chainId && a.to.toLowerCase() === to?.toLowerCase() && a.data === data);
+          const atBlock = typeof block === "string" && /^0x[0-9a-f]+$/i.test(block) ? BigInt(block) : undefined;
+          const find = (to: string | undefined, data: string | undefined) => {
+            const same = answers.filter(
+              (a) => a.chainId === chainId && a.to.toLowerCase() === to?.toLowerCase() && a.data === data,
+            );
+            return (
+              same.find((a) => a.block !== undefined && a.block === atBlock) ?? same.find((a) => a.block === undefined)
+            );
+          };
           if (tx?.to?.toLowerCase() === MULTICALL3 && tx.data?.startsWith(AGGREGATE3)) {
             const inner = decodeAggregate3(tx.data);
             calls.push({ chainId, method, to: tx.to, data: tx.data, block, inner });

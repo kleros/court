@@ -38,6 +38,8 @@ import type { Subcourt } from "./courts.ts";
  *   (04.5), timeline countdown (06.9.1); later Ongoing Cases order (D-48).
  * - showPassPeriod: header Pass Period and Execute Ruling buttons (06.4.3-4).
  * - Dispute, DisputeRounds, Vote, VoteSlot, VoteCounter: the values of the above.
+ * - MULTICALL3: the Multicall3 address per chain, for these reads and core/staking-read.ts (Courts page and stake
+ *   form, 05.1-05.4).
  */
 
 /** KlerosLiquid.Period (KlerosLiquid.sol:37-43), the number disputes(id).period decodes to. */
@@ -188,8 +190,9 @@ export async function readVote(
   return { account, commit, choice, voted };
 }
 
-/** D-15: Multicall3 per court chain, from viem's chain definitions (the read client carries no chain). */
-const MULTICALL3: Readonly<Record<CourtChainId, Address>> = {
+/** D-15: Multicall3 per court chain, from viem's chain definitions (the read client carries no chain). Also the staking
+ * read's bundles (core/staking-read.ts). */
+export const MULTICALL3: Readonly<Record<CourtChainId, Address>> = {
   1: mainnet.contracts.multicall3.address,
   100: gnosis.contracts.multicall3.address,
   10200: gnosisChiado.contracts.multicall3.address,

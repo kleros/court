@@ -76,8 +76,9 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
  * - voteInFlight, VoteInFlight: the panel's locked controls and progress (T19#2, T21#2).
  * - obtainSaltSecret, SaltSecretResult: the joined flow's salt step (core/vote-flow.ts; hidden reveal: the salt
  *   signature before the justification signatures, REVEAL ORDER).
- * Internal to core (core/vote-flow.ts, core/justification.ts; not re-exported by core/index.ts): sendVoteWith,
- * CastHooks (the justification steps around each castVote), obtainDerivedSecret, callWallet, walletAccount.
+ * Internal to core (core/vote-flow.ts, core/justification.ts, core/staking-send.ts; not re-exported by core/index.ts):
+ * sendVoteWith, CastHooks (the justification steps around each castVote), obtainDerivedSecret, callWallet,
+ * walletAccount, chainCheck, within.
  * - recoverCommittedVote, RecoveryResult: the case page on view (committed, not voted, nothing stored, options
  *   loaded) and the panel's "find my vote" action (07.3).
  */
@@ -214,8 +215,12 @@ function isRejection(error: unknown): boolean {
   return false;
 }
 
-/** A wallet request bounded by `walletTimeoutMs`; never rejects. */
-export async function callWallet<T>(session: VoteSession, call: () => Promise<T>): Promise<WalletCall<T>> {
+/** A wallet request bounded by `walletTimeoutMs`; never rejects. Needs only the session's clock and timing
+ * (core/staking-send.ts passes its own session). */
+export async function callWallet<T>(
+  session: Pick<VoteSession, "clock" | "timing">,
+  call: () => Promise<T>,
+): Promise<WalletCall<T>> {
   const stop = new AbortController();
   const timeout = session.clock
     .sleep(session.timing.walletTimeoutMs, stop.signal)
@@ -234,7 +239,7 @@ export async function callWallet<T>(session: VoteSession, call: () => Promise<T>
   }
 }
 
-export function walletAccount(wallet: VoteWallet): Address | undefined {
+export function walletAccount(wallet: Pick<VoteWallet, "account">): Address | undefined {
   try {
     const account: unknown = wallet.account;
     return typeof account === "string" && isAddress(account, { strict: false }) ? getAddress(account) : undefined;
@@ -788,8 +793,13 @@ async function freshRead(config: CourtConfig, planned: VotePlan): Promise<FreshR
   return { ok: true, fresh, status };
 }
 
-/** The promise's value, or undefined when it fails or has not settled within `ms` on the session clock. */
-async function within<T>(session: VoteSession, ms: number, promise: Promise<T>): Promise<T | undefined> {
+/** The promise's value, or undefined when it fails or has not settled within `ms` on the session clock. Also
+ * core/staking-send.ts's bound on its reads. */
+export async function within<T>(
+  session: Pick<VoteSession, "clock">,
+  ms: number,
+  promise: Promise<T>,
+): Promise<T | undefined> {
   const stop = new AbortController();
   try {
     return await Promise.race([
@@ -801,12 +811,12 @@ async function within<T>(session: VoteSession, ms: number, promise: Promise<T>):
   }
 }
 
-/** T27#2: the wallet's chain is the plan's chain; undefined when it is. */
-async function chainCheck(
-  session: VoteSession,
-  wallet: VoteWallet,
+/** T27#2: the wallet's chain is the plan's chain; undefined when it is. Also core/staking-send.ts's check. */
+export async function chainCheck(
+  session: Pick<VoteSession, "clock" | "timing">,
+  wallet: Pick<VoteWallet, "getChainId">,
   chainId: number,
-): Promise<VoteSendError | undefined> {
+): Promise<WalletError | "wrong-chain" | undefined> {
   const chain = await callWallet(session, () => wallet.getChainId());
   if (!chain.ok) return chain.error;
   return chainNumber(chain.value) === chainId ? undefined : "wrong-chain";
