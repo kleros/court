@@ -23,6 +23,11 @@ import { toIpfsPath } from "./ipfs.ts";
  * - Commit record (C2, S-B-freeze): `@@kleros/court/commit-record/v1/<chainId>/<EIP-55 account>/<disputeId>/<round>`,
  *   JSON {v: 1, caseFileUri (the /ipfs/ path of the case file the options came from), bindingStatus, realityQuestionId
  *   (registry Reality disputes)}, written once a commit is confirmed.
+ * - Derived key (M-CUT, C1; master src/temp/web3-derive-account.js): the message verbatim, its storage key
+ *   `<EIP-55 account>-<message>`; a stored secret is used as found when it is 0x followed by at least one byte of hex
+ *   digits (the key is keccak256 of the secret, so an empty secret is never one); anything else counts as missing.
+ * - Justification draft (M-CUT): `@kleros/court/<chainId>/<EIP-55 account>/<disputeId>/justification-draft`,
+ *   the text as typed (not JSON); an empty text removes the key; read in any letter case.
  * - Storage (C19): a missing storage or a failed write is a warning value; it never stops a commit or reveal.
  *
  * Exports and the screens that use them (spec):
@@ -34,13 +39,21 @@ import { toIpfsPath } from "./ipfs.ts";
  *   of case file during the reveal period (S-B-freeze, 07.3).
  * - writeCommitRecord: core/vote.ts, and the page after a commit that came back pending is seen on chain (07.2).
  * - VoteWarning, StoredItem, StoredShape: core/vote.ts results.
+ * - DERIVED_KEY_MESSAGE: the derived-key signature request (07.2, 07.3) and the D-12 vote check's notice (D-50).
+ * - readJustificationDraft, writeJustificationDraft, clearJustificationDraft: the vote panel's justification box
+ *   (07.2, 07.3): kept per chain, account and dispute as typed, cleared once the vote lands.
  * Internal to core (not re-exported by core/index.ts): readStoredSaltSecret, writeSaltSecret, isSecretShape,
- * writeStoredVote, storedVoteText, storedShapeOf, saltStorageKey, storedVoteKey, commitRecordKey.
+ * writeStoredVote, storedVoteText, storedShapeOf, saltStorageKey, storedVoteKey, commitRecordKey,
+ * readStoredDerivedSecret, writeDerivedSecret, isDerivedSecretShape, derivedKeyStorageKey, justificationDraftKey.
  */
 
 /** The salt signature message, verbatim (master case-details-card.jsx VOTE_COMMIT_SALT_KEY). */
 export const SALT_MESSAGE =
   "Please sign this message to secure your vote. This is unrelated from your main Ethereum account and will not be able to send any transactions.";
+
+/** The derived-key signature message, verbatim (master src/temp/web3-derive-account.js derivedAccountKey). */
+export const DERIVED_KEY_MESSAGE =
+  "To keep your data safe and to use certain features of Kleros, we ask that you sign these messages to create a secret key for your account. This key is unrelated from your main Ethereum account and will not be able to send any transactions.";
 
 const COMMIT_RECORD_PREFIX = "@@kleros/court/commit-record/v1";
 
@@ -55,7 +68,7 @@ export interface VoteStorage {
   key(index: number): string | null;
 }
 
-export type StoredItem = "salt" | "vote" | "commit-record";
+export type StoredItem = "salt" | "vote" | "commit-record" | "derived-key" | "justification-draft";
 
 /** Things that did not stop a vote but the page may show (C1, C19). */
 export type VoteWarning =
@@ -63,6 +76,10 @@ export type VoteWarning =
   | { readonly kind: "salt-signer-mismatch"; readonly recovered: Address }
   /** C1: the new salt signature is not a recoverable 65-byte signature (kept as returned). */
   | { readonly kind: "salt-not-recoverable" }
+  /** C1: the new derived-key signature recovers to another address (kept: the key only has to be repeatable). */
+  | { readonly kind: "derived-key-signer-mismatch"; readonly recovered: Address }
+  /** C1: the new derived-key signature is not a recoverable 65-byte signature (kept as returned). */
+  | { readonly kind: "derived-key-not-recoverable" }
   | { readonly kind: "storage-unavailable"; readonly item: StoredItem }
   | { readonly kind: "storage-write-failed"; readonly item: StoredItem };
 
@@ -83,7 +100,11 @@ function checksummed(account: unknown): Address | undefined {
  * The value under `key` in any letter case: the exact key, then the all-lowercase key, then any other key equal to it
  * ignoring case, in storage order; the first value `parse` accepts. Storage errors count as nothing stored.
  */
-function readAnyCase<T>(storage: VoteStorage | undefined, key: string, parse: (text: string) => T | undefined) {
+export function readAnyCase<T>(
+  storage: VoteStorage | undefined,
+  key: string,
+  parse: (text: string) => T | undefined,
+): T | undefined {
   if (storage === undefined) return undefined;
   const tried = new Set<string>();
   const attempt = (candidate: string): T | undefined => {
@@ -114,7 +135,7 @@ function readAnyCase<T>(storage: VoteStorage | undefined, key: string, parse: (t
   return undefined;
 }
 
-function writeItem(
+export function writeItem(
   storage: VoteStorage | undefined,
   key: string,
   text: string,
@@ -154,6 +175,33 @@ export function writeSaltSecret(
   secret: Hex,
 ): VoteWarning | undefined {
   return writeItem(storage, `${getAddress(account)}-${SALT_MESSAGE}`, secret, "salt");
+}
+
+/** C1 for the derived key: 0x and at least one byte of hex digits (either case). */
+export function isDerivedSecretShape(value: unknown): value is Hex {
+  return isSecretShape(value) && value.length > 2;
+}
+
+/** `<EIP-55 account>-<derived-key message>` (M-CUT); undefined for a value that is not an address. */
+export function derivedKeyStorageKey(account: unknown): string | undefined {
+  const address = checksummed(account);
+  return address && `${address}-${DERIVED_KEY_MESSAGE}`;
+}
+
+/** The stored derived-key secret of `account` (any key casing); malformed or missing = undefined. */
+export function readStoredDerivedSecret(storage: VoteStorage | undefined, account: unknown): Hex | undefined {
+  const key = derivedKeyStorageKey(account);
+  if (key === undefined) return undefined;
+  return readAnyCase(storage, key, (text) => (isDerivedSecretShape(text) ? text : undefined));
+}
+
+/** Stores a derived-key secret under the EIP-55 key, as returned (never normalised). */
+export function writeDerivedSecret(
+  storage: VoteStorage | undefined,
+  account: Address,
+  secret: Hex,
+): VoteWarning | undefined {
+  return writeItem(storage, `${getAddress(account)}-${DERIVED_KEY_MESSAGE}`, secret, "derived-key");
 }
 
 /**
@@ -369,4 +417,63 @@ function whichCaseFile(
   return typeof current.uri === "string" && ipfsPath(current.uri) === record.caseFileUri
     ? { source: "current" }
     : { source: "recorded", caseFileUri: record.caseFileUri, reason: "different-file" };
+}
+
+/** `@kleros/court/<chainId>/<EIP-55 account>/<disputeId>/justification-draft`; undefined for values that are not. */
+export function justificationDraftKey(chainId: unknown, account: unknown, disputeId: unknown): string | undefined {
+  const address = checksummed(account);
+  if (typeof chainId !== "number" || !isCourtChainId(chainId) || !isUint256(disputeId) || address === undefined)
+    return undefined;
+  return `@kleros/court/${chainId}/${address}/${disputeId}/justification-draft`;
+}
+
+/** The justification draft as typed (any key casing); "" when there is none. */
+export function readJustificationDraft(
+  storage: VoteStorage | undefined,
+  chainId: unknown,
+  account: unknown,
+  disputeId: unknown,
+): string {
+  const key = justificationDraftKey(chainId, account, disputeId);
+  if (key === undefined) return "";
+  return readAnyCase(storage, key, (text) => text) ?? "";
+}
+
+/** Keeps the draft as typed under the EIP-55 key; an empty text removes it. */
+export function writeJustificationDraft(
+  storage: VoteStorage | undefined,
+  chainId: unknown,
+  account: unknown,
+  disputeId: unknown,
+  text: unknown,
+): VoteWarning | undefined {
+  const key = justificationDraftKey(chainId, account, disputeId);
+  if (key === undefined || typeof text !== "string") return undefined;
+  if (text === "") return clearJustificationDraft(storage, chainId, account, disputeId);
+  return writeItem(storage, key, text, "justification-draft");
+}
+
+/** Removes the draft, under every letter case of its key (once the vote lands). */
+export function clearJustificationDraft(
+  storage: VoteStorage | undefined,
+  chainId: unknown,
+  account: unknown,
+  disputeId: unknown,
+): VoteWarning | undefined {
+  const key = justificationDraftKey(chainId, account, disputeId);
+  if (key === undefined) return undefined;
+  if (storage === undefined) return { kind: "storage-unavailable", item: "justification-draft" };
+  try {
+    const wanted = key.toLowerCase();
+    const keys = [key];
+    for (let index = 0; index < storage.length; index++) {
+      const candidate = storage.key(index);
+      if (typeof candidate === "string" && candidate !== key && candidate.toLowerCase() === wanted)
+        keys.push(candidate);
+    }
+    for (const candidate of keys) storage.removeItem(candidate);
+    return undefined;
+  } catch {
+    return { kind: "storage-write-failed", item: "justification-draft" };
+  }
 }

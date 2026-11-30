@@ -30,12 +30,15 @@ export const env = {
  * display subgraph URLs are master's displaySubgraph (src/bootstrap/subgraph.js); a missing one fails its query
  * (core/subgraph.ts). The IPFS gateway is master's constant (src/utils/ipfs.js:1): no setting, as on master. The case
  * file service is master's REACT_APP_METAEVIDENCE_URL (src/bootstrap/dataloader.js:212); a missing one fails the case
- * file load (core/casefile.ts).
+ * file load (core/casefile.ts). The justification service is master's REACT_APP_JUSTIFICATIONS_URL
+ * (src/bootstrap/api.js:7); a missing one makes justifications unavailable, and the vote goes on without them
+ * (core/justification.ts).
  */
 export const courtConfig: CourtConfig = {
   rpcUrls: env.rpcUrls,
   ipfsGateway: DEFAULT_IPFS_GATEWAY,
   metaEvidenceUrl: setting(import.meta.env.REACT_APP_METAEVIDENCE_URL),
+  justificationsUrl: setting(import.meta.env.REACT_APP_JUSTIFICATIONS_URL),
   displaySubgraphUrls: {
     1: setting(import.meta.env.REACT_APP_SUBGRAPH_MAINNET_DISPLAY),
     100: setting(import.meta.env.REACT_APP_SUBGRAPH_GNOSIS_DISPLAY),

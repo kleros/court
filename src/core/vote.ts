@@ -16,14 +16,18 @@ import { contractAddress, type CourtConfig } from "./config.ts";
 import { readSlotVotes } from "./dispute.ts";
 import { resolveRevealGroups, type RevealGroup } from "./vote-recovery.ts";
 import {
+  DERIVED_KEY_MESSAGE,
   SALT_MESSAGE,
   commitHash,
+  isDerivedSecretShape,
   isSecretShape,
+  readStoredDerivedSecret,
   readStoredSaltSecret,
   readStoredVote,
   storedShapeOf,
   voteSalt,
   writeCommitRecord,
+  writeDerivedSecret,
   writeSaltSecret,
   writeStoredVote,
   type CommitRecordInput,
@@ -35,7 +39,8 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
 
 /**
  * The vote flow's chain steps: plan (every check, no wallet), then send (salt, transaction, confirmation), each
- * outcome a value. Hidden courts commit then reveal; open courts vote with salt 0. Justifications are not here.
+ * outcome a value. Hidden courts commit then reveal; open courts vote with salt 0. Justifications are core/vote-flow.ts's
+ * steps around each castVote (sendVoteWith, CastHooks); sendVote sends none.
  *
  * Order (M-G1, M-G2, M-G3, REVEAL ORDER):
  * - planVote runs every check before any wallet interaction and returns the check dialog's data (D-12, M-G2: each
@@ -69,8 +74,10 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
  *   Commit, Vote, Reveal and Refuse buttons and the D-12 check dialog (07.1-07.3).
  * - sendVote, VoteSendResult, VoteSendError, VoteSendGroup, GroupOutcome: the dialog's confirm button (07.1-07.3).
  * - voteInFlight, VoteInFlight: the panel's locked controls and progress (T19#2, T21#2).
- * - obtainSaltSecret, SaltSecretResult: L5b's joined flow (hidden reveal: the salt signature before the justification
- *   signatures, REVEAL ORDER).
+ * - obtainSaltSecret, SaltSecretResult: the joined flow's salt step (core/vote-flow.ts; hidden reveal: the salt
+ *   signature before the justification signatures, REVEAL ORDER).
+ * Internal to core (core/vote-flow.ts, core/justification.ts; not re-exported by core/index.ts): sendVoteWith,
+ * CastHooks (the justification steps around each castVote), obtainDerivedSecret, callWallet, walletAccount.
  * - recoverCommittedVote, RecoveryResult: the case page on view (committed, not voted, nothing stored, options
  *   loaded) and the panel's "find my vote" action (07.3).
  */
@@ -101,14 +108,15 @@ export interface VoteInFlight {
   readonly action: VoteAction;
   /** clock.now() when the send started. */
   readonly since: number;
-  readonly phase: "signing" | "checking" | "sending" | "confirming";
+  /** `justifying`: the justification of the next castVote is being sent (core/vote-flow.ts). */
+  readonly phase: "signing" | "checking" | "justifying" | "sending" | "confirming";
   /** Transactions the wallet answered with so far. */
   readonly hashes: readonly string[];
 }
 
-type WalletError = "rejected" | "wallet-error" | "wallet-timeout";
+export type WalletError = "rejected" | "wallet-error" | "wallet-timeout";
 
-type WalletCall<T> =
+export type WalletCall<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: WalletError; readonly cause?: unknown };
 
@@ -207,7 +215,7 @@ function isRejection(error: unknown): boolean {
 }
 
 /** A wallet request bounded by `walletTimeoutMs`; never rejects. */
-async function callWallet<T>(session: VoteSession, call: () => Promise<T>): Promise<WalletCall<T>> {
+export async function callWallet<T>(session: VoteSession, call: () => Promise<T>): Promise<WalletCall<T>> {
   const stop = new AbortController();
   const timeout = session.clock
     .sleep(session.timing.walletTimeoutMs, stop.signal)
@@ -226,7 +234,7 @@ async function callWallet<T>(session: VoteSession, call: () => Promise<T>): Prom
   }
 }
 
-function walletAccount(wallet: VoteWallet): Address | undefined {
+export function walletAccount(wallet: VoteWallet): Address | undefined {
   try {
     const account: unknown = wallet.account;
     return typeof account === "string" && isAddress(account, { strict: false }) ? getAddress(account) : undefined;
@@ -252,21 +260,59 @@ export type SaltSecretResult =
  */
 export async function obtainSaltSecret(session: VoteSession, wallet: VoteWallet): Promise<SaltSecretResult> {
   try {
-    return await saltSecret(session, wallet);
+    return await signedSecret(session, wallet, "salt");
   } catch {
     return { ok: false, error: "failed" };
   }
 }
 
-async function saltSecret(session: VoteSession, wallet: VoteWallet): Promise<SaltSecretResult> {
+/**
+ * The derived-key secret of the wallet's account (D-50, M-CUT, C1; master src/temp/web3-derive-account.js): the stored
+ * one when it is well formed, else a new signature of DERIVED_KEY_MESSAGE under the same rules as the salt's
+ * (obtainSaltSecret), except that an empty signature ("0x") is `invalid-signature`.
+ */
+export async function obtainDerivedSecret(session: VoteSession, wallet: VoteWallet): Promise<SaltSecretResult> {
+  try {
+    return await signedSecret(session, wallet, "derived-key");
+  } catch {
+    return { ok: false, error: "failed" };
+  }
+}
+
+/** The two signed secrets: the message, its storage, the accepted shape and the C1 warnings. */
+const SECRETS = {
+  salt: {
+    message: SALT_MESSAGE,
+    read: readStoredSaltSecret,
+    write: writeSaltSecret,
+    shape: isSecretShape,
+    mismatch: (recovered: Address): VoteWarning => ({ kind: "salt-signer-mismatch", recovered }),
+    unrecoverable: { kind: "salt-not-recoverable" } as VoteWarning,
+  },
+  "derived-key": {
+    message: DERIVED_KEY_MESSAGE,
+    read: readStoredDerivedSecret,
+    write: writeDerivedSecret,
+    shape: isDerivedSecretShape,
+    mismatch: (recovered: Address): VoteWarning => ({ kind: "derived-key-signer-mismatch", recovered }),
+    unrecoverable: { kind: "derived-key-not-recoverable" } as VoteWarning,
+  },
+} as const;
+
+async function signedSecret(
+  session: VoteSession,
+  wallet: VoteWallet,
+  which: keyof typeof SECRETS,
+): Promise<SaltSecretResult> {
+  const { message, read, write: writeSecret, shape, mismatch, unrecoverable } = SECRETS[which];
   const account = walletAccount(wallet);
   if (account === undefined) return { ok: false, error: "invalid-wallet" };
-  const stored = readStoredSaltSecret(session.storage, account);
+  const stored = read(session.storage, account);
   if (stored !== undefined) return { ok: true, secret: stored, source: "stored", warnings: [] };
-  const key = `${account.toLowerCase()}\n${SALT_MESSAGE}`;
+  const key = `${account.toLowerCase()}\n${message}`;
   let pending = session.pendingSignatures.get(key);
   if (pending === undefined) {
-    pending = callWallet(session, () => wallet.signMessage({ account, message: SALT_MESSAGE })).finally(() =>
+    pending = callWallet(session, () => wallet.signMessage({ account, message })).finally(() =>
       session.pendingSignatures.delete(key),
     );
     session.pendingSignatures.set(key, pending);
@@ -274,15 +320,15 @@ async function saltSecret(session: VoteSession, wallet: VoteWallet): Promise<Sal
   const answer = await pending;
   if (!answer.ok) return { ok: false, error: answer.error };
   const signature = answer.value;
-  if (!isSecretShape(signature)) return { ok: false, error: "invalid-signature" };
+  if (!shape(signature)) return { ok: false, error: "invalid-signature" };
   const warnings: VoteWarning[] = [];
   try {
-    const recovered = await recoverMessageAddress({ message: SALT_MESSAGE, signature });
-    if (getAddress(recovered) !== account) warnings.push({ kind: "salt-signer-mismatch", recovered });
+    const recovered = await recoverMessageAddress({ message, signature });
+    if (getAddress(recovered) !== account) warnings.push(mismatch(recovered));
   } catch {
-    warnings.push({ kind: "salt-not-recoverable" });
+    warnings.push(unrecoverable);
   }
-  const write = writeSaltSecret(session.storage, account, signature);
+  const write = writeSecret(session.storage, account, signature);
   if (write) warnings.push(write);
   return { ok: true, secret: signature, source: "signed", warnings };
 }
@@ -551,7 +597,8 @@ export type VoteSendError =
   | "check-failed"
   | "invalid-signature"
   | "read-failed"
-  /** The fresh read shows another period, round or court flag: re-plan with `state`. */
+  /** The fresh read shows another period, round or court flag, or a group's seats changed again after its repeated
+   * justification (C18): re-plan with `state`. */
   | "state-changed"
   | "nothing-to-send"
   /** The value matches no group's on-chain commit. */
@@ -577,7 +624,8 @@ export type VoteSendResult =
       /** `confirm-again`: the plan to show and send. */
       readonly plan?: VotePlan;
       /** The fresh state: with `state-changed` and `nothing-to-send`, and beside any other error when a later reveal
-       * group was not sent because the read before it showed another period or round. */
+       * group was not sent because the read before it showed another period or round, or its seats changed again after
+       * its repeated justification. */
       readonly state?: VoteState;
       /** `no-revealable-value`: why each group has no value. */
       readonly notSent?: VotePlan["notSent"];
@@ -673,6 +721,33 @@ export async function sendVote(
   wallet: VoteWallet,
   value: VotePlan,
 ): Promise<VoteSendResult> {
+  return sendVoteWith(session, config, wallet, value, undefined);
+}
+
+/**
+ * Steps the joined flow runs around castVote (vote and reveal; never around castCommit). Each returns whether it took
+ * time: it asked the wallet for something (a signature) or sent a request (a justification); a step that throws counts
+ * as having taken time. Their own outcomes are theirs to keep: a step never stops or changes a send.
+ */
+export interface CastHooks {
+  /** Once, after every check and the salt, before the first castVote request. When it took time, the period and the
+   * seats are read again before the first request (D-15). */
+  prepare(): Promise<boolean>;
+  /** Right before each castVote request, with exactly that request's seats, ascending (C18). When it took time, the
+   * period and the seats are read again; when the group's seats changed, it runs once more with the new list and they
+   * are read once more. When they changed again, that group and the later ones are not sent (`state-changed`): a
+   * castVote only sends the list of the last beforeCast (D-15). */
+  beforeCast(voteIDs: readonly bigint[]): Promise<boolean>;
+}
+
+/** sendVote with the joined flow's steps (core/vote-flow.ts); `hooks` undefined = sendVote. */
+export async function sendVoteWith(
+  session: VoteSession,
+  config: CourtConfig,
+  wallet: VoteWallet,
+  value: VotePlan,
+  hooks: CastHooks | undefined,
+): Promise<VoteSendResult> {
   const warnings: VoteWarning[] = [];
   let locked: (() => void) | undefined;
   try {
@@ -685,7 +760,7 @@ export async function sendVote(
       session.inFlight.set(key, { ...progress, phase, hashes: [...progress.hashes] });
     update("checking");
     locked = () => session.inFlight.delete(key);
-    return await send(session, config, wallet, planned, warnings, update, progress.hashes);
+    return await send(session, config, wallet, planned, warnings, update, progress.hashes, hooks);
   } catch {
     return { ok: false, error: "failed", groups: [], warnings };
   } finally {
@@ -745,6 +820,7 @@ async function send(
   warnings: VoteWarning[],
   update: (phase: VoteInFlight["phase"]) => void,
   hashes: string[],
+  hooks: CastHooks | undefined,
 ): Promise<VoteSendResult> {
   const fail = (error: VoteSendError, extra: Partial<Extract<VoteSendResult, { ok: false }>> = {}): VoteSendResult => ({
     ok: false,
@@ -899,6 +975,69 @@ async function send(
       });
   }
 
+  // The joined flow's first step (core/vote-flow.ts), after every check and the salt; never around a commit.
+  const castHooks = planned.action === "commit" ? undefined : hooks;
+  const hookStep = async (step: () => Promise<boolean>) => {
+    try {
+      return (await step()) !== false;
+    } catch {
+      return true;
+    }
+  };
+  let stale = false;
+  if (castHooks !== undefined) {
+    update("signing");
+    stale = await hookStep(() => castHooks.prepare());
+  }
+
+  // The period and the seats once more (D-15), bounded by confirmTimeoutMs (no answer = read-failed): the group's seats
+  // still open (a reveal group by its commit; an open-court vote: every seat not voted), or none left.
+  const reread = async (
+    group: VotePlanGroup,
+  ): Promise<
+    | { readonly kind: "stopped"; readonly error: VoteSendError; readonly state?: VoteState }
+    | { readonly kind: "none" }
+    | { readonly kind: "seats"; readonly voteIDs: readonly bigint[]; readonly state: VoteState }
+  > => {
+    update("checking");
+    const again: FreshRead = (await within(session, session.timing.confirmTimeoutMs, freshRead(config, planned))) ?? {
+      ok: false,
+      error: "read-failed",
+    };
+    if (!again.ok && again.error !== "nothing-to-send")
+      return { kind: "stopped", error: again.error, ...(again.state === undefined ? {} : { state: again.state }) };
+    if (!again.ok) return { kind: "none" };
+    const open =
+      planned.action === "reveal"
+        ? again.status.commitGroups.find((fresher) => fresher.commit.toLowerCase() === group.commit?.toLowerCase())
+            ?.voteIDs
+        : again.status.sendList;
+    return open === undefined || open.length === 0
+      ? { kind: "none" }
+      : { kind: "seats", voteIDs: ascending(open), state: again.fresh };
+  };
+  const sameIds = (a: readonly bigint[], b: readonly bigint[]) =>
+    a.length === b.length && a.every((id, index) => id === b[index]);
+
+  // C18 and D-15: the justification of the list this castVote sends. A step that took time is followed by one more
+  // read of the period and the seats; a list that changed is justified once more and read again. The castVote sends
+  // only the list of the last justification: when the list changed again, the group is not sent (`state-changed` with
+  // the fresh state; at most two justifications per group) and the juror sends again from that state.
+  const justify = async (
+    group: VotePlanGroup,
+  ): Promise<Awaited<ReturnType<typeof reread>> | { readonly kind: "seats"; readonly voteIDs: readonly bigint[] }> => {
+    let voteIDs = group.voteIDs;
+    if (castHooks === undefined) return { kind: "seats", voteIDs };
+    for (let attempt = 1; ; attempt++) {
+      update("justifying");
+      if (!(await hookStep(() => castHooks.beforeCast(voteIDs)))) return { kind: "seats", voteIDs };
+      const seats = await reread(group);
+      if (seats.kind !== "seats" || sameIds(seats.voteIDs, voteIDs)) return seats;
+      if (attempt === 2) return { kind: "stopped", error: "state-changed", state: seats.state };
+      voteIDs = seats.voteIDs;
+    }
+  };
+
   // The requests: the wallet's chain right before each (T27#2); the stored vote right before a commit request (C16).
   const to = contractAddress(config, planned.chainId, "klerosLiquid");
   const results: {
@@ -915,30 +1054,36 @@ async function send(
       results.push({ group, outcome: "not-sent", expect: item.expect });
       continue;
     }
-    if (index > 0) {
-      // A later reveal group (P11) follows a transaction prompt: the period and the seats once more, right before its
-      // request (D-15), bounded by confirmTimeoutMs (no answer = read-failed). It sends its seats still open; seats
-      // voted meanwhile are reported by the seat re-read below.
-      update("checking");
-      const again: FreshRead = (await within(session, session.timing.confirmTimeoutMs, freshRead(config, planned))) ?? {
-        ok: false,
-        error: "read-failed",
-      };
-      if (!again.ok && again.error !== "nothing-to-send") {
-        stopped = again.error;
-        changed = again.state;
+    if (index > 0 || stale) {
+      // A later reveal group (P11) follows a transaction prompt, and the first request may follow a signature the
+      // joined flow asked for: the period and the seats once more, right before the request. It sends the group's
+      // seats still open; seats voted meanwhile are reported by the seat re-read below.
+      const seats = await reread(group);
+      if (seats.kind === "stopped") {
+        stopped = seats.error;
+        changed = seats.state;
         results.push({ group, outcome: "not-sent", expect: item.expect });
         continue;
       }
-      const open = again.ok
-        ? again.status.commitGroups.find((fresher) => fresher.commit.toLowerCase() === group.commit?.toLowerCase())
-        : undefined;
-      if (open === undefined) {
+      if (seats.kind === "none") {
         results.push({ group, expect: item.expect });
         continue;
       }
-      group = { ...group, voteIDs: ascending(open.voteIDs) };
+      group = { ...group, voteIDs: seats.voteIDs };
     }
+    stale = false;
+    const justified = await justify(group);
+    if (justified.kind === "stopped") {
+      stopped = justified.error;
+      changed = justified.state;
+      results.push({ group, outcome: "not-sent", expect: item.expect });
+      continue;
+    }
+    if (justified.kind === "none") {
+      results.push({ group, expect: item.expect });
+      continue;
+    }
+    group = { ...group, voteIDs: justified.voteIDs };
     update("sending");
     const reason = await chainCheck(session, wallet, planned.chainId);
     if (reason !== undefined) {

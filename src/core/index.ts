@@ -19,7 +19,32 @@ export * from "./courts.ts";
 export * from "./dispute.ts";
 export * from "./evidence.ts";
 export * from "./ipfs.ts";
+export {
+  JUSTIFICATION_TIMEOUT_MS,
+  REQUIRE_JUSTIFICATION,
+  REQUIRE_TEXT_FOR_REFUSE,
+  justificationRule,
+  readRoundJustifications,
+  type JustificationError,
+  type JustificationResult,
+  type JustificationRule,
+  type JustificationRules,
+  type JustificationStep,
+  type RoundJustification,
+  type RoundJustificationsRead,
+} from "./justification.ts";
 export * from "./juror.ts";
+export {
+  LOOK_ALIKE_LIMITS,
+  LOOK_ALIKE_LOAD_TIMEOUT_MS,
+  classifyLookAlikes,
+  lookAlikes,
+  needsNumber,
+  parseConfusables,
+  type ConfusablesTable,
+  type LookAlikeResult,
+  type LookAlikeSettings,
+} from "./look-alike.ts";
 export * from "./policy.ts";
 export type { InvalidReason, UnavailableReason } from "./reality-question.ts";
 export type { RealityQuestionInfo, RealityQuestionSource } from "./reality-ruling-options.ts";
@@ -28,13 +53,17 @@ export * from "./subgraph.ts";
 export * from "./contract-wallet.ts";
 export { RECOVERY_MASK_LIMIT, type RecoveredValue, type RevealGroup } from "./vote-recovery.ts";
 export {
+  DERIVED_KEY_MESSAGE,
   SALT_MESSAGE,
+  clearJustificationDraft,
   commitHash,
   committedCaseFile,
   readCommitRecord,
+  readJustificationDraft,
   readStoredVote,
   voteSalt,
   writeCommitRecord,
+  writeJustificationDraft,
   type CommitRecord,
   type CommitRecordInput,
   type CommittedCaseFile,
@@ -45,4 +74,39 @@ export {
   type VoteWarning,
 } from "./vote-secrets.ts";
 export * from "./vote-state.ts";
-export * from "./vote.ts";
+export {
+  DEFAULT_VOTE_TIMING,
+  createVoteSession,
+  obtainSaltSecret,
+  planVote,
+  recoverCommittedVote,
+  sendVote,
+  voteInFlight,
+  type GroupOutcome,
+  type RecoveryResult,
+  type SaltSecretResult,
+  type VoteAnswer,
+  type VoteClock,
+  type VoteInFlight,
+  type VotePlan,
+  type VotePlanError,
+  type VotePlanGroup,
+  type VotePlanRequest,
+  type VotePlanResult,
+  type VoteSendError,
+  type VoteSendGroup,
+  type VoteSendResult,
+  type VoteSession,
+  type VoteTiming,
+  type VoteWallet,
+  type WalletError,
+} from "./vote.ts";
+export {
+  prepareVote,
+  submitVote,
+  type JustificationAttempt,
+  type JustificationCheck,
+  type VoteCheck,
+  type VoteCheckRequest,
+  type VoteSubmitResult,
+} from "./vote-flow.ts";

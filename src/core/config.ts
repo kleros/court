@@ -10,7 +10,8 @@ import type { CourtChainId } from "./chains.ts";
  * - CourtConfig, CourtContracts, ContractName: every core read (this piece) and the later pieces; its
  *   displaySubgraphUrls: the display subgraph queries (core/subgraph.ts); its ipfsGateway: IPFS URLs and gateway
  *   files (core/ipfs.ts, policy.ts, evidence.ts, casefile.ts; later scripts and reward snapshots); its
- *   metaEvidenceUrl: the case file service GET (core/casefile.ts, 02.3.3).
+ *   metaEvidenceUrl: the case file service GET (core/casefile.ts, 02.3.3); its justificationsUrl: the vote panel's
+ *   justification POST and round history's justifications (core/justification.ts, 07.2-07.3, 06.10.5).
  * - readRpcUrl: readClient below; later the dynamic-script runner's per-chain RPC (02.1, 02.3.4).
  * - contractAddress: every core read; later the wallet actions (setStake 05.4, votes 07, deposit 05.9).
  */
@@ -38,6 +39,11 @@ export interface CourtConfig {
    * `<url>?chainId=<id>&disputeId=<id>`. Optional: a config that never loads a case file leaves it out; loading one
    * without it throws (core/casefile.ts), never a fallback. */
   readonly metaEvidenceUrl?: string;
+  /** The justification service (master's REACT_APP_JUSTIFICATIONS_URL, src/bootstrap/api.js:7 and
+   * src/components/case-round-history.js:98): `<url>/put-justification` (POST) and `<url>/get-justifications` (GET).
+   * Optional: without it a justification is not sent and a round's justifications are not read, each an
+   * `unavailable` value (core/justification.ts); the vote itself never depends on it. */
+  readonly justificationsUrl?: string;
   /** Transport for a chain's read RPC; default viem `http(url)`. Unit tests pass a viem `custom` transport. */
   readonly transport?: (rpcUrl: string, chainId: number) => Transport;
 }

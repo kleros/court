@@ -32,6 +32,7 @@ const names = {
   REACT_APP_SUBGRAPH_CHIADO_DISPLAY: "subgraph-10200",
   REACT_APP_SUBGRAPH_SEPOLIA_DISPLAY: "subgraph-11155111",
   REACT_APP_METAEVIDENCE_URL: "metaevidence",
+  REACT_APP_JUSTIFICATIONS_URL: "justifications",
 };
 
 async function loadEnv(overrides: Partial<Record<keyof typeof names, string>> = {}) {
@@ -58,6 +59,7 @@ describe("courtConfig", () => {
     });
     expect(courtConfig.ipfsGateway).toBe("https://cdn.kleros.link");
     expect(courtConfig.metaEvidenceUrl).toBe("metaevidence");
+    expect(courtConfig.justificationsUrl).toBe("justifications");
     expect(courtConfig.displaySubgraphUrls).toEqual({
       1: "subgraph-1",
       100: "subgraph-100",
@@ -95,11 +97,13 @@ describe("courtConfig", () => {
       REACT_APP_PINAKION_ADDRESS: "",
       REACT_APP_SUBGRAPH_CHIADO_DISPLAY: " ",
       REACT_APP_METAEVIDENCE_URL: "",
+      REACT_APP_JUSTIFICATIONS_URL: "   ",
     });
     expect(courtConfig.rpcUrls[100]).toBeUndefined();
     expect(courtConfig.rpcUrls[137]).toBeUndefined();
     expect(courtConfig.contracts[1]?.pinakion).toBeUndefined();
     expect(courtConfig.displaySubgraphUrls?.[10200]).toBeUndefined();
     expect(courtConfig.metaEvidenceUrl).toBeUndefined();
+    expect(courtConfig.justificationsUrl).toBeUndefined();
   });
 });
