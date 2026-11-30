@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import "@kleros/ui-components-library/style.css";
 import "./index.css";
 import { App } from "./App.tsx";
 import { browserStorage } from "./data/index.ts";

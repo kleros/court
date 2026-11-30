@@ -152,7 +152,7 @@ function ChainLayout() {
 }
 
 function routeElements(pages: AppPages): Record<RouteId, ReactNode> {
-  function Page({ page: PageComponent }: { readonly page: ComponentType<PageProps> }) {
+  function ChainPage({ page: PageComponent }: { readonly page: ComponentType<PageProps> }) {
     return <PageComponent chainLabel={chainName(useOutletContext<CourtChainId>())} />;
   }
   function HomeOrConfirmation() {
@@ -183,11 +183,11 @@ function routeElements(pages: AppPages): Record<RouteId, ReactNode> {
     root: <Unprefixed />,
     chain: <ChainLayout />,
     home: <HomeOrConfirmation />,
-    courts: <Page page={pages.Courts} />,
-    cases: <Page page={pages.Cases} />,
+    courts: <ChainPage page={pages.Courts} />,
+    cases: <ChainPage page={pages.Cases} />,
     case: <CaseOrInvalid />,
-    tokens: <Page page={pages.Tokens} />,
-    convert: <Page page={pages.ConvertPnk} />,
+    tokens: <ChainPage page={pages.Tokens} />,
+    convert: <ChainPage page={pages.ConvertPnk} />,
     "not-found": <ChainNotFound />,
     outside: <NotFound />,
   };

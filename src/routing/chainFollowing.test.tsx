@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../AppRoutes.tsx";
 import {
@@ -57,7 +57,23 @@ function watchForDialog() {
 }
 
 const heading = () => screen.queryByRole("heading", { level: 1 })?.textContent;
+
+/** A mouse click as a browser sends it: the pointer and mouse events before the click, which overlays listen to. */
+function clickOn(element: Element) {
+  fireEvent.pointerDown(element);
+  fireEvent.mouseDown(element);
+  fireEvent.pointerUp(element);
+  fireEvent.mouseUp(element);
+  return fireEvent.click(element);
+}
 const dialog = () => screen.queryByRole("dialog");
+
+/** Whether the element is drawn on screen: neither it nor any ancestor is hidden or has display none. */
+function drawn(element: Element) {
+  for (let node: Element | null = element; node !== null; node = node.parentElement)
+    if ((node instanceof HTMLElement && node.hidden) || getComputedStyle(node).display === "none") return false;
+  return true;
+}
 
 async function push(view: RoutingRender, path: string) {
   await act(async () => {
@@ -180,9 +196,10 @@ describe("a case's destination keeps the path as written and writes the number f
 describe("the switch dialog", () => {
   it("on Courts shows the page behind a modal dialog, the page inert", async () => {
     const { view } = await connectedAt("/100/courts", 1);
-    expect(heading()).toBe("Courts");
+    expect(screen.getByRole("heading", { level: 1, hidden: true }).textContent).toBe("Courts");
+    expect(drawn(screen.getByRole("main", { hidden: true }))).toBe(true);
     const gate = dialog();
-    expect(gate?.getAttribute("aria-modal")).toBe("true");
+    expect(screen.getByRole("main", { hidden: true }).closest('[aria-hidden="true"]')).not.toBeNull();
     expect(gate?.textContent).toContain("This page shows Gnosis Chain. Your wallet is on Ethereum Mainnet.");
     expect(screen.getByRole("main", { hidden: true }).closest("[inert]")).not.toBeNull();
     expect(urlOf(view.current())).toBe("/100/courts");
@@ -196,8 +213,8 @@ describe("the switch dialog", () => {
 
   for (const [name, close] of [
     ["its Close button", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
-    ["Escape", () => fireEvent.keyDown(document, { key: "Escape" })],
-    ["a click outside it", () => fireEvent.click(screen.getByRole("dialog").parentElement as Element)],
+    ["Escape", () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })],
+    ["a click outside it", () => clickOn(screen.getByRole("dialog").parentElement?.parentElement as Element)],
   ] as const) {
     it(`closed by ${name} shows the case on the wallet's chain, saying it is another case`, async () => {
       const { view } = await connectedAt("/100/cases/5?requiredChainId=100#v", 1);
@@ -219,8 +236,8 @@ describe("the switch dialog", () => {
 
   it("stays open on a click inside it", async () => {
     const { view } = await connectedAt("/100/courts", 1);
-    fireEvent.click(screen.getByRole("dialog"));
-    fireEvent.click(screen.getByText("This page shows Gnosis Chain. Your wallet is on Ethereum Mainnet."));
+    clickOn(screen.getByRole("dialog"));
+    clickOn(screen.getByText("This page shows Gnosis Chain. Your wallet is on Ethereum Mainnet."));
     await settle();
     expect(dialog()).not.toBeNull();
     expect(urlOf(view.current())).toBe("/100/courts");
@@ -277,6 +294,13 @@ describe("the switch dialog", () => {
     vi.spyOn(networkSwitch(wallet.config), "switchTo").mockResolvedValue({ ok: false, reason: "no-wallet" });
     fireEvent.click(screen.getByRole("button", { name: "Switch wallet to Gnosis Chain" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "No wallet is connected.");
+  });
+
+  it("shows the switch label in a part that may wrap, the full label staying the button's name", async () => {
+    await connectedAt("/1/courts", 100);
+    const button = screen.getByRole("button", { name: "Switch wallet to Ethereum Mainnet" });
+    const label = within(button).getByText("Switch wallet to Ethereum Mainnet");
+    expect(label.classList.contains("whitespace-normal")).toBe(true);
   });
 
   it("asks the wallet nothing without a press", async () => {

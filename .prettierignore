@@ -5,3 +5,6 @@ dist
 coverage
 public/snapshots.json
 build-meta
+
+# Written by kleros-ui init and rewritten by kleros-ui sync
+AGENTS.md

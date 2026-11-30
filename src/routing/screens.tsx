@@ -1,5 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { chainName, chainShortName, courtChainIds, type CourtChainId } from "../core/index.ts";
+import { Button, Modal } from "../ui/index.ts";
 import type { NetworkSwitch, SwitchResult } from "../wallet/index.ts";
 
 /** The 404 inside the frame; the chain line only where the URL names a court chain. */
@@ -52,9 +53,16 @@ function SwitchButtons({
   return (
     <>
       {chainIds.map((chainId) => (
-        <button key={chainId} type="button" onClick={() => void press(chainId)}>
-          {label(chainId)}
-        </button>
+        // The library keeps a Button's text on one line, so a long label would run out of the dialog on a phone. The
+        // label is shown as children that may wrap; `text` stays the button's accessible name.
+        <Button
+          key={chainId}
+          text={label(chainId)}
+          isLoading={switching === chainId}
+          onPress={() => void press(chainId)}
+        >
+          <span className="whitespace-normal">{label(chainId)}</span>
+        </Button>
       ))}
       {switching !== null && <p role="status">Confirm the switch in your wallet.</p>}
       {failure !== undefined && <p role="alert">{failure}</p>}
@@ -77,51 +85,34 @@ interface GateProps {
  * Close (its button, Escape or a click outside the dialog) to see the page on the wallet's chain.
  */
 export function ChainGate({ pageChain, walletChain, networkSwitch, onClose, background }: GateProps) {
-  const titleId = useId();
-  const dialog = useRef<HTMLDivElement>(null);
+  const title = `Switch to ${chainName(pageChain)}`;
   useLayoutEffect(() => {
     const page = background?.current;
     page?.setAttribute("inert", "");
-    dialog.current?.focus();
     return () => page?.removeAttribute("inert");
   }, [background]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
   return (
-    // Covers the page, so a click outside the dialog lands here.
-    <div
-      className="fixed inset-0 flex items-center justify-center bg-black/50"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+    <Modal
+      isOpen
+      isDismissable
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
+      ariaLabel={title}
+      fluid
+      className="p-6"
     >
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="bg-white p-6 text-black"
-      >
-        <h2 id={titleId}>Switch to {chainName(pageChain)}</h2>
-        <p>
-          This page shows {chainName(pageChain)}. Your wallet is on {chainName(walletChain)}.
-        </p>
-        <SwitchButtons
-          networkSwitch={networkSwitch}
-          chainIds={[pageChain]}
-          label={(chainId) => `Switch wallet to ${chainName(chainId)}`}
-        />
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    </div>
+      <h2>{title}</h2>
+      <p>
+        This page shows {chainName(pageChain)}. Your wallet is on {chainName(walletChain)}.
+      </p>
+      <SwitchButtons
+        networkSwitch={networkSwitch}
+        chainIds={[pageChain]}
+        label={(chainId) => `Switch wallet to ${chainName(chainId)}`}
+      />
+      <Button text="Close" onPress={onClose} />
+    </Modal>
   );
 }
 

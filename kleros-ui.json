@@ -1,0 +1,5 @@
+{
+  "componentsDir": "src/ui",
+  "cssEntry": "src/index.css",
+  "components": []
+}

@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import klerosUI from "@kleros/ui-components-library/eslint";
 import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
@@ -218,6 +219,15 @@ const routingRow = (depth) =>
     depth,
   );
 
+const uiRow = (depth) =>
+  importRow(
+    "ui",
+    String.raw`(?:react$|@kleros/ui-components-library(?:/|$))`,
+    String.raw`(?:core|safe-content)/index(?:\.ts)?$`,
+    "src/ui imports only core and safe-content (each through its index), React and the UI library.",
+    depth,
+  );
+
 const shellRow = (depth) =>
   importRow(
     "shell",
@@ -240,7 +250,7 @@ const APP_ROUTES_ROW = {
   ],
 };
 
-/** How many folders below src/wallet, src/data, src/routing and src/shell a file can sit and still get the row of its own depth. */
+/** How many folders below a directory with an import row a file can sit and still get the row of its own depth. */
 const NESTING = 2;
 
 /**
@@ -272,6 +282,7 @@ const SCOPES = [
   ...directoryScopes("data", ["dataIndex"], dataRow),
   ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
   ...directoryScopes("shell", ["reactRouter"], shellRow),
+  ...directoryScopes("ui", [], uiRow),
   { files: ["src/env.ts"], lifts: ["importMetaEnv"] },
   { files: ["src/shell/sentry.ts"], lifts: ["sentry", "reactRouter"], adds: [shellRow(0)] },
   { files: ["src/AppRoutes.tsx"], lifts: ["reactRouter"], adds: [APP_ROUTES_ROW] },
@@ -299,7 +310,7 @@ const importTable = SCOPES.map(({ files, lifts, adds = [] }) => {
   };
 });
 
-export default tseslint.config(
+const app = tseslint.config(
   { ignores: ["build", "build-meta", "dist", "coverage", "node_modules", "public", "src/test/lint-fixtures"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -340,3 +351,10 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
 );
+
+// The UI library's own lint preset, last, so its rules hold every UI file: all of src but src/core, which holds no UI
+// (it runs without a browser, see the core block above).
+export default [
+  ...app,
+  ...klerosUI({ cssEntry: "src/index.css", files: ["src/*.{js,jsx,ts,tsx}", "src/!(core)/**/*.{js,jsx,ts,tsx}"] }),
+];

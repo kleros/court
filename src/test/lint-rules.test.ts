@@ -147,6 +147,20 @@ const CASES: readonly RuleCase[] = [
     allowedAt: ["src/pages/case/Votes.tsx"],
   },
   {
+    name: "src/ui imports only core, safe-content, React and the UI library",
+    fixture: "ui-imports",
+    // react-router is reported twice: by the ui row and by the rule that keeps react-router to its own folders.
+    reports: [
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-syntax",
+    ],
+    at: "src/ui/forms/Field.tsx",
+    allowedAt: ["src/pages/case/Votes.tsx"],
+  },
+  {
     name: "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas, widgets, src/env.ts and react-router",
     fixture: "shell-imports",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
@@ -251,6 +265,23 @@ describe("lint rules of the import table", () => {
     expect(
       await reportedFor('export { createCoreWallet } from "../wallet/index.ts";\n', "src/data/services.ts"),
     ).toEqual([]);
+  });
+
+  it("applies the ui row to the files directly in src/ui, safe-content and the library's own paths included", async () => {
+    const at = "src/ui/index.ts";
+    for (const line of [
+      'export { Button } from "@kleros/ui-components-library";',
+      'export { Spinner } from "@kleros/ui-components-library/kit";',
+      'export { chainName } from "../core/index.ts";',
+      'export { SafeText } from "../safe-content/index.ts";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual([]);
+    for (const line of [
+      'export { env } from "../env.ts";',
+      'export { createServices } from "../data/index.ts";',
+      'export { createRoot } from "react-dom/client";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual(["no-restricted-imports"]);
   });
 
   it("lets a file in a folder below src/wallet or src/data import its own directory through ../, and judges what leaves it", async () => {
