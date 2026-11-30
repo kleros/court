@@ -22,14 +22,24 @@ export interface CourtLogoProps {
  * decorative and what is around it names it.
  */
 export function CourtLogo({ home, className }: Readonly<CourtLogoProps>) {
-  const svg = "fill-klerosUIComponentsPrimaryPurple h-7 w-auto shrink-0 sm:h-9.5";
+  // The logo is the brand purple in light and near-white in dark, as the design draws it. No library token is purple
+  // in light and white in dark, so this one dark: fill is an exception to the library's no-dark-override rule, to be
+  // removed when the library adds a logo token.
+  const classes =
+    // eslint-disable-next-line better-tailwindcss/no-restricted-classes
+    "fill-klerosUIComponentsPrimaryPurple dark:fill-klerosUIComponentsLightPurple h-7 w-auto shrink-0 sm:h-9.5";
   const logo = (
     <span className={cn("flex items-center", className)}>
-      <svg viewBox="0 0 148 49" aria-hidden="true" focusable="false" className={cn(svg, "lg:hidden xl:block")}>
+      <svg viewBox="0 0 148 49" aria-hidden="true" focusable="false" className={cn(classes, "lg:hidden xl:block")}>
         <path fillRule="evenodd" clipRule="evenodd" d={WORD} />
         <path fillRule="evenodd" clipRule="evenodd" d={MARK} />
       </svg>
-      <svg viewBox="0 0 54 49" aria-hidden="true" focusable="false" className={cn(svg, "hidden lg:block xl:hidden")}>
+      <svg
+        viewBox="0 0 54 49"
+        aria-hidden="true"
+        focusable="false"
+        className={cn(classes, "hidden lg:block xl:hidden")}
+      >
         <path fillRule="evenodd" clipRule="evenodd" d={MARK} />
       </svg>
     </span>
