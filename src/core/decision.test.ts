@@ -13,9 +13,10 @@ import {
   type RoundCauseResult,
   type SeatVote,
 } from "./decision.ts";
-import type { LookAlikeResult } from "./look-alike.ts";
+import { lookAlikes, parseConfusables, type ConfusablesTable, type LookAlikeResult } from "./look-alike.ts";
 import { seatAnswers, voteCounterAnswer, type SeatSpec } from "./testing/decision-fixture.ts";
 import { MULTICALL3, calldata, fixtureConfig, type Answer, type Call } from "./testing/rpc-fixture.ts";
+import * as confusables from "./unicode-confusables.ts";
 
 // D-31 cause facts and the decision box's facts. The vectors are the D-31 test cases (Gnosis 900, 939, 772; Mainnet
 // 1495, 1678, 1215) and Mainnet 1684 and 1325: rounds, votes, commits, court rulings and getVoteCounter answers as the
@@ -818,7 +819,6 @@ describe("optionsKnown: whether a ruling can be named or said not to be one of t
     ["a single-select whose titles are not a list", { type: "single-select", titles: "Yes" }, false, false],
     ["a single-select with two titles", { type: "single-select", titles: ["Yes", "No"] }, false, true],
     ["a single-select with one empty title", { type: "single-select", titles: [""] }, false, true],
-    ["a case file's single-select with 300 titles", { type: "single-select", titles: titles(300) }, false, true],
     ["a Reality single-select with 128 titles", { type: "single-select", titles: titles(128) }, true, true],
     ["a multiple-select with no titles", { type: "multiple-select", titles: [] }, false, true],
     ["a multiple-select with two titles", { type: "multiple-select", titles: ["A", "B"] }, false, true],
@@ -836,6 +836,7 @@ describe("optionsKnown: whether a ruling can be named or said not to be one of t
     // none can be said not to be an option (hasRulingOptions: true).
     ["a Reality single-select with 129 titles", { type: "single-select", titles: titles(129) }, true, false],
     ["a case file's multiple-select with 256 titles", { type: "multiple-select", titles: titles(256) }, false, false],
+    ["a case file's single-select with 300 titles", { type: "single-select", titles: titles(300) }, false, false],
     ["a uint with precision 100", { type: "uint", precision: 100 }, false, false],
     ["a uint with precision 'abc'", { type: "uint", precision: "abc" }, false, false],
   ];
@@ -846,5 +847,32 @@ describe("optionsKnown: whether a ruling can be named or said not to be one of t
   it("is false for anything that is not answer options", () => {
     expect(optionsKnown(undefined as unknown as ReturnType<typeof answerOptions>)).toBe(false);
     expect(optionsKnown({ type: "single-select" } as unknown as ReturnType<typeof answerOptions>)).toBe(false);
+  });
+});
+
+describe("decisionFacts: rulings that read the same, whatever made the label, show their numbers (D-11 (b))", () => {
+  const table = parseConfusables(confusables) as ConfusablesTable;
+  const numberedFor = (rulingOptions: unknown, courtRuling: bigint, applied: bigint, reality = false) => {
+    const options = answerOptions(rulingOptions, { reality });
+    const facts = decisionFacts({
+      courtRuling,
+      executed: differs(applied, courtRuling, { status: "confirmed" }),
+      cause: { status: "not-final" },
+      options,
+      lookAlikes: lookAlikes(options, table),
+    });
+    return facts.status === "facts" ? facts.numbered : facts.status;
+  };
+
+  it("numbers both rulings when the box shows a bool's Yes and a reserved Yes", () => {
+    expect(numberedFor({ type: "bool", reserved: { "3": "Yes" } }, 2n, 3n)).toEqual([2n, 3n]);
+  });
+  it("numbers both rulings when the box shows a typed number and a reserved label that reads as it", () => {
+    expect(numberedFor({ type: "uint", precision: 0, reserved: { "7": "5" } }, 6n, 7n)).toEqual([6n, 7n]);
+  });
+  it("numbers a title that reads as the court's Refuse once a line separator is removed", () => {
+    const options = { type: "single-select", titles: ["Yes", "Re\u2028fuse to Arbitrate / Invalid"] };
+    expect(numberedFor(options, 2n, 1n)).toEqual([2n]);
+    expect(numberedFor(options, 2n, 1n, true)).toEqual([2n]);
   });
 });

@@ -60,7 +60,9 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * the lookup, after the service GET while unverifiable (as L3c's loop); never the binding read or the file GET. A
  * failure a retry cannot change (`invalid`), a missing read RPC or a spent budget ends it at once; then `reality` says
  * why and the file keeps no ruling options (never the tamper notice; the display is the page's). Card loads read no
- * question (cards show title and category only) and drop the file's own `realityQuestion`.
+ * question (cards show title and category only) and drop the file's own `realityQuestion`. Every other dispute's
+ * file loses its own `realityQuestion` too, cached copies included: the Reality notice inputs come only from the
+ * derivation (T15#2).
  *
  * Cache (storage passed in through the session; key prefix `@@kleros/court/case-file/v1`, never the old app's
  * `@@kleros/court/metaevidence/v2`): written only for a ruled dispute whose status is verified, mismatch or no-pointer
@@ -132,12 +134,7 @@ export type RealityStep =
 export interface CaseFileProblem {
   readonly field?: string;
   readonly problem:
-    | "not an object"
-    | "no title or ruling options"
-    | "not a string"
-    | "not a chain id"
-    | "not a list of strings"
-    | "not a number";
+    "not an object" | "no title or ruling options" | "not a string" | "not a chain id" | "not a list of strings";
 }
 
 /** What the dynamic-script runner needs (02.3.4); the allowlist check (row 3) runs on dynamicScriptURI. */
@@ -485,7 +482,8 @@ function pointerUri(answer: PointerAnswer, chainId: CourtChainId, disputeId: big
 
 /**
  * Master's steps after the gateway GET (dataloader.js:219-239): the legacy key moves, the rulingOptions.type default
- * and the dynamicScriptURI check (not for a registry Reality dispute, P12), on the parsed body in place. loadCaseFile's
+ * and the dynamicScriptURI check (not for a registry Reality dispute, P12), on the parsed body in place; for any other
+ * dispute the file's own `realityQuestion` is removed first (T15#2). loadCaseFile's
  * loop retries a body that is null or undefined, or whose `rulingOptions` is truthy and not an object, as it retries a
  * failed GET.
  */
@@ -506,6 +504,9 @@ function prepareCaseFile(
     delete file[legacyKey];
     file[updatedKey] = value;
   }
+  // T15#2: only the Reality derivation of a registry dispute gives a realityQuestion; any other file's own is dropped
+  // (fresh, cached and script-pending files alike).
+  if (!registry) delete file.realityQuestion;
   const rulingOptions = file.rulingOptions;
   if (rulingOptions && !(rulingOptions as { type?: unknown }).type) {
     if (typeof rulingOptions !== "object")
@@ -532,8 +533,8 @@ function prepareCaseFile(
  * The last step every case file passes, fresh, cached, or merged by the script runner or the Reality step (T01#0,
  * T13#3): master's sanitizeRulingOptions on a valid file (validity: dataloader.js:48-52), then the schema. Returns the
  * file (a copy with sanitized ruling options) and no problems, or the tamper notice with `fallback: "schema"` and the
- * problems. A ruling option title, reserved label or precision with no text or number form gives the tamper notice
- * and the schema's problems for the file as given. Never throws on data that JSON or structured clone produces.
+ * problems. A ruling option title or reserved label that is a list or has no text form gives the tamper notice and
+ * the schema's problems for the file as given. Never throws on data that JSON or structured clone produces.
  */
 export function finishCaseFile(file: unknown): {
   caseFile: unknown;
@@ -565,25 +566,36 @@ function isValidCaseFile(file: unknown): file is Record<string, unknown> {
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** Master's sanitizeRulingOptions (src/temp/reality-ruling-options.js:8-32), verbatim: not Reality-specific. */
+/**
+ * Master's sanitizeRulingOptions (src/temp/reality-ruling-options.js:8-32), not Reality-specific, with two rules on
+ * top. A title or reserved label that is a list throws, so it gives the tamper notice at every depth (T01#0). A stated
+ * precision is kept as stated: answerOptions judges it, and offers only Refuse for one it cannot read (M-A3, D-07). A
+ * number JSON cannot write back (beyond number range) is kept as its text, so the cached copy stays unreadable too.
+ */
 function sanitizeRulingOptions(rulingOptions: unknown): Record<string, unknown> {
   if (!isPlainObject(rulingOptions)) return { type: "single-select", titles: [] };
 
   const sanitized: Record<string, unknown> = { ...rulingOptions };
   if (typeof sanitized.type !== "string") sanitized.type = "single-select";
   if ("titles" in sanitized) {
-    sanitized.titles = Array.isArray(sanitized.titles) ? sanitized.titles.map((title) => String(title)) : [];
+    sanitized.titles = Array.isArray(sanitized.titles) ? sanitized.titles.map(optionText) : [];
   }
   if ("reserved" in sanitized) {
     if (isPlainObject(sanitized.reserved))
       sanitized.reserved = Object.fromEntries(
-        Object.entries(sanitized.reserved).map(([answer, title]) => [answer, String(title)]),
+        Object.entries(sanitized.reserved).map(([answer, title]) => [answer, optionText(title)]),
       );
     else delete sanitized.reserved;
   }
-  if ("precision" in sanitized && sanitized.precision !== undefined && !Number.isFinite(Number(sanitized.precision)))
-    delete sanitized.precision;
+  if (typeof sanitized.precision === "number" && !Number.isFinite(sanitized.precision))
+    sanitized.precision = String(sanitized.precision);
   return sanitized;
+}
+
+/** A title or reserved label as text (master's String(title)); a list throws. */
+function optionText(value: unknown): string {
+  if (Array.isArray(value)) throw new TypeError("A ruling option title or reserved label is a list");
+  return String(value);
 }
 
 /**
@@ -619,8 +631,8 @@ const CHAIN_ID_FIELDS = ["arbitratorChainID", "arbitrableChainID"] as const;
  * - rulingOptions (case-details-card.jsx:65-69, :102, :119, :141, :151, :353-354, :441-447, :469-470, :613, :636-637,
  *   :646, :672, :686, :709, :837-838, :868; case-round-history.js:192, :205-212; evidence-timeline.js:54;
  *   appeal-display.js:52; answer-string.js:10-18): an object; type a string; titles a list of strings; reserved an
- *   object of strings; precision a finite number or a value that converts to one. Always true after
- *   sanitizeRulingOptions; checked for callers that merge after it.
+ *   object of strings; precision any value (answerOptions judges it: M-A3). Always true after sanitizeRulingOptions;
+ *   checked for callers that merge after it.
  * - realityQuestion (case-details-card.jsx:753, reality-question-notice.js:33-57): an object whose title is text.
  */
 function caseFileProblems(file: unknown): CaseFileProblem[] {
@@ -640,7 +652,7 @@ function caseFileProblems(file: unknown): CaseFileProblem[] {
   if (present(rulingOptions)) {
     if (!isPlainObject(rulingOptions)) problems.push({ field: "rulingOptions", problem: "not an object" });
     else {
-      const { type, titles, reserved, precision } = rulingOptions;
+      const { type, titles, reserved } = rulingOptions;
       if (typeof type !== "string") problems.push({ field: "rulingOptions.type", problem: "not a string" });
       if (titles !== undefined && (!Array.isArray(titles) || titles.some((title) => typeof title !== "string")))
         problems.push({ field: "rulingOptions.titles", problem: "not a list of strings" });
@@ -649,8 +661,6 @@ function caseFileProblems(file: unknown): CaseFileProblem[] {
         else if (Object.values(reserved).some((title) => typeof title !== "string"))
           problems.push({ field: "rulingOptions.reserved", problem: "not a string" });
       }
-      if (present(precision) && !Number.isFinite(toNumber(precision)))
-        problems.push({ field: "rulingOptions.precision", problem: "not a number" });
     }
   }
   if (present(realityQuestion)) {
@@ -663,15 +673,6 @@ function caseFileProblems(file: unknown): CaseFileProblem[] {
 
 function present(value: unknown): boolean {
   return value !== undefined && value !== null;
-}
-
-/** Number(value), or NaN for a value with no number form (Number throws on it). */
-function toNumber(value: unknown): number {
-  try {
-    return Number(value);
-  } catch {
-    return Number.NaN;
-  }
 }
 
 function isChainId(value: unknown): boolean {

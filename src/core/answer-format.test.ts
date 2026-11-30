@@ -182,8 +182,88 @@ describe("answerOptions", () => {
       options: [],
       reserved: [],
     });
-    expect(caseFile({ type: "single-select", titles: titles(300) }).options).toHaveLength(300);
   });
+
+  it("offers only Refuse for a case file's single-select with more than 255 titles; 255 is a list (A1, D5, C7)", () => {
+    const titles = (n: number) => Array.from({ length: n }, (_, i) => `t${i}`);
+    expect(caseFile({ type: "single-select", titles: titles(255) }).options).toHaveLength(255);
+    for (const n of [256, 300])
+      expect(caseFile({ type: "single-select", titles: titles(n), reserved: { "9": "x" } })).toMatchObject({
+        input: null,
+        problem: "too-many-options",
+        options: [],
+        reserved: [],
+      });
+  });
+
+  it("reads 80,000 canonical reserved keys in one pass, the first key of a ruling kept", () => {
+    const reserved: Record<string, string> = {};
+    for (let key = 1; key <= 80_000; key++) reserved[String(key)] = "x";
+    reserved["0x1"] = "same as 1";
+    const started = performance.now();
+    const options = caseFile({ type: "single-select", titles: ["Yes", "No"], reserved });
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(options.reserved).toHaveLength(80_000);
+    expect(options.reserved[0]).toEqual({ key: "1", label: "x", ruling: 1n });
+    expect(options.reserved[79_999]).toEqual({ key: "80000", label: "x", ruling: 80_000n });
+    expect(options.dropped).toEqual([{ key: "0x1", reason: "same-ruling" }]);
+  }, 60_000);
+
+  it("looks a reserved answer up by its ruling: checking every reserved answer reads the list once", () => {
+    const count = 2_000;
+    const reserved: Record<string, string> = {};
+    for (let key = 1; key <= count; key++) reserved[String(key)] = `x${key}`;
+    const options = caseFile({ type: "single-select", titles: ["Yes", "No"], reserved });
+    let reads = 0;
+    const list = new Proxy([...options.reserved], {
+      get(target, property, receiver) {
+        if (typeof property === "string" && /^[0-9]+$/.test(property)) reads++;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    const watched: AnswerOptions = { ...options, reserved: list };
+    const wrong: string[] = [];
+    for (const answer of options.reserved) {
+      const checked = checkRuling(watched, answer.ruling, BigInt(count));
+      const sent = encodeAnswer(watched, { kind: "reserved", ruling: answer.ruling }, BigInt(count));
+      const decoded = checked.ok ? checked.decoded : undefined;
+      const label =
+        decoded?.kind === "reserved"
+          ? decoded.label
+          : decoded && "reservedLabel" in decoded
+            ? decoded.reservedLabel
+            : "";
+      if (label !== answer.label || !sent.ok || sent.ruling !== answer.ruling) wrong.push(answer.key);
+    }
+    expect(wrong).toEqual([]);
+    expect(reads).toBeLessThanOrEqual(2 * count);
+    // The first answer of a ruling, and a ruling only as a bigint.
+    const twice: AnswerOptions = {
+      ...options,
+      reserved: [
+        { key: "5", label: "First", ruling: 5n },
+        { key: "05", label: "Second", ruling: 5n },
+      ],
+    };
+    expect(decodeRuling(twice, 5n)).toMatchObject({ kind: "reserved", label: "First" });
+    expect(encodeAnswer(twice, { kind: "reserved", ruling: 5n }, 9n)).toMatchObject({ ok: true, ruling: 5n });
+    for (const ruling of [5, "5", "0x05"])
+      expect(encodeAnswer(twice, { kind: "reserved", ruling } as unknown as AnswerInput, 9n)).toEqual({
+        ok: false,
+        error: "unknown-reserved",
+      });
+  }, 60_000);
+
+  it("checks every one of 80,000 reserved answers within seconds", () => {
+    const reserved: Record<string, string> = {};
+    for (let key = 1; key <= 80_000; key++) reserved[String(key)] = `x${key}`;
+    const options = caseFile({ type: "single-select", titles: ["Yes", "No"], reserved });
+    const started = performance.now();
+    let offered = 0;
+    for (const answer of options.reserved) if (checkRuling(options, answer.ruling, 80_000n).ok) offered++;
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(offered).toBe(80_000);
+  }, 60_000);
 
   it("offers only Refuse for a Reality-derived select with more than 128 options; 128 is a list (A1)", () => {
     const titles = (n: number) => Array.from({ length: n }, (_, i) => `t${i}`);

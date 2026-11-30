@@ -1,4 +1,11 @@
-import { NONE_OF_THE_OPTIONS_LABEL, parseRuling, REFUSE_LABEL, type AnswerOptions } from "./answer-format.ts";
+import {
+  decodeRuling,
+  NONE_OF_THE_OPTIONS_LABEL,
+  parseRuling,
+  REFUSE_LABEL,
+  type AnswerOptions,
+  type NumberDisplay,
+} from "./answer-format.ts";
 
 /**
  * Look-alike answers (D-11, C15, M-B3): the rulings that read-only displays show with their number because their text
@@ -10,13 +17,29 @@ import { NONE_OF_THE_OPTIONS_LABEL, parseRuling, REFUSE_LABEL, type AnswerOption
  * Texts: every option title (its ruling), every reserved label (its ruling), the court's Refuse (ruling 0: its label
  * and each " / " part of it), "None of the options" (ruling 1 in a multiple-select; elsewhere a control text), the
  * court's "Answered Too Soon" (ruling 2^256 - 1, so a reserved answer at that ruling with that label is the same
- * answer, not a look-alike), and the controls "Submit" and "Reveal". Two texts look alike when they belong to different
- * answers (or controls) and share a key.
+ * answer, not a look-alike), and the controls "Submit" and "Reveal". Labels the court's formatter makes are compared
+ * too, as decodeRuling shows them: a case file's bool "No" and "Yes" (rulings 1 and 2), and in a multiple-select each
+ * option past the list ("option N, not in list", positions up to 255; not counted against the text bounds). Two texts
+ * look alike when they belong to different answers (or controls) and share a key. Typed labels (uint and int in every
+ * NumberDisplay, datetime, hash) cannot be listed: a reserved label that reads like a typed value is read back as that
+ * value, and when the ruling of that value, decoded, has a label with the same key, both rulings are flagged.
+ *
+ * Vertical tab, form feed, carriage return and the line and paragraph separators are painted as a gap by one engine
+ * and as nothing by another (M-B3): a text that holds them is keyed in both readings (read as a space, and removed),
+ * and a key of either reading counts.
+ *
+ * A title or reserved label that holds an embedding, override or isolate (U+202A, U+202B, U+202D, U+202E,
+ * U+2066-U+2068), a right-to-left letter or mark or an Arabic number (Unicode's default right-to-left blocks
+ * U+0590-U+08FF, U+FB1D-U+FDFF, U+FE70-U+FEFF, U+10800-U+10FFF and U+1E800-U+1EFFF, and U+200F) may be painted in an
+ * order other than its stored order, which its keys follow; one that holds a private-use character, a lone surrogate
+ * or a noncharacter may be painted as the same missing-glyph box as another one. Its ruling shows its number (its keys
+ * are compared as well).
  *
  * Keys, after D-11's normalisation: NFKC; characters read as no text removed (Default_Ignorable_Code_Point,
  * Bidi_Control, every format character (Cf), every control character (Cc) other than tab, line feed, vertical tab,
  * form feed and carriage return, and U+FFFC, the object replacement character); White_Space characters other than
- * U+0085 (those five included) and U+2800, the braille blank, read as a space; every run of spaces one space; trimmed.
+ * U+0085 (those five included), U+2800, the braille blank, and U+1D159, drawn with no ink, read as a space; every run
+ * of spaces one space; trimmed.
  * Some format characters have a visible glyph (U+0600, for one): removing them only adds look-alikes. U+0085 (next
  * line) is White_Space and a control character, and it is removed on purpose: CSS does not treat it as document white
  * space, so it is not shown as a gap between words. skeleton = UTS #39
@@ -93,8 +116,20 @@ const NOTICE_PARTS = ["# Version: 18.0.0", "UNICODE LICENSE V3", "COPYRIGHT AND 
  * but tab, line feed, vertical tab, form feed and carriage return; U+0085 (next line) is removed on purpose: CSS does
  * not treat it as document white space, so it is not shown as a gap between words. */
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\p{Cf}\uFFFC]|[^\P{Cc}\t\n\v\f\r]/gu;
-/** Read as a space: White_Space and the braille blank (U+2800). U+0085 never gets here (INVISIBLE removes it). */
-const WHITESPACE = /[\p{White_Space}\u2800]+/gu;
+/** Read as a space: White_Space, the braille blank (U+2800) and U+1D159 (musical symbol null notehead, drawn with no
+ * ink). U+0085 never gets here (INVISIBLE removes it). */
+const WHITESPACE = /[\p{White_Space}\u2800\u{1D159}]+/gu;
+/** Embeddings, overrides and isolates (not their ends, U+202C and U+2069): the text after one may be painted in an
+ * order other than the stored one, which the keys follow, so a text holding one shows its number. */
+const DIRECTION = /[\u202A\u202B\u202D\u202E\u2066-\u2068]/u;
+/** Right-to-left letters and marks and Arabic numbers (Bidi_Class R, AL and AN; JavaScript has no Bidi_Class escape,
+ * so Unicode's default right-to-left blocks, which hold every such character) and U+200F: next to characters of the
+ * other direction the text may be painted in an order other than the stored one, so a text holding one shows its
+ * number. */
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u200F\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+/** Private-use characters, lone surrogates and noncharacters: painted as a missing-glyph box that may look like
+ * another's, so a text holding one shows its number. */
+const NO_GLYPH = /[\p{Co}\p{Cs}\p{Noncharacter_Code_Point}]/u;
 
 /**
  * The table of a loaded data module (core/unicode-confusables.ts): its source must be version 18.0.0 with the pinned
@@ -193,6 +228,17 @@ interface Text {
   /** Multiple-select option position. */
   readonly position?: number;
   readonly text: string;
+  /** A reserved label (compared with typed labels too). */
+  readonly reserved?: true;
+}
+
+/** Painted as a gap by one engine, as nothing by another. */
+const GAP_OR_NOTHING = /[\v\f\r\u2028\u2029]/u;
+
+/** The readings of a text (see the module comment): itself alone when it holds none of those characters. */
+function readingsOf(text: string): string[] {
+  if (!GAP_OR_NOTHING.test(text)) return [text];
+  return [text, text.replace(/[\v\f\r\u2028\u2029]/gu, "")];
 }
 
 /** Every text compared for these options (see the module comment). */
@@ -207,7 +253,7 @@ function textsOf(options: AnswerOptions): Text[] {
   const control = (name: string, text: string): Text => ({ identity: `control ${name}`, text });
   return [
     ...options.options.map((option) => answer(option.ruling, option.label, multiple ? option.position : undefined)),
-    ...options.reserved.map((reserved) => answer(reserved.ruling, reserved.label)),
+    ...options.reserved.map((reserved): Text => ({ ...answer(reserved.ruling, reserved.label), reserved: true })),
     answer(0n, REFUSE_LABEL),
     ...REFUSE_LABEL.split(" / ").map((part) => answer(0n, part)),
     multiple ? answer(1n, NONE_OF_THE_OPTIONS_LABEL) : control("none-of-the-options", NONE_OF_THE_OPTIONS_LABEL),
@@ -215,6 +261,140 @@ function textsOf(options: AnswerOptions): Text[] {
     control("submit", "Submit"),
     control("reveal", "Reveal"),
   ];
+}
+
+/** The formatter's labels that can be listed (see the module comment), as decodeRuling shows them. */
+function formatterTextsOf(options: AnswerOptions): Text[] {
+  const label = (ruling: bigint, position?: number): Text[] => {
+    const decoded = decodeRuling(options, ruling);
+    return decoded.label === undefined
+      ? []
+      : [
+          {
+            identity: `ruling ${ruling}`,
+            ruling,
+            text: decoded.label,
+            ...(position === undefined ? {} : { position }),
+          },
+        ];
+  };
+  if (options.type === "bool") return [...label(1n), ...label(2n)];
+  if (options.input !== "multiple-select") return [];
+  const texts: Text[] = [];
+  for (let position = options.options.length; position < 256; position++)
+    texts.push(...label((1n << BigInt(position)) + 1n, position));
+  return texts;
+}
+
+const TYPED_TYPES = new Set(["uint", "int", "datetime", "hash"]);
+const DISPLAYS: readonly NumberDisplay[] = ["dec", "sci", "hex"];
+/** The characters of typed labels after datetime's prefix (answer-format.ts numberLabel, datetimeLabel, hex32). */
+const TYPED_CHARACTERS = "0123456789abcdefx.+-:hr";
+const INVALID_DATETIME = "[Invalid datetime]:";
+
+/** Per key kind: each typed character's key (one character, the same for no two) read back as that character, and
+ * the key of datetime's prefix; undefined when the table gives a key that cannot be read back. */
+interface TypedReader {
+  readonly characters: ReadonlyMap<string, string>;
+  readonly prefix: string;
+}
+const typedReaders = new WeakMap<ConfusablesTable, readonly (TypedReader | undefined)[]>();
+
+function typedReadersOf(table: ConfusablesTable): readonly (TypedReader | undefined)[] {
+  const known = typedReaders.get(table);
+  if (known !== undefined) return known;
+  const scratch = { used: 0 };
+  const prefixKeys = keysOf(INVALID_DATETIME, table, scratch)?.keys;
+  const readers = [0, 1, 2].map((kind): TypedReader | undefined => {
+    const characters = new Map<string, string>([[" ", " "]]);
+    for (const character of TYPED_CHARACTERS) {
+      const key = keysOf(character, table, scratch)?.keys[kind];
+      if (key === undefined || [...key].length !== 1 || characters.has(key)) return undefined;
+      characters.set(key, character);
+    }
+    const prefix = prefixKeys?.[kind];
+    return prefix === undefined ? undefined : { characters, prefix };
+  });
+  typedReaders.set(table, readers);
+  return readers;
+}
+
+/** A key read back as typed text, character by character; undefined when a character is no typed character's key. */
+function readBack(key: string, reader: TypedReader): string | undefined {
+  let text = "";
+  for (const character of key) {
+    const typed = reader.characters.get(character);
+    if (typed === undefined) return undefined;
+    text += typed;
+  }
+  return text;
+}
+
+const NUMBER_TEXT = /^(-?)([0-9]+)(?:\.([0-9]+))?(?:e([+-])([0-9]+))?$/;
+const HEX_TEXT = /^0x[0-9a-f]{64}$/;
+const DATETIME_TEXT = /^([0-9]+)-([0-9]+)-([0-9]+)(?: ([0-9]+)(?:hr|:([0-9]+)(?::([0-9]+))?))?$/;
+
+/** The rulings whose typed label could be `text` (each one is checked against its decoded label afterwards). */
+function typedRulings(options: AnswerOptions, text: string): bigint[] {
+  const ruling = (answer: bigint) => (answer >= 0n && answer < MAX_UINT256 ? [answer + 1n] : []);
+  if (options.type === "hash") return HEX_TEXT.test(text) ? ruling(BigInt(text)) : [];
+  if (options.type === "datetime") {
+    const match = DATETIME_TEXT.exec(
+      text.startsWith(INVALID_DATETIME) ? text.slice(INVALID_DATETIME.length + 1) : text,
+    );
+    if (match === null) return [];
+    const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match
+      .slice(1)
+      .map((part) => Number(part ?? 0));
+    const milliseconds = Date.UTC(year, month - 1, day, hour, minute, second);
+    return Number.isFinite(milliseconds) ? ruling(BigInt(milliseconds / 1000)) : [];
+  }
+  if (HEX_TEXT.test(text)) return ruling(BigInt(text));
+  const match = NUMBER_TEXT.exec(text);
+  if (match === null) return [];
+  const [, sign = "", whole = "", fraction = "", exponentSign = "+", exponent = "0"] = match;
+  if (exponent.length > 3) return [];
+  const shift = (options.precision ?? 0) - fraction.length + (exponentSign === "-" ? -1 : 1) * Number(exponent);
+  let magnitude = BigInt(`${whole}${fraction}`);
+  if (shift >= 0) magnitude *= 10n ** BigInt(shift);
+  else if (magnitude % 10n ** BigInt(-shift) === 0n) magnitude /= 10n ** BigInt(-shift);
+  else return [];
+  if (sign === "") return ruling(magnitude);
+  return options.type === "int" && magnitude > 0n ? ruling((1n << 256n) - magnitude) : [];
+}
+
+/**
+ * Typed rulings whose label has the same key as a reserved label (see the module comment), each with that label; the
+ * reserved label's own text is flagged with them. undefined when the table's keys cannot be read back.
+ */
+function typedTwins(
+  options: AnswerOptions,
+  keyed: readonly { text: Text; keys: readonly string[] }[],
+  table: ConfusablesTable,
+  work: { used: number },
+): { reserved: Text; twins: Text[] }[] | undefined {
+  if (!TYPED_TYPES.has(options.type) || options.problem === "invalid-precision") return [];
+  const found: { reserved: Text; twins: Text[] }[] = [];
+  for (const { text, keys } of keyed) {
+    if (text.reserved !== true) continue;
+    const twins: Text[] = [];
+    for (const [kind, key] of keys.entries()) {
+      const reader = typedReadersOf(table)[kind];
+      if (reader === undefined) return undefined;
+      const prefixed = key.startsWith(`${reader.prefix} `);
+      const rest = readBack(prefixed ? key.slice(reader.prefix.length) : key, reader);
+      const back = rest === undefined || !prefixed ? rest : `${INVALID_DATETIME}${rest}`;
+      if (back === undefined) continue;
+      for (const ruling of typedRulings(options, back))
+        for (const display of DISPLAYS) {
+          const label = decodeRuling(options, ruling, display).label;
+          if (label !== undefined && keysOf(label, table, work)?.keys[kind] === key)
+            twins.push({ identity: `ruling ${ruling}`, ruling, text: label });
+        }
+    }
+    if (twins.length > 0) found.push({ reserved: text, twins });
+  }
+  return found;
 }
 
 /** The classification with a table in hand (pure; never throws). */
@@ -234,6 +414,7 @@ function classify(options: AnswerOptions, table: ConfusablesTable): LookAlikeRes
   if (total > LOOK_ALIKE_LIMITS.totalLength) return { every: true, reason: "too-much-text" };
 
   const work = { used: 0 };
+  const compared = [...texts, ...formatterTextsOf(options)];
   const flagged = new Set<Text>();
   const flaggedPositions = new Set<number>();
   const flag = (text: Text) => {
@@ -243,19 +424,20 @@ function classify(options: AnswerOptions, table: ConfusablesTable): LookAlikeRes
   // Key (kind + text) -> the texts that have it.
   const groups = new Map<string, Text[]>();
   const keyed: { text: Text; normalised: string; keys: readonly string[] }[] = [];
-  for (const text of texts) {
-    const forms = keysOf(text.text, table, work);
-    // A text that cannot be compared may look like any other: every ruling shows its number.
-    if (forms === undefined) return { every: true, reason: "too-much-text" };
-    const { normalised, keys } = forms;
-    keyed.push({ text, normalised, keys });
-    keys.forEach((key, kind) => {
-      const id = `${kind}:${key}`;
-      const group = groups.get(id);
-      if (group === undefined) groups.set(id, [text]);
-      else group.push(text);
-    });
-  }
+  for (const text of compared)
+    for (const reading of readingsOf(text.text)) {
+      const forms = keysOf(reading, table, work);
+      // A text that cannot be compared may look like any other: every ruling shows its number.
+      if (forms === undefined) return { every: true, reason: "too-much-text" };
+      const { normalised, keys } = forms;
+      keyed.push({ text, normalised, keys });
+      keys.forEach((key, kind) => {
+        const id = `${kind}:${key}`;
+        const group = groups.get(id);
+        if (group === undefined) groups.set(id, [text]);
+        else group.push(text);
+      });
+    }
   // Multiple-select: an option title with "/" lets two sets of options read the same once joined with " / ".
   if (options.input === "multiple-select")
     for (const { text, normalised } of keyed)
@@ -264,6 +446,15 @@ function classify(options: AnswerOptions, table: ConfusablesTable): LookAlikeRes
 
   for (const group of groups.values())
     if (new Set(group.map((text) => text.identity)).size > 1) for (const text of group) flag(text);
+  for (const text of texts)
+    if (DIRECTION.test(text.text) || RIGHT_TO_LEFT.test(text.text) || NO_GLYPH.test(text.text)) flag(text);
+
+  const twins = typedTwins(options, keyed, table, work);
+  if (twins === undefined) return { every: true, reason: "failed" };
+  for (const { reserved, twins: typed } of twins) {
+    flag(reserved);
+    for (const twin of typed) flag(twin);
+  }
 
   // Multiple-select: a text that reads like a combination of options (parts joined by "/"), each part looked up among
   // the option keys of the same kind; the first part that is no option's key ends the text's check.

@@ -12,8 +12,8 @@ import { realityPrecision } from "./reality-safe-question.ts";
  * (ruling 0 = Refuse to Arbitrate); for the same answer the ruling equals master's and the library's encoding, every
  * type, except a uint with precision 0, which reads the typed number as decimal (M-A3). Rules on top:
  * - Options (answerOptions): reserved keys only as canonical uint256 values (parseRuling); "", "0" and anything else
- *   dropped (M-R2, T04#1); creator titles and reserved labels kept as written (A3). A case file's multiple-select with
- *   more than 255 titles, and a Reality-derived single- or multiple-select with more than 128, offers only Refuse (A1). A uint or int precision counts only as an integer 0..77 (M-A3); without one, a case file's uint has
+ *   dropped (M-R2, T04#1); creator titles and reserved labels kept as written (A3). A case file's single- or multiple-select
+ *   with more than 255 titles, and a Reality-derived one with more than 128, offers only Refuse (A1, D5, C7). A uint or int precision counts only as an integer 0..77 (M-A3); without one, a case file's uint has
  *   precision 18 (A2), a Reality-derived uint and an int 0. Options that offer only Refuse say why (`problem`) and
  *   carry no option or reserved answer.
  * - Encoding (encodeAnswer): single-select position p -> ruling p + 1; multiple-select by position, bit p = option p,
@@ -57,8 +57,9 @@ const ANSWERED_TOO_SOON_RULING = MAX_UINT256;
 /** M-A3: answer + 1 fits in uint256 and stays below the two reserved Reality answers (2^256 - 2 and 2^256 - 1). */
 const MAX_TYPED_ANSWER = MAX_UINT256 - 2n;
 
-/** A1: titles of a case file's multiple-select; bit 254 is the last one an answer sets (M-A2). */
-const MULTIPLE_SELECT_CAP = 255;
+/** A1, D5, C7: titles of a case file's single- or multiple-select; in a multiple-select bit 254 is the last one an
+ * answer sets (M-A2). */
+const CASE_FILE_SELECT_CAP = 255;
 
 /** A1: options of a Reality-derived select (the cap core/reality-safe-question.ts applies to the question). */
 const REALITY_SELECT_CAP = 128;
@@ -296,13 +297,18 @@ function readOptions(rulingOptions: unknown, reality: boolean): AnswerOptions {
 
   const reserved: ReservedAnswer[] = [];
   const dropped: DroppedReserved[] = [];
+  // The rulings already kept: one lookup per key, so the time is linear in the number of keys.
+  const kept = new Set<bigint>();
   if (isPlainObject(reservedValues))
     for (const [key, label] of Object.entries(reservedValues)) {
       const parsed = parseRuling(key);
       if (!parsed.ok) dropped.push({ key, reason: "not-canonical" });
       else if (parsed.ruling === 0n) dropped.push({ key, reason: "refuse-value" });
-      else if (reserved.some((answer) => answer.ruling === parsed.ruling)) dropped.push({ key, reason: "same-ruling" });
-      else reserved.push({ key, label: toText(label), ruling: parsed.ruling });
+      else if (kept.has(parsed.ruling)) dropped.push({ key, reason: "same-ruling" });
+      else {
+        kept.add(parsed.ruling);
+        reserved.push({ key, label: toText(label), ruling: parsed.ruling });
+      }
     }
 
   const result = (input: InputType | null, rest: Pick<AnswerOptions, "problem" | "precision"> = {}): AnswerOptions => ({
@@ -325,7 +331,7 @@ function readOptions(rulingOptions: unknown, reality: boolean): AnswerOptions {
   switch (type) {
     case "single-select":
     case "multiple-select": {
-      const cap = reality ? REALITY_SELECT_CAP : type === "multiple-select" ? MULTIPLE_SELECT_CAP : Infinity;
+      const cap = reality ? REALITY_SELECT_CAP : CASE_FILE_SELECT_CAP;
       if (titles.length > cap) return refuseOnly("too-many-options");
       const ruling = (position: number) =>
         type === "single-select" ? BigInt(position) + 1n : (1n << BigInt(position)) + 1n;
@@ -467,13 +473,28 @@ function decodeAnswer(options: AnswerOptions, ruling: bigint, display: NumberDis
   }
 }
 
+/** Reserved answers by ruling, built once per reserved list (the first answer of a ruling, in list order), so checking
+ * every reserved answer reads the list once. */
+const reservedByRuling = new WeakMap<readonly ReservedAnswer[], ReadonlyMap<bigint, ReservedAnswer>>();
+
+function reservedAnswer(options: AnswerOptions, ruling: unknown): ReservedAnswer | undefined {
+  let byRuling = reservedByRuling.get(options.reserved);
+  if (byRuling === undefined) {
+    const built = new Map<bigint, ReservedAnswer>();
+    for (const answer of options.reserved) if (!built.has(answer.ruling)) built.set(answer.ruling, answer);
+    reservedByRuling.set(options.reserved, built);
+    byRuling = built;
+  }
+  return byRuling.get(ruling as bigint);
+}
+
 /** How a ruling reads for these options (every vote echo, round history, the check dialog). */
 export function decodeRuling(options: AnswerOptions, value: unknown, display: NumberDisplay = "dec"): DecodedRuling {
   const parsed = parseRuling(value);
   if (!parsed.ok) return { kind: "unknown", reason: "not-a-ruling" };
   const { ruling } = parsed;
   if (ruling === 0n) return { kind: "refuse", ruling: 0n, label: REFUSE_LABEL };
-  const reservedLabel = options.reserved.find((answer) => answer.ruling === ruling)?.label;
+  const reservedLabel = reservedAnswer(options, ruling)?.label;
   const reserved = reservedLabel === undefined ? {} : { reservedLabel };
   if (ruling === ANSWERED_TOO_SOON_RULING)
     return { kind: "answered-too-soon", ruling, label: ANSWERED_TOO_SOON_TEXT, ...reserved };
@@ -549,7 +570,7 @@ function build(options: AnswerOptions, input: AnswerInput): Built {
     case "refuse":
       return { ok: true, ruling: 0n, matches: (decoded) => decoded.kind === "refuse" };
     case "reserved": {
-      const answer = options.reserved.find((reserved) => reserved.ruling === input.ruling);
+      const answer = reservedAnswer(options, input.ruling);
       if (!answer) return fail("unknown-reserved");
       return { ok: true, ruling: answer.ruling, matches: (decoded) => reservedLabelOf(decoded) === answer.label };
     }

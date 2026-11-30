@@ -266,6 +266,14 @@ describe("invisible and blank characters: a text with them reads as the text wit
       flagsEveryPlacement(character, false);
     });
 
+  it("reads U+1D159 (musical symbol null notehead, drawn with no ink) as a space, like U+2800", () => {
+    flagsEveryPlacement("\u{1D159}", false);
+    expect(flagged(lookAlikes(single("Yes", "Yes\u{1D159}"), table))).toEqual([1n, 2n]);
+    expect(flagged(lookAlikes(single("Yes", `${REFUSE_LABEL}\u{1D159}`), table))).toEqual([0n, 2n]);
+    // A gap inside a word, not removed.
+    expect(flagged(lookAlikes(single("Yes", "Ye\u{1D159}s"), table))).toEqual([]);
+  });
+
   it("reads tab, line feed, vertical tab, form feed and carriage return as a space", () => {
     for (const character of ["\t", "\n", "\v", "\f", "\r"]) {
       expect(flagged(lookAlikes(single("Yes", `Refuse${character}to Arbitrate`), table))).toEqual([0n, 2n]);
@@ -281,6 +289,201 @@ describe("invisible and blank characters: a text with them reads as the text wit
       rulings: [],
       positions: [],
     });
+  });
+});
+
+describe("vertical tab, form feed, carriage return, line and paragraph separators: read as a space and as nothing (M-B3)", () => {
+  const characters = ["\v", "\f", "\r", "\u2028", "\u2029"];
+
+  it("flags a text that equals another answer or the court's Refuse once such a character is removed", () => {
+    for (const character of characters) {
+      const twin = `Re${character}fuse to Arbitrate / Invalid`;
+      for (const options of [single("Yes", twin), optionsOf({ type: "single-select", titles: ["Yes", twin] }, true)]) {
+        const result = lookAlikes(options, table);
+        expect([JSON.stringify(character), flagged(result)]).toEqual([JSON.stringify(character), [0n, 2n]]);
+        expect(needsNumber(result, 2n)).toBe(true);
+      }
+      expect(flagged(lookAlikes(single("Other", "Yes please", `Yes plea${character}se`), table))).toEqual([2n, 3n]);
+      expect(flagged(lookAlikes(single("Yes", `Sub${character}mit`), table))).toEqual([2n]);
+    }
+  });
+
+  it("still flags a text that equals another answer once such a character is read as a space", () => {
+    for (const character of characters)
+      expect(flagged(lookAlikes(single("Other", "Yes please", `Yes${character}please`), table))).toEqual([2n, 3n]);
+  });
+});
+
+describe("embeddings, overrides and isolates: the order on screen is not the stored order (D-11)", () => {
+  const reversed = (text: string) => [...text].reverse().join("");
+  const starts = ["\u202A", "\u202B", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068"];
+
+  it("numbers a title or reserved label that holds U+202A, U+202B, U+202D, U+202E or U+2066-U+2068", () => {
+    for (const start of starts) {
+      const result = lookAlikes(single("Yes", `${start}No`), table);
+      expect([JSON.stringify(start), flagged(result)]).toEqual([JSON.stringify(start), [2n]]);
+      expect(needsNumber(result, 2n)).toBe(true);
+      expect(needsNumber(result, 1n)).toBe(false);
+    }
+    const twin = `\u202E${reversed(REFUSE_LABEL)}\u202C`;
+    expect(flagged(lookAlikes(single("Yes", twin), table))).toEqual([2n]);
+    expect(flagged(lookAlikes(single("Yes", "\u202EseY\u202C"), table))).toEqual([2n]);
+    expect(flagged(lookAlikes(single("Yes", `\u2067${twin}\u2069`), table))).toEqual([2n]);
+    expect(flagged(lookAlikes(single("Yes", `\u202E${reversed(REFUSE_LABEL)}`), table))).toEqual([2n]);
+    expect(flagged(lookAlikes(single("Yes", "Refuse to Arbitrate / \u202EdilavnI\u202C"), table))).toEqual([2n]);
+    const reserved = optionsOf({ type: "single-select", titles: ["Yes", "No"], reserved: { "7": "\u202EoN\u202C" } });
+    expect(flagged(lookAlikes(reserved, table))).toEqual([7n]);
+    // A multiple-select option: every set with it ticked.
+    const result = lookAlikes(multiple("Red", "\u202EeulB\u202C"), table);
+    expect(result).toEqual({ every: false, rulings: [3n], positions: [1] });
+    expect([2n, 3n, 4n].map((ruling) => needsNumber(result, ruling))).toEqual([false, true, true]);
+  });
+
+  it("keeps the pairs found once the characters are removed, and numbers nothing for their ends alone", () => {
+    expect(flagged(lookAlikes(single("Yes", `\u202D${REFUSE_LABEL}\u202C`), table))).toEqual([0n, 2n]);
+    expect(flagged(lookAlikes(single("Yes", `\u202B${REFUSE_LABEL}\u202C`), table))).toEqual([0n, 2n]);
+    expect(lookAlikes(single("Yes", "No\u202C\u2069"), table)).toEqual({ every: false, rulings: [], positions: [] });
+  });
+});
+
+describe("right-to-left characters: the order on screen may not be the stored order (D-11)", () => {
+  it("numbers a title or reserved label that holds a right-to-left letter or mark or an Arabic number", () => {
+    // U+200F before each part of the Refuse label, in the other order.
+    const marked = "‏Invalid‏ / ‏Refuse to Arbitrate";
+    const result = lookAlikes(single("Yes", marked), table);
+    expect(flagged(result)).toEqual([2n]);
+    expect([needsNumber(result, 1n), needsNumber(result, 2n)]).toEqual([false, true]);
+    expect(flagged(lookAlikes(single("ב 1", "1 ב"), table))).toEqual([1n, 2n]);
+    expect(flagged(lookAlikes(single("Final score 2-1", "Final score ؜1-2"), table))).toEqual([2n]);
+    // A datetime reserved label with U+061C before a day-month-year date.
+    const datetime = optionsOf({ type: "datetime", reserved: { "5": "؜02-01-1970" } });
+    expect(flagged(lookAlikes(datetime, table))).toEqual([5n]);
+    const reserved = optionsOf({ type: "single-select", titles: ["Yes", "No"], reserved: { "7": "לא" } });
+    expect(flagged(lookAlikes(reserved, table))).toEqual([7n]);
+    // One character of each block: Hebrew, Arabic, Arabic-Indic digit, U+061C, Arabic Extended-A, Hebrew and Arabic
+    // presentation forms, U+200F, Cypriot, Rumi digit, Mende Kikakui, Adlam, Arabic mathematical letters.
+    const characters = ["א", "ا", "٠", "؜", "ࢠ", "יִ", "ﷲ", "ﹰ", "ﻼ"];
+    characters.push("‏", "\u{10800}", "\u{10E60}", "\u{1E800}", "\u{1E900}", "\u{1EE00}");
+    for (const character of characters) {
+      const hex = (character.codePointAt(0) as number).toString(16);
+      expect([hex, flagged(lookAlikes(single("Yes", `No ${character}`), table))]).toEqual([hex, [2n]]);
+    }
+    // A multiple-select option: every set with it ticked.
+    const options = lookAlikes(multiple("Red", "בlue"), table);
+    expect(options).toEqual({ every: false, rulings: [3n], positions: [1] });
+    expect([2n, 3n, 4n].map((ruling) => needsNumber(options, ruling))).toEqual([false, true, true]);
+    // Latin with accents, Greek, Cyrillic, CJK and emoji: nothing.
+    const ordinary = single("Café", "Ångström", "Σύμφωνο", "Да");
+    expect(flagged(lookAlikes(ordinary, table))).toEqual([]);
+    expect(flagged(lookAlikes(single("是", "否", "\u{1F44D} Yes", "\u{1F44E} No"), table))).toEqual([]);
+  });
+});
+
+describe("private-use characters, lone surrogates and noncharacters: painted as a box that may look like another", () => {
+  it("numbers a title or reserved label that holds a private-use character, a lone surrogate or a noncharacter", () => {
+    const pairs = [
+      ["", ""],
+      ["\u{F0000}", "\u{10FFFD}"],
+      ["\uD800", "\uDC00"],
+      ["￾", "￿"],
+      ["\u{1FFFE}", "\u{10FFFF}"],
+    ];
+    for (const [a, b] of pairs) {
+      const result = lookAlikes(single("Yes", `Yes${a}`, `Yes${b}`), table);
+      expect([JSON.stringify(a), flagged(result)]).toEqual([JSON.stringify(a), [2n, 3n]]);
+      expect(needsNumber(result, 1n)).toBe(false);
+    }
+    // Lone surrogates written as JSON escapes in a case file.
+    const parsed = JSON.parse('{"type":"single-select","titles":["Yes","Yes\\ud800","Yes\\udc00"]}') as unknown;
+    expect(flagged(lookAlikes(optionsOf(parsed), table))).toEqual([2n, 3n]);
+    const reserved = optionsOf({ type: "single-select", titles: ["Yes", "No"], reserved: { "7": "No" } });
+    expect(flagged(lookAlikes(reserved, table))).toEqual([7n]);
+    // The replacement character has its own glyph: nothing.
+    expect(flagged(lookAlikes(single("Yes�", "No"), table))).toEqual([]);
+  });
+});
+
+describe("labels the court's formatter makes are compared like titles (D-11 (b))", () => {
+  const ATS_KEY = `0x${"F".repeat(64)}`;
+  const HASH = "0x9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+  const labelOf = (options: ReturnType<typeof optionsOf>, ruling: bigint, display?: "dec" | "sci" | "hex") => {
+    const decoded = decodeRuling(options, ruling, display);
+    return "reservedLabel" in decoded && decoded.reservedLabel !== undefined ? decoded.reservedLabel : decoded.label;
+  };
+  const numbered = (options: ReturnType<typeof optionsOf>, rulings: readonly bigint[]) => {
+    const result = lookAlikes(options, table);
+    return rulings.filter((ruling) => needsNumber(result, ruling));
+  };
+
+  it("numbers a case file's bool No or Yes and a reserved answer that reads the same", () => {
+    const yes = optionsOf({ type: "bool", reserved: { "3": "Yes" } });
+    expect([labelOf(yes, 2n), labelOf(yes, 3n)]).toEqual(["Yes", "Yes"]);
+    expect(flagged(lookAlikes(yes, table))).toEqual([2n, 3n]);
+    expect(flagged(lookAlikes(optionsOf({ type: "bool", reserved: { "3": "No" } }), table))).toEqual([1n, 3n]);
+    expect(flagged(lookAlikes(optionsOf({ type: "bool", reserved: { "3": "YES" } }), table))).toEqual([2n, 3n]);
+    expect(lookAlikes(optionsOf({ type: "bool" }), table)).toEqual({ every: false, rulings: [], positions: [] });
+  });
+
+  it("numbers a multiple-select title that reads like an option past the list, and every set with either", () => {
+    const one = multiple("option 2, not in list");
+    expect(labelOf(one, 2n)).toBe(labelOf(one, 3n));
+    expect(lookAlikes(one, table)).toEqual({ every: false, rulings: [2n, 3n], positions: [0, 1] });
+    expect(numbered(one, [1n, 2n, 3n, 4n, 5n])).toEqual([2n, 3n, 4n]);
+    const two = multiple("A", "option 3, not in list");
+    expect(labelOf(two, 3n)).toBe(labelOf(two, 5n));
+    expect(numbered(two, [2n, 3n, 4n, 5n, 6n])).toEqual([3n, 4n, 5n, 6n]);
+    expect(lookAlikes(multiple("A", "option 2"), table)).toEqual({ every: false, rulings: [], positions: [] });
+  });
+
+  it("numbers a typed ruling and a reserved answer whose labels read the same", () => {
+    const uint = optionsOf({ type: "uint", precision: 0, reserved: { "7": "5" } });
+    expect([labelOf(uint, 6n), labelOf(uint, 7n)]).toEqual(["5", "5"]);
+    expect(numbered(uint, [5n, 6n, 7n, 8n])).toEqual([6n, 7n]);
+    const date = optionsOf({ type: "datetime", reserved: { "5": "1970-01-02" } });
+    expect(labelOf(date, 86_401n)).toBe("1970-01-02");
+    expect(numbered(date, [5n, 86_401n, 86_402n])).toEqual([5n, 86_401n]);
+  });
+
+  it("finds the typed twin in every display, type and precision, and through look-alike characters", () => {
+    const cases: [unknown, bigint, bigint][] = [
+      [{ type: "uint", reserved: { "9": "5" } }, 9n, 5n * 10n ** 18n + 1n],
+      [{ type: "uint", precision: 2, reserved: { "9": "0.05" } }, 9n, 6n],
+      [{ type: "uint", precision: 6, reserved: { "9": "1e-6" } }, 9n, 2n],
+      [{ type: "uint", precision: 0, reserved: { "9": `0x${"0".repeat(62)}ff` } }, 9n, 256n],
+      [{ type: "uint", precision: 0, reserved: { "9": "1O" } }, 9n, 11n],
+      [{ type: "uint", precision: 0, reserved: { "9": "\uFF15" } }, 9n, 6n],
+      [{ type: "int", precision: 0, reserved: { "9": "-3" } }, 9n, MAX - 1n],
+      [{ type: "int", precision: 0, reserved: { "9": "12" } }, 9n, 13n],
+      [{ type: "datetime", reserved: { "9": "[Invalid datetime]: 1970-01-01 01hr" } }, 9n, 3_601n],
+      [{ type: "datetime", reserved: { "9": "[Invalid datetime]: 1970-01-01 00:00:05" } }, 9n, 6n],
+      [{ type: "hash", reserved: { "9": HASH } }, 9n, BigInt(HASH) + 1n],
+      [{ type: "hash", reserved: { "9": HASH.toUpperCase().replace("0X", "0x") } }, 9n, BigInt(HASH) + 1n],
+    ];
+    for (const [rulingOptions, reserved, typed] of cases) {
+      const options = optionsOf(rulingOptions);
+      const result = lookAlikes(options, table);
+      expect([rulingOptions, flagged(result)]).toEqual([
+        rulingOptions,
+        [reserved, typed].sort((a, b) => (a < b ? -1 : 1)),
+      ]);
+    }
+  });
+
+  it("numbers nothing for the court's own Answered Too Soon or a reserved label that reads like no typed value", () => {
+    for (const label of ["Answered Too Soon", "Respondi\u00f3 demasiado pronto"])
+      for (const type of ["uint", "int", "datetime", "hash"]) {
+        const options = optionsOf({ type, reserved: { [ATS_KEY]: label } }, true);
+        expect([type, label, lookAlikes(options, table)]).toEqual([
+          type,
+          label,
+          { every: false, rulings: [], positions: [] },
+        ]);
+      }
+    for (const label of ["05", "5.0", "1.50", "Five", "Bad", "0x5", "1970-1-2", "-"])
+      expect([
+        label,
+        flagged(lookAlikes(optionsOf({ type: "uint", precision: 2, reserved: { "9": label } }), table)),
+      ]).toEqual([label, []]);
   });
 });
 
@@ -361,8 +564,11 @@ describe("bounds and failures: never fewer numbers than needed", () => {
   });
 
   it("shows every number when the options hold too many texts or too much text in all", () => {
-    const many = Array.from({ length: LOOK_ALIKE_LIMITS.texts }, (_, index) => `Option ${index}`);
-    const tooMany = lookAlikes(single(...many), table);
+    // A case file's select holds at most 255 titles (A1): the other texts are reserved labels.
+    const many = Object.fromEntries(
+      Array.from({ length: LOOK_ALIKE_LIMITS.texts }, (_, index) => [String(index + 3), `Option ${index}`]),
+    );
+    const tooMany = lookAlikes(optionsOf({ type: "single-select", titles: ["Yes"], reserved: many }), table);
     expect(tooMany).toEqual({ every: true, reason: "too-much-text" });
     expect(needsNumber(tooMany, 1n)).toBe(true);
     const big = Array.from({ length: 20 }, (_, index) => `${index}${"a".repeat(4_000)}`);
@@ -376,7 +582,8 @@ describe("bounds and failures: never fewer numbers than needed", () => {
     const started = performance.now();
     const result = lookAlikes(single(...growing), table);
     expect(performance.now() - started).toBeLessThan(2_000);
-    expect(result).toEqual({ every: false, rulings: [], positions: [] });
+    // Each title holds U+202E: every one shows its number.
+    expect(result).toEqual({ every: false, rulings: [1n, 2n, 3n, 4n], positions: [] });
   });
 
   it(`shows every number once ${LOOK_ALIKE_LIMITS.work} code units of forms are produced, and stays fast`, () => {

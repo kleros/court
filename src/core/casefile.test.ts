@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { getAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answerOptions, encodeAnswer } from "./answer-format.ts";
 import { createCaseFileSession, type CaseFileSession } from "./binding.ts";
 import {
   TAMPER_NOTICE_TITLE,
@@ -853,7 +854,7 @@ describe("loadCaseFile and finishCaseFile: boundary schema (T01#0)", () => {
     expect((options({ type: "single-select", reserved: { "0x1": 2 } }) as { reserved: unknown }).reserved).toEqual({
       "0x1": "2",
     });
-    expect(options({ type: "uint", precision: "x" })).not.toHaveProperty("precision");
+    expect(options({ type: "uint", precision: "x" })).toHaveProperty("precision", "x");
     expect((options({ type: "uint", precision: 18 }) as { precision: unknown }).precision).toBe(18);
   });
 
@@ -866,7 +867,6 @@ describe("loadCaseFile and finishCaseFile: boundary schema (T01#0)", () => {
     const cases: [Record<string, unknown>, CaseFileProblem][] = [
       [{ titles: ["Yes", { toString: 1 }] }, { field: "rulingOptions.titles", problem: "not a list of strings" }],
       [{ reserved: { "0x1": { toString: 1 } } }, { field: "rulingOptions.reserved", problem: "not a string" }],
-      [{ precision: { valueOf: 1, toString: 1 } }, { field: "rulingOptions.precision", problem: "not a number" }],
     ];
     for (const [options, problem] of cases) {
       const file: unknown = JSON.parse(JSON.stringify({ title: "T", rulingOptions: { type: "uint", ...options } }));
@@ -1096,5 +1096,195 @@ describe("the vote panel on a load whose file lists fewer options than the commi
       stored: 3n,
       groups: [{ voteIDs: [0n, 2n], value: { ruling: 3n, source: "search" } }],
     });
+  });
+});
+
+describe("finishCaseFile: a stated precision reaches answerOptions, which judges it (M-A3, D-07)", () => {
+  const MAX = (1n << 256n) - 1n;
+  const finishedOptions = (precision: unknown) => {
+    const file: unknown = JSON.parse(JSON.stringify({ title: "T", rulingOptions: { type: "uint", precision } }));
+    const finished = finishCaseFile(file);
+    expect(finished.fallback).toBeUndefined();
+    return (finished.caseFile as { rulingOptions: Record<string, unknown> }).rulingOptions;
+  };
+
+  it("keeps a precision answerOptions cannot read; the vote form then offers only Refuse", () => {
+    const unreadable: unknown[] = [
+      "banana",
+      "N/A",
+      "Infinity",
+      "1e999",
+      "",
+      {},
+      [1, 2],
+      [5],
+      { valueOf: 1, toString: 1 },
+      -1,
+      78,
+    ];
+    for (const precision of unreadable) {
+      const rulingOptions = finishedOptions(precision);
+      expect(rulingOptions.precision).toEqual(precision);
+      const options = answerOptions(rulingOptions, { reality: false });
+      expect([precision, options]).toMatchObject([
+        precision,
+        { input: null, problem: "invalid-precision", options: [], reserved: [] },
+      ]);
+      expect(encodeAnswer(options, { kind: "number", text: "1" }, MAX)).toEqual({ ok: false, error: "not-offered" });
+    }
+  });
+
+  it("keeps a readable precision as stated; absent and null stay 18 decimals (A2)", () => {
+    expect(answerOptions(finishedOptions(6), { reality: false })).toMatchObject({ input: "uint", precision: 6 });
+    expect(answerOptions(finishedOptions("6"), { reality: false })).toMatchObject({ input: "uint", precision: 6 });
+    expect(answerOptions(finishedOptions(null), { reality: false })).toMatchObject({ input: "uint", precision: 18 });
+    expect(answerOptions(finishedOptions(undefined), { reality: false })).toMatchObject({
+      input: "uint",
+      precision: 18,
+    });
+  });
+
+  it("on the load path: a case file stating an unreadable precision loads, and offers only Refuse", async () => {
+    const body = { title: "T", rulingOptions: { type: "uint", precision: "banana" } };
+    const { config, session } = world({ files: { [gateway(CREATION_URI)]: { body } } });
+    const loaded = await loadCaseFile(config, session, request());
+    expect(loaded).toMatchObject({ status: "verified", problems: [] });
+    expect(loaded.fallback).toBeUndefined();
+    const { rulingOptions } = loaded.caseFile as { rulingOptions: unknown };
+    expect(answerOptions(rulingOptions, { reality: false })).toMatchObject({
+      input: null,
+      problem: "invalid-precision",
+    });
+  });
+
+  it("loads a ruled dispute stating a precision beyond number range the same way, fresh and cached", async () => {
+    for (const precision of ["1e999", "-1e999"]) {
+      const text = `{"title":"T","rulingOptions":{"type":"uint","precision":${precision}}}`;
+      const storage = memoryStorage();
+      for (const load of [1, 2]) {
+        const { config, session } = world({ storage, files: { [gateway(CREATION_URI)]: { body: text, text: true } } });
+        const loaded = await loadCaseFile(config, session, request({ ruled: true }));
+        const { rulingOptions } = loaded.caseFile as { rulingOptions: unknown };
+        expect([precision, load, loaded.status, loaded.fromCache, loaded.fallback, loaded.problems]).toEqual([
+          precision,
+          load,
+          "verified",
+          load === 2,
+          undefined,
+          [],
+        ]);
+        expect([precision, load, answerOptions(rulingOptions, { reality: false })]).toMatchObject([
+          precision,
+          load,
+          { input: null, problem: "invalid-precision", options: [], reserved: [] },
+        ]);
+      }
+    }
+  });
+});
+
+describe("finishCaseFile: ruling options holding lists, one result at every depth (T01#0)", () => {
+  /** `inner` wrapped in `depth` lists, built in a loop (never handed to a printer). */
+  const nested = (depth: number, inner: unknown) => {
+    let value = inner;
+    for (let level = 0; level < depth; level++) value = [value];
+    return value;
+  };
+  const outcome = (rulingOptions: unknown) => {
+    const { fallback, problems } = finishCaseFile({ title: "T", rulingOptions });
+    return { fallback, problems };
+  };
+
+  it("gives the flagged fallback for a title or a reserved label that is a list, shallow or deep", () => {
+    for (const depth of [1, 3, 100_000]) {
+      expect([depth, outcome({ type: "single-select", titles: [nested(depth, "Yes"), "No"] })]).toEqual([
+        depth,
+        { fallback: "schema", problems: [{ field: "rulingOptions.titles", problem: "not a list of strings" }] },
+      ]);
+      expect([
+        depth,
+        outcome({ type: "single-select", titles: ["Yes"], reserved: { "3": nested(depth, "x") } }),
+      ]).toEqual([
+        depth,
+        { fallback: "schema", problems: [{ field: "rulingOptions.reserved", problem: "not a string" }] },
+      ]);
+    }
+  });
+
+  it("keeps a precision that is a list, shallow or deep, and answerOptions offers only Refuse", () => {
+    for (const depth of [1, 3, 100_000]) {
+      const finished = finishCaseFile({ title: "T", rulingOptions: { type: "uint", precision: nested(depth, 5) } });
+      expect([depth, finished.fallback]).toEqual([depth, undefined]);
+      const { rulingOptions } = finished.caseFile as { rulingOptions: unknown };
+      expect([depth, answerOptions(rulingOptions, { reality: false }).problem]).toEqual([depth, "invalid-precision"]);
+    }
+  });
+
+  it("loads a ruled dispute whose precision is a list the same way at every depth, cached or not", async () => {
+    for (const depth of [1, 3, 100_000]) {
+      const text = `{"title":"T","rulingOptions":{"type":"uint","precision":${"[".repeat(depth)}5${"]".repeat(depth)}}}`;
+      const storage = memoryStorage();
+      for (const load of [1, 2]) {
+        const { config, session } = world({ storage, files: { [gateway(CREATION_URI)]: { body: text, text: true } } });
+        const loaded = await loadCaseFile(config, session, request({ ruled: true }));
+        const { rulingOptions } = loaded.caseFile as { rulingOptions: unknown };
+        expect([depth, load, loaded.status, loaded.fallback, loaded.problems]).toEqual([
+          depth,
+          load,
+          "verified",
+          undefined,
+          [],
+        ]);
+        expect([depth, load, answerOptions(rulingOptions, { reality: false }).problem]).toEqual([
+          depth,
+          load,
+          "invalid-precision",
+        ]);
+      }
+    }
+  });
+});
+
+describe("loadCaseFile: realityQuestion comes only from the Reality derivation (T15#2)", () => {
+  const KEY = `@@kleros/court/case-file/v1/1/${KL.toLowerCase()}/7`;
+  const OWN = {
+    status: "unresolvable",
+    reason: "missing-outcomes",
+    divergent: false,
+    title: "From the file",
+  };
+  const files = { [gateway(CREATION_URI)]: { body: { ...CASE, realityQuestion: OWN } } };
+
+  it("drops a non-registry file's own realityQuestion, fresh, cached, and from a cache entry that holds one", async () => {
+    const fresh = world({ files });
+    const loaded = await loadCaseFile(fresh.config, fresh.session, request());
+    expect(loaded).toMatchObject({ status: "verified", caseFile: CASE_LOADED, problems: [] });
+    expect(loaded.reality).toBeUndefined();
+    expect(loaded.caseFile).not.toHaveProperty("realityQuestion");
+
+    const storage = memoryStorage();
+    const first = world({ files, storage });
+    expect((await loadCaseFile(first.config, first.session, request({ ruled: true }))).caseFile).not.toHaveProperty(
+      "realityQuestion",
+    );
+    const entry = JSON.parse(storage.items.get(KEY) as string) as { file: Record<string, unknown> };
+    expect(entry.file).not.toHaveProperty("realityQuestion");
+    storage.items.set(KEY, JSON.stringify({ ...entry, file: { ...entry.file, realityQuestion: OWN } }));
+    const second = world({ storage });
+    const cached = await loadCaseFile(second.config, second.session, request({ ruled: true }));
+    expect(cached).toMatchObject({ fromCache: true, caseFile: CASE_LOADED });
+    expect(cached.caseFile).not.toHaveProperty("realityQuestion");
+  });
+
+  it("drops it from a non-registry file returned with a script step and from a card load", async () => {
+    const body = { ...CASE, realityQuestion: OWN, dynamicScriptURI: `/ipfs/${SCRIPT_CID}` };
+    const scripted = world({ files: { [gateway(CREATION_URI)]: { body } } });
+    const withScript = await loadCaseFile(scripted.config, scripted.session, request());
+    expect(withScript.script).toBeDefined();
+    expect(withScript.caseFile).not.toHaveProperty("realityQuestion");
+    const card = world({ files });
+    expect((await loadCaseFile(card.config, card.session, request({ context: "card" }))).caseFile).not.toHaveProperty(
+      "realityQuestion",
+    );
   });
 });
