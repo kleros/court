@@ -53,13 +53,40 @@ describe("parseRuling", () => {
       "abc",
       "0x",
       "0X3",
+      "+1",
       "+3",
       "1e3",
+      "00 2",
+      "\u0663",
       `0x${"0".repeat(65)}`,
-      "0".repeat(79),
     ];
     for (const value of [...refused, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, -1n, MAX + 1n, null, undefined, {}, []])
       expect(parseRuling(value)).toEqual({ ok: false, error: "not-canonical" });
+  });
+
+  it("reads decimal text with any number of leading zeros as the value of the digits after them", () => {
+    expect(parseRuling(`${"0".repeat(78)}5`)).toEqual({ ok: true, ruling: 5n });
+    expect(parseRuling(`0${MAX}`)).toEqual({ ok: true, ruling: MAX });
+    expect(parseRuling(`${"0".repeat(200)}${MAX}`)).toEqual({ ok: true, ruling: MAX });
+    expect(parseRuling("0".repeat(79))).toEqual({ ok: true, ruling: 0n });
+    expect(parseRuling("000")).toEqual({ ok: true, ruling: 0n });
+    expect(parseRuling("0")).toEqual({ ok: true, ruling: 0n });
+  });
+
+  it("refuses more than 78 digits after the leading zeros, and a value of 2^256 or more", () => {
+    for (const value of ["1".repeat(79), `00${1n << 256n}`, `${"0".repeat(5)}${"9".repeat(78)}`, `0${"1".repeat(79)}`])
+      expect(parseRuling(value)).toEqual({ ok: false, error: "not-canonical" });
+  });
+
+  it("reads 100,000 leading zeros in one pass over the text", () => {
+    const zeros = "0".repeat(100_000);
+    const started = performance.now();
+    expect(parseRuling(`${zeros}1`)).toEqual({ ok: true, ruling: 1n });
+    expect(parseRuling(zeros)).toEqual({ ok: true, ruling: 0n });
+    expect(parseRuling(`${zeros}${"1".repeat(79)}`)).toEqual({ ok: false, error: "not-canonical" });
+    expect(parseRuling(`${zeros}1x`)).toEqual({ ok: false, error: "not-canonical" });
+    expect(parseRuling(`${zeros}x`)).toEqual({ ok: false, error: "not-canonical" });
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 
@@ -105,6 +132,35 @@ describe("answerOptions", () => {
       "00": "refuse-value",
       "0x0": "refuse-value",
     });
+  });
+
+  it("keeps a reserved key written with leading zeros past 78 characters as the value it denotes (M-R2)", () => {
+    const long5 = `${"0".repeat(78)}5`;
+    const longMax = `0${MAX}`;
+    const options = caseFile({
+      type: "single-select",
+      titles: ["No", "Yes"],
+      reserved: {
+        [long5]: "Five",
+        "0x5": "Again",
+        [longMax]: "Too soon",
+        ["0".repeat(79)]: "Zero",
+        ["1".repeat(79)]: "x",
+      },
+    });
+    expect(options.reserved).toEqual([
+      { key: long5, label: "Five", ruling: 5n },
+      { key: longMax, label: "Too soon", ruling: MAX },
+    ]);
+    expect(options.dropped).toEqual([
+      { key: "0x5", reason: "same-ruling" },
+      { key: "0".repeat(79), reason: "refuse-value" },
+      { key: "1".repeat(79), reason: "not-canonical" },
+    ]);
+    const later = caseFile({ type: "single-select", titles: ["No"], reserved: { "05": "First", [long5]: "Second" } });
+    expect(later.reserved).toEqual([{ key: "05", label: "First", ruling: 5n }]);
+    expect(later.dropped).toEqual([{ key: long5, reason: "same-ruling" }]);
+    expect(encodeAnswer(options, { kind: "reserved", ruling: 5n }, 5n)).toMatchObject({ ok: true, ruling: 5n });
   });
 
   it("keeps creator titles and reserved labels exactly as written (A3)", () => {
@@ -668,5 +724,27 @@ describe("answer formats return values for any input", () => {
     ];
     for (const [options, input] of inputs)
       expect(encodeAnswer(options, input as AnswerInput, MAX)).toEqual({ ok: false, error: "invalid-input" });
+  });
+});
+
+describe("decimal trim: linear, same results", () => {
+  it("refuses 2,000,000 fraction zeros then a 1 at precision 18, within the test timeout", () => {
+    const options = answerOptions({ type: "uint", precision: 18 }, { reality: false });
+    expect(encodeAnswer(options, { kind: "number", text: `0.${"0".repeat(2_000_000)}1` }, MAX)).toEqual({
+      ok: false,
+      error: "too-many-decimals",
+    });
+  });
+
+  it("keeps trailing-zero handling: 1.500 at precision 3 is 1.5, 2.000 is 2", () => {
+    const options = answerOptions({ type: "uint", precision: 3 }, { reality: false });
+    expect(encodeAnswer(options, { kind: "number", text: "1.500" }, MAX)).toMatchObject({
+      ok: true,
+      ruling: 1501n,
+      decoded: { value: "1.5" },
+    });
+    expect(encodeAnswer(options, { kind: "number", text: "2.000" }, MAX)).toMatchObject({ ok: true, ruling: 2001n });
+    expect(decodeRuling(options, 1_000_001n, "sci")).toMatchObject({ label: "1000" });
+    expect(decodeRuling(options, 1_200_001n, "sci")).toMatchObject({ label: "1200" });
   });
 });

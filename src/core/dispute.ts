@@ -1,4 +1,5 @@
 import { isAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem";
+import { gnosis, gnosisChiado, mainnet, sepolia } from "viem/chains";
 import { klerosLiquidAbi } from "./abis.ts";
 import type { CourtChainId } from "./chains.ts";
 import { readClient } from "./client.ts";
@@ -7,9 +8,11 @@ import type { Subcourt } from "./courts.ts";
 
 /**
  * A dispute, its rounds and its votes, read from KlerosLiquid (xKlerosLiquid on Gnosis) one eth_call per read as
- * master reads them (drizzle cacheCall of disputes, getDispute, currentRuling, getVote, getVoteCounter), and the
- * period deadline and Pass Period rule master computes from them, as pure functions. No event-log reads. Amounts are
- * wei, times are seconds (bigint) except where a name says ms; the period is a number (master compares strings).
+ * master reads them (drizzle cacheCall of disputes, getDispute, currentRuling, getVote, getVoteCounter), except an
+ * account's vote slots, which are read in Multicall3 bundles at one block (D-15); and the period deadline and Pass
+ * Period rule master computes from them, as pure functions. No event-log reads. Amounts are wei, times are seconds
+ * (bigint) except where a name says ms; the period is a number (master compares strings). `at.blockNumber` reads at
+ * that block (core/vote-state.ts reads a dispute, its rounds, its court and the slots at one block); absent = latest.
  *
  * Exports and the screens that use them (spec):
  * - Period: every period branch: My Cases tabs (06.1.4), case card period block (06.2.5), case header (06.4),
@@ -26,8 +29,8 @@ import type { Subcourt } from "./courts.ts";
  *   by on-chain choice (06.10.5).
  * - readAccountVoteSlots (S-A5 / D-15): the account's vote slots from the chain: vote panel drawn or not, vote IDs,
  *   committed, voted, and "success only when every slot is cast" (06.11, 07.1) with "current"; header PNK Locked
- *   (06.4.1) with "all". Whether the case page uses it or re-reads the subgraph (L2 readDraws) is a product decision;
- *   the list screens keep L2 readDraws.
+ *   (06.4.1) with "all"; core/vote-state.ts readVoteState (D-15: the vote panel's seats, re-read when drawing
+ *   completes, at each period change and right before a commit or vote is sent). The list screens keep L2 readDraws.
  * - readVoteCounter: round history vote counts (06.10.4); gated as master gates it, so a call that would revert is
  *   never sent.
  * - isRoundTallyFinal: round history "<cast> of <drawn> votes cast" (06.10.4).
@@ -105,13 +108,19 @@ export interface VoteCounter {
 
 /** KlerosLiquid.disputes(id). An id past the last dispute reverts (public array getter), so this rejects; master's
  * case page shows its 404 on any rejection of this call (case.js:41-54, :127-129). */
-export async function readDispute(config: CourtConfig, chainId: CourtChainId, disputeId: bigint): Promise<Dispute> {
+export async function readDispute(
+  config: CourtConfig,
+  chainId: CourtChainId,
+  disputeId: bigint,
+  at: { readonly blockNumber?: bigint } = {},
+): Promise<Dispute> {
   const [subcourtID, arbitrated, numberOfChoices, period, lastPeriodChange, drawsInRound, commitsInRound, ruled] =
     await readClient(config, chainId).readContract({
       address: contractAddress(config, chainId, "klerosLiquid"),
       abi: klerosLiquidAbi,
       functionName: "disputes",
       args: [disputeId],
+      blockNumber: at.blockNumber,
     });
   return { subcourtID, arbitrated, numberOfChoices, period, lastPeriodChange, drawsInRound, commitsInRound, ruled };
 }
@@ -121,6 +130,7 @@ export async function readDisputeRounds(
   config: CourtConfig,
   chainId: CourtChainId,
   disputeId: bigint,
+  at: { readonly blockNumber?: bigint } = {},
 ): Promise<DisputeRounds> {
   const [
     votesLengths,
@@ -134,6 +144,7 @@ export async function readDisputeRounds(
     abi: klerosLiquidAbi,
     functionName: "getDispute",
     args: [disputeId],
+    blockNumber: at.blockNumber,
   });
   return {
     votesLengths,
@@ -177,15 +188,24 @@ export async function readVote(
   return { account, commit, choice, voted };
 }
 
+/** D-15: Multicall3 per court chain, from viem's chain definitions (the read client carries no chain). */
+const MULTICALL3: Readonly<Record<CourtChainId, Address>> = {
+  1: mainnet.contracts.multicall3.address,
+  100: gnosis.contracts.multicall3.address,
+  10200: gnosisChiado.contracts.multicall3.address,
+  11155111: sepolia.contracts.multicall3.address,
+};
+
 /**
  * S-A5 / D-15: every slot `account` holds in the dispute, read from the chain: getVote(id, appeal, voteID) for every
  * slot of the chosen rounds, kept where the slot's account is `account` (any letter case). `votesLengths` is
  * readDisputeRounds' list; `"current"` reads its last round only (the vote panel), `"all"` every round (PNK Locked).
  *
- * - Cost: one eth_call per slot read, all sent at once (no multicall, no event logs): votesLengths[last] for
- *   "current", the sum of votesLengths for "all"; every re-read costs the same again.
- * - All or nothing: any failed getVote rejects the whole read. A shorter list is never returned (S-A5: every slot or
- *   none).
+ * - Cost: the getVote reads go out in Multicall3 aggregate3 bundles (viem multicall, its default chunk of 1024 bytes
+ *   of calldata = 10 getVote reads per eth_call), every chunk at one block: `at.blockNumber`, else one eth_blockNumber
+ *   first. votesLengths[last] reads for "current", the sum of votesLengths for "all"; every re-read costs the same.
+ * - All or nothing: any failed getVote or chunk rejects the whole read. A shorter list is never returned (S-A5: every
+ *   slot or none).
  * - Complete only once drawing is: in the evidence period a current-round slot past disputes(id).drawsInRound
  *   still holds the zero address. Once the dispute has left the evidence period every slot is drawn
  *   (KlerosLiquid.sol:420).
@@ -200,19 +220,50 @@ export async function readAccountVoteSlots(
   account: Address,
   votesLengths: readonly bigint[],
   rounds: "current" | "all",
+  at: { readonly blockNumber?: bigint } = {},
 ): Promise<VoteSlot[]> {
   if (!isAddress(account, { strict: false })) throw new Error(`Not an address: ${account}`);
   if (isAddressEqual(account, zeroAddress)) return [];
   const first = rounds === "current" ? votesLengths.length - 1 : 0;
-  const reads: Promise<VoteSlot>[] = [];
-  votesLengths.forEach((slots, round) => {
+  const slots: { appeal: bigint; voteID: bigint }[] = [];
+  votesLengths.forEach((count, round) => {
     if (round < first) return;
-    const appeal = BigInt(round);
-    for (let voteID = 0n; voteID < slots; voteID++)
-      reads.push(readVote(config, chainId, disputeId, appeal, voteID).then((vote) => ({ appeal, voteID, ...vote })));
+    for (let voteID = 0n; voteID < count; voteID++) slots.push({ appeal: BigInt(round), voteID });
   });
-  const slots = await Promise.all(reads);
-  return slots.filter((slot) => isAddressEqual(slot.account, account));
+  const votes = await readSlotVotes(config, chainId, disputeId, slots, at);
+  return votes.filter((slot) => isAddressEqual(slot.account, account));
+}
+
+/**
+ * getVote of each listed slot, in list order, in Multicall3 bundles at one block (`at.blockNumber`, else the latest
+ * block number read first, uncached). Any failed read or chunk rejects the whole read. Used by readAccountVoteSlots
+ * and by core/vote.ts's seat re-reads after a commit or vote is sent (the done check). Exported, and re-exported by
+ * core/index.ts with the rest of this module.
+ */
+export async function readSlotVotes(
+  config: CourtConfig,
+  chainId: CourtChainId,
+  disputeId: bigint,
+  slots: readonly { readonly appeal: bigint; readonly voteID: bigint }[],
+  at: { readonly blockNumber?: bigint } = {},
+): Promise<VoteSlot[]> {
+  if (slots.length === 0) return [];
+  const client = readClient(config, chainId);
+  const address = contractAddress(config, chainId, "klerosLiquid");
+  const blockNumber = at.blockNumber ?? (await client.getBlockNumber({ cacheTime: 0 }));
+  const results = await client.multicall({
+    contracts: slots.map(
+      ({ appeal, voteID }) =>
+        ({ address, abi: klerosLiquidAbi, functionName: "getVote", args: [disputeId, appeal, voteID] }) as const,
+    ),
+    allowFailure: false,
+    blockNumber,
+    multicallAddress: MULTICALL3[chainId],
+  });
+  return results.map(([account, commit, choice, voted], index) => {
+    const { appeal, voteID } = slots[index] as { appeal: bigint; voteID: bigint };
+    return { appeal, voteID, account, commit, choice, voted };
+  });
 }
 
 /** Master's MAX_TALLYABLE_CHOICES (case-round-history.js:32-38): getVoteCounter allocates numberOfChoices + 1

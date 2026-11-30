@@ -13,7 +13,16 @@ import {
   readVoteCounter,
   showPassPeriod,
 } from "./dispute.ts";
-import { addresses, calldata, fixtureConfig, words, type Answer, type Word } from "./testing/rpc-fixture.ts";
+import {
+  MULTICALL3,
+  addresses,
+  calldata,
+  fixtureConfig,
+  words,
+  type Answer,
+  type Call,
+  type Word,
+} from "./testing/rpc-fixture.ts";
 
 const E18 = 10n ** 18n;
 const MAX_UINT = 2n ** 256n - 1n;
@@ -168,7 +177,18 @@ describe("readVote", () => {
   });
 });
 
+/** The getVote reads a slot read carried, in order, across its Multicall3 bundles. */
+const innerReads = (calls: readonly Call[]) => calls.flatMap((call) => call.inner ?? []);
+const bundles = (calls: readonly Call[]) => calls.filter((call) => call.inner !== undefined);
+const getVoteData = (id: bigint, appeal: number, voteIDs: readonly number[]) =>
+  voteIDs.map((voteID) => ({
+    to: addresses[1].klerosLiquid,
+    data: calldata("getVote(uint256,uint256,uint256)", id, appeal, voteID),
+  }));
+
 describe("readAccountVoteSlots", () => {
+  // D-15 (L5a): the getVote reads go out in Multicall3 aggregate3 bundles at one block instead of one eth_call per
+  // slot (L3a); the call counts below changed for that reason only, the decoded slots are the same.
   // Dispute 456, rounds of 3 and 7 slots. Round 1 is the current round, still drawing: slots 4-6 hold the zero
   // address (drawJurors fills slots in order, KlerosLiquid.sol:478-504).
   const id = 456n;
@@ -190,24 +210,37 @@ describe("readAccountVoteSlots", () => {
     { appeal: 1n, voteID: 3n, account: getAddress(alice), commit: zeroCommit, choice: 0n, voted: false },
   ];
 
-  it('"current" reads every slot of the last round once and keeps the account\'s, in vote ID order', async () => {
-    const { config, calls } = fixtureConfig(answers);
+  it('"current" reads every slot of the last round once, in one bundle at one block, and keeps the account\'s', async () => {
+    const { config, calls } = fixtureConfig(answers, { blockNumber: 0x1234n });
     expect(await readAccountVoteSlots(config, 1, id, alice, votesLengths, "current")).toEqual(alicesCurrent);
-    expect(calls).toHaveLength(7);
-    expect(calls.map((call) => call.data)).toEqual(
-      [0, 1, 2, 3, 4, 5, 6].map((voteID) => calldata("getVote(uint256,uint256,uint256)", id, 1, voteID)),
-    );
-    expect(
-      calls.every((call) => call.method === "eth_call" && call.to?.toLowerCase() === addresses[1].klerosLiquid),
-    ).toBe(true);
+    expect(calls.map((call) => call.method)).toEqual(["eth_blockNumber", "eth_call"]);
+    expect(calls[1]).toMatchObject({ to: MULTICALL3, block: "0x1234" });
+    expect(innerReads(calls)).toEqual(getVoteData(id, 1, [0, 1, 2, 3, 4, 5, 6]));
   });
 
-  it("sends one getVote per slot of a 63-slot round", async () => {
+  it("reads a 63-slot round in 7 bundles of at most 10 getVote reads, every bundle at the same block", async () => {
     const big = Array.from({ length: 63 }, (_, voteID) => voteAnswer(id, 2, voteID, voteID % 20 === 7 ? alice : bob));
-    const { config, calls } = fixtureConfig(big);
+    const { config, calls } = fixtureConfig(big, { blockNumber: 0x99n });
     const slots = await readAccountVoteSlots(config, 1, id, alice, [3n, 7n, 63n], "current");
     expect(slots.map((slot) => slot.voteID)).toEqual([7n, 27n, 47n]);
-    expect(calls).toHaveLength(63);
+    expect(calls.filter((call) => call.method === "eth_blockNumber")).toHaveLength(1);
+    expect(bundles(calls).map((call) => call.inner?.length)).toEqual([10, 10, 10, 10, 10, 10, 3]);
+    expect(bundles(calls).every((call) => call.block === "0x99")).toBe(true);
+    expect(innerReads(calls)).toEqual(
+      getVoteData(
+        id,
+        2,
+        Array.from({ length: 63 }, (_, voteID) => voteID),
+      ),
+    );
+  });
+
+  it("reads at the block it is given, with no block number request", async () => {
+    const { config, calls } = fixtureConfig(answers);
+    expect(await readAccountVoteSlots(config, 1, id, alice, votesLengths, "current", { blockNumber: 77n })).toEqual(
+      alicesCurrent,
+    );
+    expect(calls.map((call) => [call.method, call.block])).toEqual([["eth_call", "0x4d"]]);
   });
 
   it('"all" reads every slot of every round: the sum of votesLengths', async () => {
@@ -217,7 +250,7 @@ describe("readAccountVoteSlots", () => {
       { appeal: 0n, voteID: 2n, account: getAddress(alice), commit: zeroCommit, choice: 2n, voted: true },
       ...alicesCurrent,
     ]);
-    expect(calls).toHaveLength(10);
+    expect(innerReads(calls)).toEqual([...getVoteData(id, 0, [0, 1, 2]), ...getVoteData(id, 1, [0, 1, 2, 3, 4, 5, 6])]);
   });
 
   it("matches the account in any letter case", async () => {
@@ -243,7 +276,7 @@ describe("readAccountVoteSlots", () => {
     expect(
       await readAccountVoteSlots(config, 1, id, "0x00000000000000000000000000000000000d0d0e", votesLengths, "all"),
     ).toEqual([]);
-    expect(calls).toHaveLength(20);
+    expect(innerReads(calls)).toHaveLength(20);
   });
 
   it("never matches the zero address (undrawn slots hold it) and sends nothing for it", async () => {
@@ -266,6 +299,13 @@ describe("readAccountVoteSlots", () => {
     );
     const { config } = fixtureConfig(withoutSlot5);
     await expect(readAccountVoteSlots(config, 1, id, alice, votesLengths, "current")).rejects.toThrow();
+  });
+
+  it("rejects as a whole when one bundle fails, though the other bundles answered", async () => {
+    const big = Array.from({ length: 63 }, (_, voteID) => voteAnswer(id, 2, voteID, alice));
+    const { config, calls } = fixtureConfig(big, { failAggregate: (index) => index === 3 });
+    await expect(readAccountVoteSlots(config, 1, id, alice, [3n, 7n, 63n], "current")).rejects.toThrow();
+    expect(bundles(calls)).toHaveLength(7);
   });
 });
 

@@ -12,7 +12,8 @@ import { contractAddress, type CourtConfig } from "./config.ts";
  *
  * Exports and the screens that use them (spec):
  * - readCourtParams: court card Coherence Reward feeForJuror (05.2); stake modal minStake (05.4); Join Court
- *   footer minStake, alpha, hiddenVotes, feeForJuror (05.3); Court Details parent walk (05.5).
+ *   footer minStake, alpha, hiddenVotes, feeForJuror (05.3); Court Details parent walk (05.5); the vote panel's
+ *   hiddenVotes of the dispute's current court (core/vote-state.ts, 07).
  * - readSubcourt: Join Court children per selected level (05.3); later the case page timesPerPeriod deadlines
  *   (04.5, 06, 07).
  * - readPolicyUri: the court name on the court card (05.2), stake modal (05.4), dashboard Courts card (04.4),
@@ -48,11 +49,12 @@ export interface Subcourt {
   readonly timesPerPeriod: readonly [bigint, bigint, bigint, bigint];
 }
 
-/** KlerosLiquid.courts(id) alone. */
+/** KlerosLiquid.courts(id) alone; at `at.blockNumber` when given (core/vote-state.ts), else latest. */
 export async function readCourtParams(
   config: CourtConfig,
   chainId: CourtChainId,
   courtId: bigint,
+  at: { readonly blockNumber?: bigint } = {},
 ): Promise<CourtParams> {
   const [parent, hiddenVotes, minStake, alpha, feeForJuror, jurorsForCourtJump] = await readClient(
     config,
@@ -62,6 +64,7 @@ export async function readCourtParams(
     abi: klerosLiquidAbi,
     functionName: "courts",
     args: [courtId],
+    blockNumber: at.blockNumber,
   });
   return { parent, hiddenVotes, minStake, alpha, feeForJuror, jurorsForCourtJump };
 }

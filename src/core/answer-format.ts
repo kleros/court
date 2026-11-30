@@ -229,13 +229,32 @@ const toText = (value: unknown): string => {
   }
 };
 
-const DECIMAL_RULING = /^[0-9]{1,78}$/;
 const HEX_RULING = /^0x[0-9a-fA-F]{1,64}$/;
+
+/** Decimal digits of 2^256 - 1. */
+const MAX_DECIMAL_DIGITS = 78;
+
+/**
+ * Decimal text as its value: one or more ASCII digits, any number of leading zeros, then at most 78 digits (one digit
+ * stays, so "000" is 0). One pass over the text; undefined for anything else.
+ */
+function decimalRuling(text: string): bigint | undefined {
+  let start = 0;
+  while (start < text.length - 1 && text.charCodeAt(start) === 0x30) start++;
+  if (text.length === 0 || text.length - start > MAX_DECIMAL_DIGITS) return undefined;
+  for (let index = start; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code < 0x30 || code > 0x39) return undefined;
+  }
+  return BigInt(text.slice(start));
+}
 
 /**
  * A ruling or reserved key as a canonical uint256 value (M-R2, M-R3): a bigint or a safe non-negative integer number
- * in range, decimal digits (1 to 78, leading zeros allowed) or 0x followed by 1 to 64 hex digits, below 2^256. So
- * "0x03", "03" and "3" are the same value; "", " 2", "2.5", "-1", "abc", "0X3" and 65 hex digits are not values.
+ * in range, decimal text or 0x followed by 1 to 64 hex digits, below 2^256. Decimal text is one or more ASCII digits:
+ * any number of leading zeros, then at most 78 digits (one digit stays, so "000" is 0). So "0x03", "03", "3" and "3"
+ * after 100 zeros are the same value; "", " 2", "2.5", "-1", "+1", "1e3", "abc", "0X3", "0x", 65 hex digits and 79
+ * digits after the leading zeros are not values. Time is linear in the text's length.
  */
 export function parseRuling(
   value: unknown,
@@ -243,7 +262,7 @@ export function parseRuling(
   let ruling: bigint | undefined;
   if (typeof value === "bigint") ruling = value;
   else if (typeof value === "number") ruling = Number.isSafeInteger(value) ? BigInt(value) : undefined;
-  else if (typeof value === "string" && (DECIMAL_RULING.test(value) || HEX_RULING.test(value))) ruling = BigInt(value);
+  else if (typeof value === "string") ruling = HEX_RULING.test(value) ? BigInt(value) : decimalRuling(value);
   return ruling !== undefined && ruling >= 0n && ruling <= MAX_UINT256
     ? { ok: true, ruling }
     : { ok: false, error: "not-canonical" };
@@ -331,12 +350,19 @@ const pad2 = (n: number) => `0${n}`.slice(-2);
 
 const hex32 = (value: bigint) => `0x${value.toString(16).padStart(64, "0")}`;
 
+/** `text` without its trailing "0" characters, in one pass from the end (linear in the length of `text`). */
+function trimTrailingZeros(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 48) end--;
+  return text.slice(0, end);
+}
+
 /** |value| / 10^precision as plain decimal text, trailing zeros dropped. */
 function plainDecimal(value: bigint, precision: number): string {
   const sign = value < 0n ? "-" : "";
   const digits = (value < 0n ? -value : value).toString().padStart(precision + 1, "0");
   const whole = digits.slice(0, digits.length - precision);
-  const fraction = digits.slice(digits.length - precision).replace(/0+$/, "");
+  const fraction = trimTrailingZeros(digits.slice(digits.length - precision));
   return `${sign}${whole}${fraction ? `.${fraction}` : ""}`;
 }
 
@@ -350,7 +376,7 @@ function bigNumberText(value: bigint, precision: number, low: number, high: numb
   const digits = (value < 0n ? -value : value).toString();
   const exponent = digits.length - 1 - precision;
   if (exponent > low && exponent < high) return plainDecimal(value, precision);
-  const coefficient = digits.replace(/0+$/, "");
+  const coefficient = trimTrailingZeros(digits);
   const mantissa = coefficient.length > 1 ? `${coefficient[0]}.${coefficient.slice(1)}` : coefficient;
   return `${sign}${mantissa}e${exponent < 0 ? "-" : "+"}${Math.abs(exponent)}`;
 }
@@ -564,7 +590,7 @@ function build(options: AnswerOptions, input: AnswerInput): Built {
       const match = typeof input.text === "string" ? UINT_TEXT.exec(input.text) : null;
       if (!match) return fail("not-a-number");
       const whole = (match[1] as string).replace(/^0+(?=.)/, "");
-      const fraction = (match[2] ?? "").replace(/0+$/, "");
+      const fraction = trimTrailingZeros(match[2] ?? "");
       if (fraction.length > precision) return fail("too-many-decimals");
       const max = plainDecimal(MAX_TYPED_ANSWER, precision);
       if (whole.length > 78) return fail("above-max", max);
