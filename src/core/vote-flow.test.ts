@@ -2,6 +2,7 @@
 import type { Hex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Period } from "./dispute.ts";
+import * as core from "./index.ts";
 import {
   JUSTIFICATION_TIMEOUT_MS,
   MIN_JUSTIFICATION_LENGTH,
@@ -23,6 +24,7 @@ import {
   type SeatSpec,
 } from "./testing/vote-fixture.ts";
 import { voteOracle } from "./testing/vote-oracle.ts";
+import * as voteFlowModule from "./vote-flow.ts";
 import { prepareVote, submitVote } from "./vote-flow.ts";
 import {
   DERIVED_KEY_MESSAGE,
@@ -34,6 +36,7 @@ import {
   writeJustificationDraft,
 } from "./vote-secrets.ts";
 import { readVoteState } from "./vote-state.ts";
+import * as voteModule from "./vote.ts";
 import { createVoteSession, voteInFlight, type VoteAnswer, type VotePlan, type VoteWallet } from "./vote.ts";
 
 const juror = oracle.account as Hex;
@@ -63,6 +66,7 @@ function setup(
   options: {
     period?: number;
     hiddenVotes?: boolean;
+    numberOfChoices?: bigint;
     seats?: SeatSpec[];
     votesLengths?: bigint[];
     stored?: Record<string, string>;
@@ -75,7 +79,7 @@ function setup(
     period: options.period ?? Period.vote,
     subcourtID: 19n,
     hiddenVotes: options.hiddenVotes ?? false,
-    numberOfChoices: 3n,
+    numberOfChoices: options.numberOfChoices ?? 3n,
     votesLengths: options.votesLengths ?? [3n],
     seats: options.seats ?? [
       { voteID: 0, account: juror },
@@ -809,6 +813,51 @@ describe("hidden reveal: (salt), (derived-key signature), then per group: POST, 
   });
 });
 
+describe("recovery range above the bound (D-13, D-05): the options' answers, then every ruling up to the bound", () => {
+  it("reveals from a fresh browser, with numberOfChoices above the bound, a committed ruling the current file no longer lists: found, confirm-again, castVote", async () => {
+    for (const numberOfChoices of [65_537n, (1n << 256n) - 2n])
+      for (const [rulingOptions, ruling] of [
+        [{ type: "single-select", titles: ["Yes"] }, 3n],
+        [{ type: "multiple-select", titles: ["A", "B"] }, 9n],
+      ] as const) {
+        const s = setup({
+          hiddenVotes: true,
+          numberOfChoices,
+          service: false,
+          seats: [
+            { voteID: 0, account: juror, commit: commitOf(ruling) },
+            { voteID: 2, account: juror, commit: commitOf(ruling) },
+          ],
+        });
+        const { wallet: w, log } = wallet(s, {
+          sign: signs,
+          send: async () => {
+            mine(s, [0, 2], { voted: true, choice: ruling });
+            return HASH;
+          },
+        });
+        const checked = await check(s, { kind: "committed" }, TEXT, rulingOptions);
+        expect(checked).toMatchObject({ ok: true, plan: { salt: "sign", checked: false, groups: [] } });
+        if (!checked.ok) throw new Error("check");
+        const again = await submitVote(s.session, s.config, w, checked.plan, TEXT);
+        expect(again).toMatchObject({
+          ok: false,
+          error: "confirm-again",
+          plan: { checked: true, groups: [{ voteIDs: [0n, 2n], ruling, commit: commitOf(ruling) }] },
+        });
+        expect(sends(log)).toEqual([]);
+        if (again.ok || again.error !== "confirm-again" || again.plan === undefined) throw new Error("confirm-again");
+        expect(await submitVote(s.session, s.config, w, again.plan, TEXT)).toMatchObject({
+          ok: true,
+          action: "reveal",
+          groups: [{ voteIDs: [0n, 2n], ruling, outcome: "done" }],
+        });
+        expect(sends(log)).toEqual([castVoteData(DISPUTE, [0n, 2n], ruling, BigInt(salt0))]);
+        expect(log.filter((entry) => entry.method === "signMessage")).toHaveLength(1);
+      }
+  });
+});
+
 describe("D-32: the box's text at vote time, sent again on every attempt; the draft", () => {
   it("sends the new text after a rejected castVote, then clears the draft once the vote lands", async () => {
     const s = setup({
@@ -935,6 +984,57 @@ describe("D-51 minimum: the text counted at the check and again at the send, pos
   });
 });
 
+describe("core/index.ts: one public vote entry, the D-51 rule before any wallet request", () => {
+  const SHORT = "x".repeat(MIN_JUSTIFICATION_LENGTH - 1);
+  const ENOUGH = "x".repeat(MIN_JUSTIFICATION_LENGTH);
+  const fromVoteModules = new Set<unknown>([...Object.values(voteModule), ...Object.values(voteFlowModule)]);
+
+  it("every vote entry core/index.ts exports refuses a Vote, Refuse or Reveal text under the minimum before any wallet request (D-51, M-G1)", async () => {
+    // Every function core/index.ts exports from core/vote.ts and core/vote-flow.ts, called the way the check dialog's
+    // confirm button calls submitVote: (session, config, wallet, plan, text), with a plan checked with enough text.
+    const entries = (Object.entries(core) as [string, unknown][]).filter(
+      ([, value]) => typeof value === "function" && fromVoteModules.has(value),
+    ) as [string, (...args: unknown[]) => unknown][];
+    expect(entries.map(([name]) => name)).toEqual(expect.arrayContaining(["prepareVote", "submitVote"]));
+    const votes = [
+      { answer: { kind: "option", position: 0 }, seats: [0, 2], choice: 1n },
+      { answer: { kind: "refuse" }, seats: [0, 2], choice: 0n },
+      { answer: { kind: "committed" }, seats: [0], choice: 2n },
+    ] as const;
+    const asked: { name: string; action: string; text: string; result: unknown; events: string[] }[] = [];
+    for (const [name, entry] of entries)
+      for (const { answer, seats, choice } of votes)
+        for (const text of ["", " \n\t", SHORT]) {
+          const s =
+            answer.kind === "committed"
+              ? setup({
+                  hiddenVotes: true,
+                  seats: [{ voteID: 0, account: juror, commit: commitOf(2n) }],
+                  stored: { [SALT_KEY]: saltSecret, [DERIVED_KEY]: oracle.derivedSecret },
+                })
+              : setup({ stored: { [DERIVED_KEY]: oracle.derivedSecret } });
+          const { wallet: w } = wallet(s, {
+            sign: signs,
+            send: async () => {
+              mine(s, seats, { voted: true, choice });
+              return HASH;
+            },
+          });
+          const plan = await planned(s, answer, ENOUGH);
+          const result = (await entry(s.session, s.config, w, plan, text)) as { ok?: unknown; error?: unknown };
+          if (result?.ok === true || s.events.length > 0)
+            asked.push({
+              name,
+              action: plan.action,
+              text,
+              result: result?.ok === true ? "ok" : result?.error,
+              events: s.events,
+            });
+        }
+    expect(asked).toEqual([]);
+  });
+});
+
 describe("prepareVote: the D-12 vote check's data", () => {
   it("numbers the look-alike rulings of the dialog and names the derived-key signature still needed (D-11, D-50)", async () => {
     const s = setup();
@@ -985,6 +1085,45 @@ describe("prepareVote: the D-12 vote check's data", () => {
       justifications: [],
     });
     expect(s.events).toEqual([]);
+  });
+});
+
+describe("the plan's account for the justification key (M-G3: the wallet's account checked right before each request)", () => {
+  it("asks the derived-key signature of the plan's account only: a wallet showing another account then gets no prompt, no POST, no castVote", async () => {
+    const s = setup({ stored: { [DRAFT_KEY]: TEXT } });
+    const recorded = recordingWallet(juror, { sign: signs, chainId: async () => 100, send: async () => HASH });
+    let account: string = juror;
+    const flow: VoteWallet = {
+      get account() {
+        return account;
+      },
+      signMessage: (request) => {
+        s.events.push(request.message === DERIVED_KEY_MESSAGE ? "sign:derived" : "sign:other");
+        return recorded.wallet.signMessage(request);
+      },
+      getChainId: async () => {
+        s.events.push("chain");
+        const answer = await recorded.wallet.getChainId();
+        account = other;
+        return answer;
+      },
+      sendTransaction: (request) => {
+        s.events.push("send");
+        return recorded.wallet.sendTransaction(request);
+      },
+    };
+    const plan = await planned(s, { kind: "option", position: 1 });
+    const sent = await submitVote(s.session, s.config, flow, plan, TEXT);
+    expect(sent).toMatchObject({
+      ok: false,
+      error: "wrong-account",
+      groups: [],
+      justifications: [{ voteIDs: [0n, 2n], result: { ok: false, step: "key", error: "invalid-wallet" } }],
+    });
+    expect(s.events).toEqual(["chain", "chain"]);
+    expect(s.bodies).toEqual([]);
+    expect(s.storage.writes).toEqual([]);
+    expect(s.storage.items.get(DRAFT_KEY)).toBe(TEXT);
   });
 });
 

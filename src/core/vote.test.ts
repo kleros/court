@@ -1,5 +1,13 @@
 // @vitest-environment node
-import type { Hex, Transport } from "viem";
+import {
+  hexToBigInt,
+  numberToHex,
+  parseSignature,
+  recoverMessageAddress,
+  serializeSignature,
+  type Hex,
+  type Transport,
+} from "viem";
 import { describe, expect, it } from "vitest";
 import { decodeRuling, type AnswerInput } from "./answer-format.ts";
 import type { CourtConfig } from "./config.ts";
@@ -23,6 +31,7 @@ import {
   committedCaseFile,
   readCommitRecord,
   readStoredVote,
+  saltStorageKey,
   voteSalt,
   writeCommitRecord,
 } from "./vote-secrets.ts";
@@ -37,6 +46,7 @@ import {
   type VoteAnswer,
   type VotePlan,
   type VoteTiming,
+  type VoteWallet,
 } from "./vote.ts";
 
 const juror = voteOracle.account as Hex;
@@ -1099,6 +1109,774 @@ describe("recovery on view (C4, C8)", () => {
       error: "nothing-to-recover",
     });
     expect(log).toEqual([]);
+  });
+});
+
+/** `recorded`'s wallet, whose account reads as `to` from the request after which `flip` answers true. */
+function switching(
+  recorded: ReturnType<typeof recordingWallet>,
+  to: Hex,
+  flip: (method: WalletLog["method"], count: number) => boolean,
+): VoteWallet {
+  let account = recorded.wallet.account;
+  const counts = { signMessage: 0, getChainId: 0, sendTransaction: 0 };
+  const after = async <T>(method: WalletLog["method"], answer: Promise<T>): Promise<T> => {
+    try {
+      return await answer;
+    } finally {
+      if (flip(method, ++counts[method])) account = to;
+    }
+  };
+  return {
+    get account() {
+      return account;
+    },
+    signMessage: (request) => after("signMessage", recorded.wallet.signMessage(request)),
+    getChainId: () => after("getChainId", recorded.wallet.getChainId()),
+    sendTransaction: (request) => after("sendTransaction", recorded.wallet.sendTransaction(request)),
+  };
+}
+
+describe("the plan's account in every step (M-G3: the wallet's account checked right before each request)", () => {
+  it("asks the salt signature of the plan's account only: a wallet showing another account then gets wrong-account, no prompt, nothing stored", async () => {
+    const s = setup();
+    const recorded = recordingWallet(juror, {
+      sign: async () => signature,
+      chainId: async () => 100,
+      send: async () => HASH,
+    });
+    const wallet = switching(recorded, other, (method) => method === "getChainId");
+    const sent = await sendVote(s.session, s.config, wallet, await okPlan(s, { kind: "option", position: 0 }));
+    expect(sent).toMatchObject({ ok: false, error: "wrong-account", groups: [] });
+    expect(recorded.log).toEqual([{ method: "getChainId" }]);
+    expect(s.storage.writes).toEqual([]);
+  });
+
+  it("reads the stored salt of the plan's account only: another account's stored salt never seals a commit", async () => {
+    const s = setup({ stored: { [saltStorageKey(other) as string]: voteOracle.otherSaltSignature } });
+    const recorded = recordingWallet(juror, {
+      sign: async () => signature,
+      chainId: async () => 100,
+      send: async () => HASH,
+    });
+    const wallet = switching(recorded, other, (method) => method === "getChainId");
+    const sent = await sendVote(s.session, s.config, wallet, await okPlan(s, { kind: "option", position: 0 }));
+    expect(sent).toMatchObject({ ok: false, error: "wrong-account", groups: [] });
+    expect(recorded.log).toEqual([{ method: "getChainId" }]);
+    expect(s.storage.writes).toEqual([]);
+  });
+
+  it("checks the wallet's account right before the commit request: another account then = wrong-account, no request, no stored vote", async () => {
+    const s = setup({ stored: { [SALT_KEY]: signature } });
+    const recorded = recordingWallet(juror, { chainId: async () => 100, send: async () => HASH });
+    const wallet = switching(recorded, other, (method, count) => method === "getChainId" && count === 2);
+    const sent = await sendVote(s.session, s.config, wallet, await okPlan(s, { kind: "option", position: 0 }));
+    expect(sent).toMatchObject({ ok: false, error: "wrong-account", groups: [] });
+    expect(recorded.log.map((entry) => entry.method)).toEqual(["getChainId", "getChainId"]);
+    expect(s.storage.writes).toEqual([]);
+  });
+
+  it("checks the wallet's account before each reveal group's request: once another account shows, no later group is sent (P11)", async () => {
+    const s = setup({
+      period: Period.vote,
+      votesLengths: [4n],
+      seats: [
+        { voteID: 0, account: juror, commit: commitOf(1n) },
+        { voteID: 1, account: juror, commit: commitOf(3n) },
+        { voteID: 3, account: juror, commit: commitOf(1n) },
+      ],
+      stored: { [SALT_KEY]: signature },
+    });
+    const recorded = recordingWallet(juror, {
+      chainId: async () => 100,
+      send: async () => {
+        mine(s, [0, 3], { voted: true, choice: 1n });
+        return HASH;
+      },
+    });
+    const wallet = switching(recorded, other, (method) => method === "sendTransaction");
+    const sent = await sendVote(s.session, s.config, wallet, await okPlan(s, { kind: "committed" }));
+    expect(sent).toMatchObject({
+      ok: false,
+      error: "wrong-account",
+      groups: [
+        { voteIDs: [0n, 3n], outcome: "done" },
+        { voteIDs: [1n], outcome: "not-sent" },
+      ],
+    });
+    expect(sends(recorded.log).map((entry) => entry.data)).toEqual([
+      castVoteData(DISPUTE, [0n, 3n], 1n, BigInt(salt0)),
+    ]);
+  });
+
+  it("asks the salt of the state's account only on view: a wallet whose account reads as another one at the prompt gets invalid-wallet, no prompt", async () => {
+    const s = setup({ period: Period.vote, seats: [{ voteID: 0, account: juror, commit: commitOf(3n) }] });
+    const { wallet: base, log } = recordingWallet(juror, { sign: async () => signature });
+    let reads = 0;
+    const wallet: VoteWallet = {
+      get account() {
+        return ++reads === 1 ? juror : other;
+      },
+      signMessage: base.signMessage,
+      getChainId: base.getChainId,
+      sendTransaction: base.sendTransaction,
+    };
+    expect(await recoverCommittedVote(s.session, wallet, { state: await stateOf(s), rulingOptions: SINGLE })).toEqual({
+      ok: false,
+      error: "invalid-wallet",
+    });
+    expect(log).toEqual([]);
+    expect(s.storage.writes).toEqual([]);
+  });
+});
+
+describe("a commit needs a salt this browser can make again (C1, C19, T09)", () => {
+  /** 64 bytes: no signer recovers from it (a contract wallet's or another non-repeating signer's answer). */
+  const unrecoverable = signature.slice(0, -2) as Hex;
+
+  it("sends no commit when the new salt could not be stored and does not recover to the plan's account: salt-not-stored, no request after the signature", async () => {
+    for (const [answer, signerWarning] of [
+      [unrecoverable, { kind: "salt-not-recoverable" }],
+      [voteOracle.otherSaltSignature, { kind: "salt-signer-mismatch", recovered: voteOracle.otherAccount }],
+    ] as const)
+      for (const storage of ["write fails", "none"] as const) {
+        const s = setup({ failWrites: storage === "write fails" });
+        const session = storage === "none" ? createVoteSession({ clock: s.clock, pause: async () => {} }) : s.session;
+        const { wallet, log } = recordingWallet(juror, {
+          sign: async () => answer,
+          chainId: async () => 100,
+          send: async () => HASH,
+        });
+        const planned = await planVote(session, {
+          state: await stateOf(s),
+          answer: { kind: "option", position: 0 },
+          rulingOptions: SINGLE,
+          caseFile: { uri: "/ipfs/QmCase/file.json", status: "verified" },
+        });
+        if (!planned.ok) throw new Error(`plan: ${planned.error}`);
+        expect(planned.plan.salt).toBe("sign");
+        expect(await sendVote(session, s.config, wallet, planned.plan)).toEqual({
+          ok: false,
+          error: "salt-not-stored",
+          groups: [],
+          warnings: [
+            signerWarning,
+            storage === "none"
+              ? { kind: "storage-unavailable", item: "salt" }
+              : { kind: "storage-write-failed", item: "salt" },
+          ],
+        });
+        expect(log.map((entry) => entry.method)).toEqual(["getChainId", "signMessage"]);
+        expect(s.storage.items.size).toBe(0);
+        expect(voteInFlight(session, 100, juror, DISPUTE)).toBeUndefined();
+      }
+  });
+
+  it("reveals as before when the salt signed for the reveal could not be stored and does not recover", async () => {
+    const saltValue = voteSalt(unrecoverable, DISPUTE, 0n);
+    const commit = saltValue.ok ? commitHash(2n, saltValue.salt) : undefined;
+    if (!saltValue.ok || !commit?.ok) throw new Error("salt");
+    const s = setup({
+      period: Period.vote,
+      failWrites: true,
+      seats: [
+        { voteID: 0, account: juror, commit: commit.commit },
+        { voteID: 2, account: juror, commit: commit.commit },
+      ],
+    });
+    const { wallet, log } = recordingWallet(juror, {
+      sign: async () => unrecoverable,
+      chainId: async () => 100,
+      send: async () => {
+        mine(s, [0, 2], { voted: true, choice: 2n });
+        return HASH;
+      },
+    });
+    const planned = await okPlan(s, { kind: "option", position: 1 });
+    expect(planned).toMatchObject({ salt: "sign", checked: false, groups: [{ ruling: 2n }] });
+    expect(await sendVote(s.session, s.config, wallet, planned)).toMatchObject({
+      ok: true,
+      action: "reveal",
+      groups: [{ voteIDs: [0n, 2n], ruling: 2n, outcome: "done" }],
+      warnings: [{ kind: "salt-not-recoverable" }, { kind: "storage-write-failed", item: "salt" }],
+    });
+    expect(log.map((entry) => entry.method)).toEqual(["getChainId", "signMessage", "getChainId", "sendTransaction"]);
+    expect(sends(log)).toMatchObject([{ data: castVoteData(DISPUTE, [0n, 2n], 2n, BigInt(saltValue.salt)) }]);
+  });
+
+  /** secp256k1's group order. */
+  const ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  /** The oracle's salt signature in its other valid form (s -> ORDER - s, the other y parity): it recovers to the same
+   * account in other bytes, as a wallet that signs differently each time answers. */
+  const otherForm = (() => {
+    const { r, s, yParity } = parseSignature(signature);
+    return serializeSignature({ r, s: numberToHex(ORDER - hexToBigInt(s), { size: 32 }), yParity: 1 - yParity });
+  })();
+  const lost = (storage: "write fails" | "none", item: "salt" | "vote" | "commit-record") =>
+    storage === "none" ? { kind: "storage-unavailable", item } : { kind: "storage-write-failed", item };
+
+  /** A session whose storage fails every write, has no storage or works, and the commit plan of option 1 in it. */
+  async function commitIn(storage: "write fails" | "none" | "works") {
+    const s = setup({ failWrites: storage === "write fails" });
+    const session = storage === "none" ? createVoteSession({ clock: s.clock, pause: async () => {} }) : s.session;
+    const planned = await planVote(session, {
+      state: await stateOf(s),
+      answer: { kind: "option", position: 0 },
+      rulingOptions: SINGLE,
+      caseFile: { uri: "/ipfs/QmCase/file.json", status: "verified" },
+    });
+    if (!planned.ok) throw new Error(`plan: ${planned.error}`);
+    expect(planned.plan.salt).toBe("sign");
+    return { s, session, plan: planned.plan };
+  }
+
+  it("asks the salt signature a second time when it could not be stored and commits when both are the same bytes; the reveal signs again (D-60)", async () => {
+    for (const [storage, second] of [
+      ["write fails", signature],
+      ["none", signature],
+      ["write fails", `0x${signature.slice(2).toUpperCase()}`],
+    ] as const) {
+      const { s, session, plan } = await commitIn(storage);
+      let signed = 0;
+      let phase: "commit" | "reveal" = "commit";
+      const { wallet, log } = recordingWallet(juror, {
+        sign: async () => (signed++ === 1 ? second : signature),
+        chainId: async () => 100,
+        send: async () => {
+          mine(s, [0, 2], phase === "commit" ? { commit: commitOf(1n) } : { voted: true, choice: 1n });
+          return HASH;
+        },
+      });
+      const committed = await sendVote(session, s.config, wallet, plan);
+      expect(committed).toMatchObject({
+        ok: true,
+        action: "commit",
+        groups: [{ voteIDs: [0n, 2n], ruling: 1n, outcome: "done" }],
+      });
+      expect(committed.warnings).toEqual([
+        lost(storage, "salt"),
+        lost(storage, "vote"),
+        lost(storage, "commit-record"),
+      ]);
+      expect(log.map((entry) => entry.method)).toEqual([
+        "getChainId",
+        "signMessage",
+        "signMessage",
+        "getChainId",
+        "sendTransaction",
+      ]);
+      expect(log.filter((entry) => entry.method === "signMessage")).toEqual([
+        { method: "signMessage", account: juror, message: voteOracle.saltMessage },
+        { method: "signMessage", account: juror, message: voteOracle.saltMessage },
+      ]);
+      expect(sends(log)).toMatchObject([{ data: castCommitData(DISPUTE, [0n, 2n], commitOf(1n)) }]);
+
+      // The reveal period in the same browser, nothing stored: the answer entered again is signed again.
+      phase = "reveal";
+      s.fixture.spec.period = Period.vote;
+      s.fixture.refresh();
+      const reveal = await planVote(session, {
+        state: await stateOf(s),
+        answer: { kind: "option", position: 0 },
+        rulingOptions: SINGLE,
+      });
+      if (!reveal.ok) throw new Error(`plan: ${reveal.error}`);
+      expect(await sendVote(session, s.config, wallet, reveal.plan)).toMatchObject({
+        ok: true,
+        action: "reveal",
+        groups: [{ voteIDs: [0n, 2n], ruling: 1n, outcome: "done" }],
+      });
+      expect(log.filter((entry) => entry.method === "signMessage")).toHaveLength(3);
+      expect(sends(log).map((entry) => entry.data)).toEqual([
+        castCommitData(DISPUTE, [0n, 2n], commitOf(1n)),
+        castVoteData(DISPUTE, [0n, 2n], 1n, BigInt(salt0)),
+      ]);
+    }
+    // Working storage: one salt signature, as before.
+    const { s, session, plan } = await commitIn("works");
+    const { wallet, log } = recordingWallet(juror, {
+      sign: async () => signature,
+      chainId: async () => 100,
+      send: async () => {
+        mine(s, [0, 2], { commit: commitOf(1n) });
+        return HASH;
+      },
+    });
+    expect(await sendVote(session, s.config, wallet, plan)).toMatchObject({ ok: true, warnings: [] });
+    expect(log.map((entry) => entry.method)).toEqual(["getChainId", "signMessage", "getChainId", "sendTransaction"]);
+  });
+
+  it("sends no commit when the salt signature asked a second time comes back in other bytes: salt-not-stored, naming the storage failure and the other signature, no request after it (D-60)", async () => {
+    expect(otherForm.toLowerCase()).not.toBe(signature.toLowerCase());
+    expect(await recoverMessageAddress({ message: voteOracle.saltMessage, signature: otherForm })).toBe(juror);
+    for (const storage of ["write fails", "none"] as const) {
+      const { s, session, plan } = await commitIn(storage);
+      let signed = 0;
+      const { wallet, log } = recordingWallet(juror, {
+        sign: async () => (signed++ === 0 ? signature : otherForm),
+        chainId: async () => 100,
+        send: async () => HASH,
+      });
+      expect(await sendVote(session, s.config, wallet, plan)).toEqual({
+        ok: false,
+        error: "salt-not-stored",
+        groups: [],
+        warnings: [lost(storage, "salt"), { kind: "salt-not-repeated", reason: "different" }],
+      });
+      expect(log.map((entry) => entry.method)).toEqual(["getChainId", "signMessage", "signMessage"]);
+      expect(s.storage.items.size).toBe(0);
+      expect(voteInFlight(session, 100, juror, DISPUTE)).toBeUndefined();
+    }
+    // A contract wallet's answer (it recovers to no account): stopped after the first signature, as before.
+    const { s, session, plan } = await commitIn("write fails");
+    const { wallet, log } = recordingWallet(juror, {
+      sign: async () => unrecoverable,
+      chainId: async () => 100,
+      send: async () => HASH,
+    });
+    expect(await sendVote(session, s.config, wallet, plan)).toEqual({
+      ok: false,
+      error: "salt-not-stored",
+      groups: [],
+      warnings: [{ kind: "salt-not-recoverable" }, { kind: "storage-write-failed", item: "salt" }],
+    });
+    expect(log.map((entry) => entry.method)).toEqual(["getChainId", "signMessage"]);
+  });
+
+  it("sends no commit when the second salt signature request is rejected, fails or answers no signature: salt-not-stored with that reason, no request after it (D-60)", async () => {
+    for (const [second, reason] of [
+      [() => Promise.reject(rejection()), "rejected"],
+      [() => Promise.reject(new Error("wallet unavailable")), "wallet-error"],
+      [() => Promise.resolve("0x123"), "invalid-signature"],
+    ] as const) {
+      const { s, session, plan } = await commitIn("write fails");
+      let signed = 0;
+      const { wallet, log } = recordingWallet(juror, {
+        sign: () => (signed++ === 0 ? Promise.resolve(signature) : second()),
+        chainId: async () => 100,
+        send: async () => HASH,
+      });
+      expect(await sendVote(session, s.config, wallet, plan)).toEqual({
+        ok: false,
+        error: "salt-not-stored",
+        groups: [],
+        warnings: [
+          { kind: "storage-write-failed", item: "salt" },
+          { kind: "salt-not-repeated", reason },
+        ],
+      });
+      expect(log.map((entry) => entry.method)).toEqual(["getChainId", "signMessage", "signMessage"]);
+      expect(voteInFlight(session, 100, juror, DISPUTE)).toBeUndefined();
+    }
+  });
+
+  it("checks the wallet's account right before the second salt signature request: another account then gets wrong-account and no second request (M-G3)", async () => {
+    const { s, session, plan } = await commitIn("write fails");
+    let shown: string = juror;
+    const { wallet: base, log } = recordingWallet(juror, {
+      sign: async () => {
+        shown = other;
+        return signature;
+      },
+      chainId: async () => 100,
+      send: async () => HASH,
+    });
+    const wallet: VoteWallet = {
+      get account() {
+        return shown;
+      },
+      signMessage: base.signMessage,
+      getChainId: base.getChainId,
+      sendTransaction: base.sendTransaction,
+    };
+    expect(await sendVote(session, s.config, wallet, plan)).toEqual({
+      ok: false,
+      error: "wrong-account",
+      groups: [],
+      warnings: [{ kind: "storage-write-failed", item: "salt" }],
+    });
+    expect(log.map((entry) => entry.method)).toEqual(["getChainId", "signMessage"]);
+  });
+
+  /** A dispute's chain on this browser's fixture RPC (seats 0 and 2 of the juror, commit period, unless `spec` says
+   * otherwise). A seat keeps its first commit (castCommit is write-once). */
+  function chainOf(disputeId: bigint, spec: { period?: number; seats?: SeatSpec[] } = {}) {
+    const fixture = voteChain({
+      chainId: 100,
+      disputeId,
+      period: spec.period ?? Period.commit,
+      subcourtID: 19n,
+      hiddenVotes: true,
+      numberOfChoices: 3n,
+      votesLengths: [3n],
+      seats: spec.seats ?? [
+        { voteID: 0, account: juror },
+        { voteID: 2, account: juror },
+      ],
+      other,
+    });
+    const { config } = fixtureConfig(fixture.answers, {
+      handle: ({ method }) => (method === "eth_getTransactionReceipt" ? null : undefined),
+    });
+    return { fixture, config, disputeId };
+  }
+  type Chain = ReturnType<typeof chainOf>;
+  const stateIn = async (chain: Chain) => {
+    const read = await readVoteState(chain.config, 100, chain.disputeId, juror);
+    if (!read.ok) throw new Error(`state: ${read.error}`);
+    return read.state;
+  };
+  const sealedWith = (secret: Hex, disputeId: bigint, ruling: bigint) => {
+    const saltValue = voteSalt(secret, disputeId, 0n);
+    const hash = saltValue.ok ? commitHash(ruling, saltValue.salt) : undefined;
+    if (!hash?.ok) throw new Error("hash");
+    return hash.commit;
+  };
+  const saltWrites = (storage: ReturnType<typeof memoryStorage>) =>
+    storage.writes.filter((write) => write.key === SALT_KEY);
+
+  /** A page session (a tab) of this browser: its own VoteSession on the browser's storage, and a wallet whose salt
+   * prompt answers `answer` once `open()` is called. */
+  function pageSession(storage: ReturnType<typeof memoryStorage>, chain: Chain, answer: Hex) {
+    const session = createVoteSession({ storage, clock: fakeClock(), pause: async () => {} });
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const { wallet, log } = recordingWallet(juror, {
+      sign: async () => {
+        await gate;
+        return answer;
+      },
+      chainId: async () => 100,
+      send: async (data) => {
+        const commit = `0x${data.slice(10 + 128, 10 + 192)}` as Hex;
+        for (const seat of chain.fixture.spec.seats)
+          if (seat.commit === undefined || /^0x0{64}$/i.test(seat.commit)) chain.fixture.seat(seat.voteID, { commit });
+        return HASH;
+      },
+    });
+    return { session, wallet, log, open: () => open() };
+  }
+  type PageSession = ReturnType<typeof pageSession>;
+
+  /** The commit of `position` from a page session (its own plan and send). */
+  async function commitFrom(tab: PageSession, chain: Chain, position: number) {
+    const planned = await planVote(tab.session, {
+      state: await stateIn(chain),
+      answer: { kind: "option", position },
+      rulingOptions: SINGLE,
+      caseFile: { uri: "/ipfs/QmCase/file.json", status: "verified" },
+    });
+    if (!planned.ok) throw new Error(`plan: ${planned.error}`);
+    expect(planned.plan.salt).toBe("sign");
+    return sendVote(tab.session, chain.config, tab.wallet, planned.plan);
+  }
+
+  /** Until each wallet shows its salt prompt open (one signature request each, none answered). */
+  async function promptsOpen(...logs: readonly (readonly WalletLog[])[]) {
+    for (let turn = 0; turn < 1_000; turn++) {
+      if (logs.every((log) => log.some((entry) => entry.method === "signMessage"))) break;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    for (const log of logs) expect(log.filter((entry) => entry.method === "signMessage")).toHaveLength(1);
+  }
+
+  /** Answers two open prompts: `one` then (once its call ended) `two`, the reverse, or both in the same tick. */
+  async function answerIn(
+    order: "one first" | "two first" | "same tick",
+    one: { readonly open: () => void; readonly done: Promise<unknown> },
+    two: { readonly open: () => void; readonly done: Promise<unknown> },
+  ): Promise<[unknown, unknown]> {
+    if (order === "same tick") {
+      one.open();
+      two.open();
+      return Promise.all([one.done, two.done]);
+    }
+    if (order === "one first") {
+      one.open();
+      const a = await one.done;
+      two.open();
+      return [a, await two.done];
+    }
+    two.open();
+    const b = await two.done;
+    one.open();
+    return [await one.done, b];
+  }
+
+  /** The vote period in this browser later (a new page session on the same storage): the Reveal button's plan and its
+   * send; the reveal must find the committed value with the stored salt and ask no signature. */
+  async function revealsLater(
+    label: string,
+    storage: ReturnType<typeof memoryStorage>,
+    chain: Chain,
+    ruling: bigint,
+    secret: Hex,
+  ) {
+    chain.fixture.spec.period = Period.vote;
+    chain.fixture.refresh();
+    const session = createVoteSession({ storage, clock: fakeClock(), pause: async () => {} });
+    const { wallet, log } = recordingWallet(juror, {
+      sign: async () => signature,
+      chainId: async () => 100,
+      send: async (data) => {
+        const choice = BigInt(`0x${data.slice(10 + 128, 10 + 192)}`);
+        for (const seat of chain.fixture.spec.seats) chain.fixture.seat(seat.voteID, { voted: true, choice });
+        return HASH2;
+      },
+    });
+    const planned = await planVote(session, {
+      state: await stateIn(chain),
+      answer: { kind: "committed" },
+      rulingOptions: SINGLE,
+    });
+    const shown = planned.ok
+      ? {
+          salt: planned.plan.salt,
+          checked: planned.plan.checked,
+          groups: planned.plan.groups.map((group) => ({ voteIDs: group.voteIDs, ruling: group.ruling })),
+        }
+      : { error: planned.error, notSent: planned.notSent?.map((entry) => entry.reason) };
+    expect({ label, shown }).toEqual({
+      label,
+      shown: { salt: "stored", checked: true, groups: [{ voteIDs: [0n, 2n], ruling }] },
+    });
+    if (!planned.ok) return;
+    expect(await sendVote(session, chain.config, wallet, planned.plan)).toMatchObject({
+      ok: true,
+      action: "reveal",
+      groups: [{ voteIDs: [0n, 2n], ruling, outcome: "done" }],
+    });
+    const saltValue = voteSalt(secret, chain.disputeId, 0n);
+    if (!saltValue.ok) throw new Error("salt");
+    expect(log.filter((entry) => entry.method === "signMessage")).toEqual([]);
+    expect(sends(log).map((entry) => entry.data)).toEqual([
+      castVoteData(chain.disputeId, [0n, 2n], ruling, BigInt(saltValue.salt)),
+    ]);
+  }
+
+  it("seals the commits of two page sessions whose salt prompts were open at once with the one secret stored, in any answer order; both reveal later in this browser with no signature (M-CUT, C1, D-20)", async () => {
+    for (const [signer, second] of [
+      ["other bytes each time", otherForm],
+      ["the same bytes each time", signature],
+    ] as const)
+      for (const order of ["one first", "two first", "same tick"] as const) {
+        const storage = memoryStorage();
+        const first = chainOf(DISPUTE);
+        const later = chainOf(1700n);
+        const one = pageSession(storage, first, signature);
+        const two = pageSession(storage, later, second);
+        const doneOne = commitFrom(one, first, 0);
+        const doneTwo = commitFrom(two, later, 1);
+        await promptsOpen(one.log, two.log);
+        const [a, b] = await answerIn(order, { open: one.open, done: doneOne }, { open: two.open, done: doneTwo });
+        const stored = storage.items.get(SALT_KEY) as Hex;
+        await revealsLater(`${signer}, ${order}: dispute ${DISPUTE}`, storage, first, 1n, stored);
+        await revealsLater(`${signer}, ${order}: dispute 1700`, storage, later, 2n, stored);
+        expect([signer, order, saltWrites(storage)]).toEqual([signer, order, [{ key: SALT_KEY, value: stored }]]);
+        if (order === "one first") expect(stored).toBe(signature);
+        if (order === "two first") expect(stored).toBe(second);
+        expect(a).toEqual({
+          ok: true,
+          action: "commit",
+          groups: [{ voteIDs: [0n, 2n], ruling: 1n, outcome: "done", hash: HASH }],
+          warnings: [],
+        });
+        expect(b).toEqual({
+          ok: true,
+          action: "commit",
+          groups: [{ voteIDs: [0n, 2n], ruling: 2n, outcome: "done", hash: HASH }],
+          warnings: [],
+        });
+        expect(sends(one.log).map((entry) => entry.data)).toEqual([
+          castCommitData(DISPUTE, [0n, 2n], sealedWith(stored, DISPUTE, 1n)),
+        ]);
+        expect(sends(two.log).map((entry) => entry.data)).toEqual([
+          castCommitData(1700n, [0n, 2n], sealedWith(stored, 1700n, 2n)),
+        ]);
+        for (const log of [one.log, two.log])
+          expect(log.filter((entry) => entry.method === "signMessage")).toHaveLength(1);
+      }
+  });
+
+  it("commits a dispute once from two page sessions whose salt prompts were open at once, with the secret stored first; the other gets nothing-to-send and the commit reveals later in this browser (M-CUT, C1, D-20)", async () => {
+    for (const order of ["one first", "two first"] as const) {
+      const storage = memoryStorage();
+      const chain = chainOf(DISPUTE);
+      const one = pageSession(storage, chain, signature);
+      const two = pageSession(storage, chain, otherForm);
+      const doneOne = commitFrom(one, chain, 0);
+      const doneTwo = commitFrom(two, chain, 0);
+      await promptsOpen(one.log, two.log);
+      const [a, b] = await answerIn(order, { open: one.open, done: doneOne }, { open: two.open, done: doneTwo });
+      const stored = order === "one first" ? signature : otherForm;
+      await revealsLater(order, storage, chain, 1n, stored);
+      expect([order, saltWrites(storage)]).toEqual([order, [{ key: SALT_KEY, value: stored }]]);
+      const [sent, idle] = order === "one first" ? [a, b] : [b, a];
+      expect(sent).toMatchObject({ ok: true, groups: [{ voteIDs: [0n, 2n], ruling: 1n, outcome: "done" }] });
+      expect(idle).toMatchObject({ ok: false, error: "nothing-to-send" });
+      expect(sends([...one.log, ...two.log]).map((entry) => entry.data)).toEqual([
+        castCommitData(DISPUTE, [0n, 2n], sealedWith(stored, DISPUTE, 1n)),
+      ]);
+    }
+  });
+
+  it("keeps the secret a commit stored when recovery on view in another page session asks the salt while the commit's prompt is open; the commit reveals later in this browser (M-CUT, C1, D-20)", async () => {
+    const elsewhere = `0x${"c3".repeat(32)}` as Hex;
+    const storage = memoryStorage();
+    const committing = chainOf(DISPUTE);
+    const viewed = chainOf(1700n, {
+      period: Period.vote,
+      seats: [{ voteID: 1, account: juror, commit: elsewhere }],
+    });
+    const one = pageSession(storage, committing, signature);
+    const two = pageSession(storage, viewed, otherForm);
+    const doneOne = commitFrom(one, committing, 0);
+    const doneTwo = recoverCommittedVote(two.session, two.wallet, {
+      state: await stateIn(viewed),
+      rulingOptions: SINGLE,
+    });
+    await promptsOpen(one.log, two.log);
+    const [a, b] = await answerIn("one first", { open: one.open, done: doneOne }, { open: two.open, done: doneTwo });
+    expect(a).toMatchObject({ ok: true, groups: [{ voteIDs: [0n, 2n], ruling: 1n, outcome: "done" }] });
+    expect(b).toEqual({
+      ok: true,
+      groups: [{ voteIDs: [1n], commit: elsewhere, reason: "not-recoverable" }],
+      warnings: [],
+    });
+    await revealsLater("recovery on view answered second", storage, committing, 1n, signature);
+    expect(saltWrites(storage)).toEqual([{ key: SALT_KEY, value: signature }]);
+  });
+});
+
+describe("recovery range (D-13, D-05): every ruling 0..numberOfChoices within the bound, whatever the current file offers", () => {
+  it("reveals from a fresh browser a committed ruling the current file no longer lists: confirm-again, then castVote", async () => {
+    const s = setup({
+      period: Period.vote,
+      seats: [
+        { voteID: 0, account: juror, commit: commitOf(3n) },
+        { voteID: 2, account: juror, commit: commitOf(3n) },
+      ],
+    });
+    const { wallet, log } = recordingWallet(juror, {
+      sign: async () => signature,
+      chainId: async () => 100,
+      send: async () => {
+        mine(s, [0, 2], { voted: true, choice: 3n });
+        return HASH;
+      },
+    });
+    const shrunk = { type: "single-select", titles: ["Yes"] };
+    const planned = await okPlan(s, { kind: "committed" }, shrunk);
+    expect(planned).toMatchObject({ salt: "sign", checked: false, groups: [] });
+    const first = await sendVote(s.session, s.config, wallet, planned);
+    expect(first).toMatchObject({
+      ok: false,
+      error: "confirm-again",
+      plan: {
+        salt: "stored",
+        checked: true,
+        groups: [{ voteIDs: [0n, 2n], ruling: 3n, decoded: { kind: "unknown", reason: "not-in-list" } }],
+      },
+    });
+    if (first.ok || first.plan === undefined) throw new Error("no plan");
+    expect(await sendVote(s.session, s.config, wallet, first.plan)).toMatchObject({
+      ok: true,
+      groups: [{ voteIDs: [0n, 2n], ruling: 3n, outcome: "done" }],
+    });
+    expect(sends(log).map((entry) => entry.data)).toEqual([castVoteData(DISPUTE, [0n, 2n], 3n, BigInt(salt0))]);
+  });
+
+  it("recovers on view a set past the current titles of a multiple-select and stores it as 0x + 64 hex (C16)", async () => {
+    const s = setup({
+      period: Period.vote,
+      numberOfChoices: 16n,
+      seats: [{ voteID: 0, account: juror, commit: commitOf(9n) }],
+    });
+    const { wallet } = recordingWallet(juror, { sign: async () => signature });
+    const recovered = await recoverCommittedVote(s.session, wallet, {
+      state: await stateOf(s),
+      rulingOptions: { type: "multiple-select", titles: ["A", "B"] },
+    });
+    expect(recovered).toMatchObject({
+      ok: true,
+      stored: 9n,
+      groups: [{ voteIDs: [0n], value: { ruling: 9n, shape: "hex", source: "search" } }],
+    });
+    expect(s.storage.items.get(`@kleros/court/${juror}/${DISPUTE}/vote`)).toBe(`"0x${"9".padStart(64, "0")}"`);
+  });
+
+  it("recovers on view under the tamper notice's options (no titles) when numberOfChoices is within the bound", async () => {
+    const s = setup({ period: Period.vote, seats: [{ voteID: 0, account: juror, commit: commitOf(3n) }] });
+    const { wallet } = recordingWallet(juror, { sign: async () => signature });
+    const recovered = await recoverCommittedVote(s.session, wallet, {
+      state: await stateOf(s),
+      rulingOptions: { type: "single-select", titles: [] },
+    });
+    expect(recovered).toMatchObject({ ok: true, stored: 3n, groups: [{ value: { ruling: 3n, source: "search" } }] });
+  });
+});
+
+describe("options not loaded: a single-select with no titles and no reserved answer (a failed Reality lookup, the tamper notice)", () => {
+  it("answers no-case-file above the bound for a commit past the rulings tried, never not-recoverable, on view and for the Reveal button, and finds a ruling up to the bound; loaded options then name re-entry for it", async () => {
+    // Ruling 65,537 is past the bound and not an answer of either options: only re-entry reaches it.
+    const past = 65_537n;
+    const s = setup({
+      period: Period.vote,
+      numberOfChoices: (1n << 256n) - 2n,
+      seats: [
+        { voteID: 0, account: juror, commit: commitOf(2n) },
+        { voteID: 1, account: juror, commit: commitOf(past) },
+        { voteID: 2, account: juror, commit: commitOf(2n) },
+      ],
+    });
+    const { wallet, log } = recordingWallet(juror, { sign: async () => signature });
+    const state = await stateOf(s);
+    const unread = { type: "single-select", titles: [] };
+    expect(await recoverCommittedVote(s.session, wallet, { state, rulingOptions: unread, reality: true })).toEqual({
+      ok: true,
+      groups: [
+        { commit: commitOf(2n), voteIDs: [0n, 2n], value: { ruling: 2n, shape: "decimal", source: "search" } },
+        { commit: commitOf(past), voteIDs: [1n], reason: "no-case-file" },
+      ],
+      stored: 2n,
+      warnings: [],
+    });
+    expect(
+      await planVote(s.session, { state, answer: { kind: "committed" }, rulingOptions: unread, reality: true }),
+    ).toMatchObject({
+      ok: true,
+      plan: { groups: [{ voteIDs: [0n, 2n], ruling: 2n }], notSent: [{ voteIDs: [1n], reason: "no-case-file" }] },
+    });
+    const derived = { type: "single-select", titles: ["No", "Yes"] };
+    expect(
+      await recoverCommittedVote(s.session, wallet, { state, rulingOptions: derived, reality: true }),
+    ).toMatchObject({
+      ok: true,
+      groups: [{ value: { ruling: 2n, source: "stored" } }, { voteIDs: [1n], reason: "re-entry-needed" }],
+    });
+    expect(log).toHaveLength(1);
+  });
+
+  it("answers no-case-file, never not-recoverable, when no ruling 0..numberOfChoices opens the commit", async () => {
+    // Ruling 9 is above numberOfChoices (3): no value this search may try opens the commit.
+    const s = setup({
+      period: Period.vote,
+      seats: [
+        { voteID: 0, account: juror, commit: commitOf(9n) },
+        { voteID: 2, account: juror, commit: commitOf(9n) },
+      ],
+      stored: { [SALT_KEY]: signature },
+    });
+    const state = await stateOf(s);
+    const unread = { type: "single-select", titles: [] };
+    expect(await planVote(s.session, { state, answer: { kind: "committed" }, rulingOptions: unread })).toMatchObject({
+      ok: false,
+      error: "no-revealable-value",
+      notSent: [{ voteIDs: [0n, 2n], reason: "no-case-file" }],
+    });
+    expect(await planVote(s.session, { state, answer: { kind: "committed" }, rulingOptions: SINGLE })).toMatchObject({
+      notSent: [{ reason: "not-recoverable" }],
+    });
   });
 });
 

@@ -28,7 +28,10 @@ import { toIpfsPath } from "./ipfs.ts";
  *   digits (the key is keccak256 of the secret, so an empty secret is never one); anything else counts as missing.
  * - Justification draft (M-CUT): `@kleros/court/<chainId>/<EIP-55 account>/<disputeId>/justification-draft`,
  *   the text as typed (not JSON); an empty text removes the key; read in any letter case.
- * - Storage (C19): a missing storage or a failed write is a warning value; it never stops a commit or reveal.
+ * - Storage (C19): a missing storage or a failed write is a warning value; it never stops a reveal, and stops a commit
+ *   only when it is the salt just signed and that signature does not recover to the plan's account, or asked a second
+ *   time does not come back as the same bytes (core/vote.ts `salt-not-stored`: signing again may not give the same
+ *   salt).
  *
  * Exports and the screens that use them (spec):
  * - VoteStorage: core/vote.ts createVoteSession (the app passes window.localStorage).
@@ -76,6 +79,13 @@ export type VoteWarning =
   | { readonly kind: "salt-signer-mismatch"; readonly recovered: Address }
   /** C1: the new salt signature is not a recoverable 65-byte signature (kept as returned). */
   | { readonly kind: "salt-not-recoverable" }
+  /** C19, D-60: a commit's new salt could not be stored, and the same signature asked a second time did not come back
+   * as the same bytes: `different` (this wallet signs differently each time), or that request gave no signature
+   * (`invalid-signature`: not 0x + even hex). The commit was not sent (core/vote.ts `salt-not-stored`). */
+  | {
+      readonly kind: "salt-not-repeated";
+      readonly reason: "different" | "rejected" | "wallet-error" | "wallet-timeout" | "invalid-signature";
+    }
   /** C1: the new derived-key signature recovers to another address (kept: the key only has to be repeatable). */
   | { readonly kind: "derived-key-signer-mismatch"; readonly recovered: Address }
   /** C1: the new derived-key signature is not a recoverable 65-byte signature (kept as returned). */
@@ -383,10 +393,12 @@ export function readCommitRecord(
  * Which case file the vote panel uses in the reveal period (S-B-freeze, C2): the current load, unless a commit record
  * names another one. A case file dispute: another /ipfs/ path = the recorded file. A registry Reality dispute (the
  * record holds a question id): the options come from the chain question, so only another question id counts, and it
- * is flagged. No record (a commit made in another app or browser) = the current load.
+ * is flagged; a current load with no question id (its lookup derived none: unavailable or invalid) is the current
+ * load marked `question: "not-read"`, never another question. No record (a commit made in another app or browser) =
+ * the current load.
  */
 export type CommittedCaseFile =
-  | { readonly source: "current" }
+  | { readonly source: "current"; readonly question?: "not-read" }
   | {
       readonly source: "recorded";
       readonly caseFileUri: string;
@@ -410,10 +422,13 @@ function whichCaseFile(
   current: { readonly uri?: unknown; readonly realityQuestionId?: unknown },
 ): CommittedCaseFile {
   if (record === undefined) return { source: "current" };
-  if (record.realityQuestionId !== undefined)
-    return current.realityQuestionId === record.realityQuestionId
+  if (record.realityQuestionId !== undefined) {
+    const questionId = current.realityQuestionId;
+    if (typeof questionId !== "string") return { source: "current", question: "not-read" };
+    return questionId === record.realityQuestionId
       ? { source: "current" }
       : { source: "recorded", caseFileUri: record.caseFileUri, reason: "different-question" };
+  }
   return typeof current.uri === "string" && ipfsPath(current.uri) === record.caseFileUri
     ? { source: "current" }
     : { source: "recorded", caseFileUri: record.caseFileUri, reason: "different-file" };

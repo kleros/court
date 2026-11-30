@@ -4,7 +4,14 @@ import { isCourtChainId, type CourtChainId } from "./chains.ts";
 import type { CourtConfig } from "./config.ts";
 import { isRoundTallyFinal } from "./dispute.ts";
 import { isDerivedSecretShape, isSecretShape } from "./vote-secrets.ts";
-import { callWallet, type VoteClock, type VoteSession, type VoteWallet, type WalletError } from "./vote.ts";
+import {
+  callWallet,
+  walletAccount,
+  type VoteClock,
+  type VoteSession,
+  type VoteWallet,
+  type WalletError,
+} from "./vote.ts";
 
 /**
  * Justifications: the text a juror sends with a vote or a reveal, and a round's justifications read back. The vote
@@ -35,7 +42,8 @@ import { callWallet, type VoteClock, type VoteSession, type VoteWallet, type Wal
  * - Registration (C10): only when the POST answers 400 with an error text that contains 'derived' (with the single
  *   quotes: no key registered for the account) or equals SENDER_MISMATCH (another key registered), the account signs
  *   registrationMessage(derived address) and the POST is sent again with {account, chainId, derived, derivedSignature,
- *   justification, signature}, at most once per send. Any other answer, a 5xx, a timeout or a failure: no second
+ *   justification, signature}, at most once per send; the signature is asked only while the wallet shows that account
+ *   (M-G3: else `invalid-wallet`, nothing asked). Any other answer, a 5xx, a timeout or a failure: no second
  *   signature, a value.
  * - Timeout (C9): every request is bounded by JUSTIFICATION_TIMEOUT_MS on the session clock; the request is aborted then.
  * - Round read (C13, D-35): `<justificationsUrl>/get-justifications?chainId=&disputeId=&round=`, only for a round
@@ -388,6 +396,9 @@ export async function postJustification(
     } as const;
     if (!needsRegistration(first.status, message) || !request.mayRegister) return { result: refused, asked };
 
+    // M-G3: asked only while the wallet shows the payload's account (no await between the check and the request).
+    if (walletAccount(wallet) !== account)
+      return { result: { ok: false, step: "registration-signature", error: "invalid-wallet" }, asked };
     asked = true;
     const derived = getAddress(key.address);
     const confirmed = await callWallet(session, () =>

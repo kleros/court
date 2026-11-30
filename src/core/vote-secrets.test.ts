@@ -327,6 +327,18 @@ describe("commit record (C2, S-B-freeze)", () => {
       reason: "different-question",
     });
   });
+
+  it("never reads a load with no question id as another question: the current load, marked not read", () => {
+    const record = { caseFileUri: caseFile.uri, bindingStatus: "verified", realityQuestionId: "0x01" };
+    for (const current of [
+      { uri: caseFile.uri },
+      { uri: caseFile.uri, realityQuestionId: undefined },
+      { uri: caseFile.uri, realityQuestionId: null },
+      {},
+    ])
+      expect(committedCaseFile(record, current)).toEqual({ source: "current", question: "not-read" });
+    expect(committedCaseFile(record, { uri: caseFile.uri, realityQuestionId: "0x01" })).toEqual({ source: "current" });
+  });
 });
 
 describe("oracle fixture", () => {

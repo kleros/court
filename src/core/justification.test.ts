@@ -1,5 +1,13 @@
 // @vitest-environment node
-import { getAddress, recoverMessageAddress, type Hex } from "viem";
+import {
+  getAddress,
+  hexToBigInt,
+  numberToHex,
+  parseSignature,
+  recoverMessageAddress,
+  serializeSignature,
+  type Hex,
+} from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CourtConfig } from "./config.ts";
 import { Period } from "./dispute.ts";
@@ -598,6 +606,43 @@ describe("derived key (D-50, M-CUT): the oracle's values under web3 1.5.2", () =
     expect(log).toHaveLength(1);
   });
 
+  it("keeps the secret another page session stored while this one's prompt was open: both use it, stored once (M-CUT, C1)", async () => {
+    /** secp256k1's group order; the oracle's secret in its other valid form recovers to the same account. */
+    const ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+    const { r, s, yParity } = parseSignature(secret);
+    const otherForm = serializeSignature({
+      r,
+      s: numberToHex(ORDER - hexToBigInt(s), { size: 32 }),
+      yParity: 1 - yParity,
+    });
+    expect(otherForm.toLowerCase()).not.toBe(secret.toLowerCase());
+    expect(await recoverMessageAddress({ message: DERIVED_KEY_MESSAGE, signature: otherForm })).toBe(account);
+    const storage = memoryStorage();
+    const tab = (answer: Hex) => {
+      let open: () => void = () => {};
+      const gate = new Promise<void>((resolve) => (open = resolve));
+      const { wallet, log } = recordingWallet(account, {
+        sign: async () => {
+          await gate;
+          return answer;
+        },
+      });
+      return { session: createVoteSession({ storage, clock: fakeClock() }), wallet, log, open: () => open() };
+    };
+    const one = tab(secret);
+    const two = tab(otherForm);
+    const first = obtainDerivedSecret(one.session, one.wallet);
+    const second = obtainDerivedSecret(two.session, two.wallet);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect([one.log.length, two.log.length]).toEqual([1, 1]);
+    one.open();
+    expect(await first).toEqual({ ok: true, secret, source: "signed", warnings: [] });
+    two.open();
+    expect(await second).toEqual({ ok: true, secret, source: "signed", warnings: [] });
+    expect(storage.writes).toEqual([{ key: oracle.derivedKeyStorageKey, value: secret }]);
+    expect([one.log.length, two.log.length]).toEqual([1, 1]);
+  });
+
   it("returns a rejection as a value and asks again next time; refuses an empty signature (C1)", async () => {
     const storage = memoryStorage();
     const session = createVoteSession({ storage, clock: fakeClock() });
@@ -706,6 +751,20 @@ describe("POST (C18, C10): the oracle's bodies under axios 1.5.1", () => {
       asked: false,
     });
     expect(log).toEqual([]);
+  });
+
+  it("asks the registration signature only while the wallet shows the payload's account: else no prompt, a value (M-G3)", async () => {
+    const seen = serve(json(400, { error: registration.notRegistered }));
+    const { wallet, log } = recordingWallet("0x0000000000000000000000000000000000000b0b", {
+      sign: async () => registration.confirmSignature,
+    });
+    const posted = await postJustification(session(), config, wallet, { ...registrationRequest, mayRegister: true });
+    expect(posted).toEqual({
+      result: { ok: false, step: "registration-signature", error: "invalid-wallet" },
+      asked: false,
+    });
+    expect(log).toEqual([]);
+    expect(seen).toHaveLength(1);
   });
 
   it("returns a rejected registration signature as a value and posts nothing more", async () => {

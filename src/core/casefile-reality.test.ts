@@ -2,8 +2,9 @@
 import { getAddress, type Hex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCaseFileSession, type CaseFileSession } from "./binding.ts";
-import { TAMPER_NOTICE_TITLE, loadCaseFile, type CaseFileRequest } from "./casefile.ts";
+import { TAMPER_NOTICE_TITLE, loadCaseFile, type CaseFileLoad, type CaseFileRequest } from "./casefile.ts";
 import type { CourtConfig } from "./config.ts";
+import { Period } from "./dispute.ts";
 import { fakeClock, memoryStorage, serveHttp, type HttpAnswer } from "./testing/http-fixture.ts";
 import {
   disputeLog,
@@ -22,7 +23,17 @@ import {
   templateLog,
   uintResult,
 } from "./testing/reality-fixture.ts";
-import { addresses } from "./testing/rpc-fixture.ts";
+import { addresses, fixtureConfig } from "./testing/rpc-fixture.ts";
+import {
+  fakeClock as voteClock,
+  memoryStorage as voteStorage,
+  recordingWallet,
+  voteChain,
+} from "./testing/vote-fixture.ts";
+import { voteOracle } from "./testing/vote-oracle.ts";
+import { commitHash, committedCaseFile, readCommitRecord, voteSalt, writeCommitRecord } from "./vote-secrets.ts";
+import { readVoteState } from "./vote-state.ts";
+import { createVoteSession, planVote, recoverCommittedVote } from "./vote.ts";
 
 // The Reality step of the case file load for registry disputes (L4a): expected values are written from master's
 // getMetaEvidence Reality branch (src/bootstrap/dataloader.js:237-243, :313-333), its tests
@@ -498,5 +509,94 @@ describe("loadCaseFile: other arbitrables keep L3c's steps", () => {
     expect(result.reality).toBeUndefined();
     expect(result.script).toMatchObject({ dynamicScriptURI: SCRIPT_URI });
     expect(calls()).toBe(0);
+  });
+});
+
+describe("the vote panel on a registry Reality load whose question could not be read (S-B-freeze, C2, D-13)", () => {
+  const juror = voteOracle.account as Hex;
+  const questionFails: ChainOptions = {
+    answers: [TEMPLATES_ANSWER],
+    fail: (_index, filter) => (filter.topics?.[0] === realityTopics.question ? providerErrors.failed() : undefined),
+  };
+  const load = async (options: WorldOptions = {}) => {
+    const { config, session } = world(options);
+    return loadCaseFile(config, session, request());
+  };
+  const questionIdOf = (loaded: CaseFileLoad) =>
+    (loaded.caseFile as { realityQuestion?: { questionId?: unknown } }).realityQuestion?.questionId;
+  const rulingOptionsOf = (loaded: CaseFileLoad) => (loaded.caseFile as { rulingOptions?: unknown }).rulingOptions;
+
+  it("compares question ids only when the reveal-time load read one: unavailable or invalid is the current load, marked not read", async () => {
+    const atCommit = await load();
+    const storage = voteStorage();
+    writeCommitRecord(storage, 1, juror, DISPUTE, 0n, {
+      uri: atCommit.uri as string,
+      status: atCommit.status,
+      realityQuestionId: questionIdOf(atCommit) as string,
+    });
+    const record = readCommitRecord(storage, 1, juror, DISPUTE, 0n);
+    expect(record).toEqual({ caseFileUri: CREATION_URI, bindingStatus: "verified", realityQuestionId: QUESTION_ID });
+    const unavailable = await load({ chain: questionFails });
+    const invalid = await load({ logs: [...boundLogs(), ...realityLogs(TEMPLATE_ID + 1)] });
+    expect(unavailable.reality).toEqual({ outcome: "unavailable", reason: "rpc-error" });
+    expect(invalid.reality).toEqual({ outcome: "invalid", reason: "template-mismatch" });
+    for (const atReveal of [unavailable, invalid])
+      expect(committedCaseFile(record, { uri: atReveal.uri, realityQuestionId: questionIdOf(atReveal) })).toEqual({
+        source: "current",
+        question: "not-read",
+      });
+    const derived = await load();
+    expect(committedCaseFile(record, { uri: derived.uri, realityQuestionId: questionIdOf(derived) })).toEqual({
+      source: "current",
+    });
+  });
+
+  it("recovery on that load answers no-case-file for a commit past the rulings tried, never not-recoverable, and finds a ruling up to the bound; once the question reads, re-entry for the other", async () => {
+    const signature = voteOracle.saltSignature as Hex;
+    const salt = voteSalt(signature, DISPUTE, 0n);
+    const commit = salt.ok ? commitHash(2n, salt.salt) : undefined;
+    // Ruling 65,537 is past the bound and not an answer of the question: only re-entry reaches it.
+    const past = salt.ok ? commitHash(65_537n, salt.salt) : undefined;
+    if (!commit?.ok || !past?.ok) throw new Error("commit");
+    const fixture = voteChain({
+      chainId: 1,
+      disputeId: DISPUTE,
+      period: Period.vote,
+      subcourtID: 0n,
+      hiddenVotes: true,
+      numberOfChoices: (1n << 256n) - 2n,
+      votesLengths: [3n],
+      seats: [
+        { voteID: 0, account: juror, commit: commit.commit },
+        { voteID: 1, account: juror, commit: past.commit },
+      ],
+      other: "0x0000000000000000000000000000000000000b0b",
+    });
+    const read = await readVoteState(fixtureConfig(fixture.answers).config, 1, DISPUTE, juror);
+    if (!read.ok) throw new Error(`state: ${read.error}`);
+    const session = createVoteSession({ storage: voteStorage(), clock: voteClock(), pause: async () => {} });
+    const { wallet, log } = recordingWallet(juror, { sign: async () => signature });
+    const unread = await load({ chain: questionFails });
+    const asLoaded = { state: read.state, rulingOptions: rulingOptionsOf(unread), reality: true };
+    expect(await recoverCommittedVote(session, wallet, asLoaded)).toEqual({
+      ok: true,
+      groups: [
+        { commit: commit.commit, voteIDs: [0n], value: { ruling: 2n, shape: "decimal", source: "search" } },
+        { commit: past.commit, voteIDs: [1n], reason: "no-case-file" },
+      ],
+      stored: 2n,
+      warnings: [],
+    });
+    expect(await planVote(session, { ...asLoaded, answer: { kind: "committed" } })).toMatchObject({
+      ok: true,
+      plan: { groups: [{ voteIDs: [0n], ruling: 2n }], notSent: [{ voteIDs: [1n], reason: "no-case-file" }] },
+    });
+    const derived = await load();
+    const found = await recoverCommittedVote(session, wallet, { ...asLoaded, rulingOptions: rulingOptionsOf(derived) });
+    expect(found).toMatchObject({
+      ok: true,
+      groups: [{ value: { ruling: 2n, source: "stored" } }, { voteIDs: [1n], reason: "re-entry-needed" }],
+    });
+    expect(log).toHaveLength(1);
   });
 });

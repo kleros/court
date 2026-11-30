@@ -14,7 +14,7 @@ import type { CourtChainId } from "./chains.ts";
 import { readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 import { readSlotVotes } from "./dispute.ts";
-import { resolveRevealGroups, type RevealGroup } from "./vote-recovery.ts";
+import { loadedOptions, resolveRevealGroups, type RevealGroup } from "./vote-recovery.ts";
 import {
   DERIVED_KEY_MESSAGE,
   SALT_MESSAGE,
@@ -52,12 +52,21 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
  * - sendVote: the same checks on the plan (each value decodes to exactly the dialog's value) and a fresh read of the
  *   period and the seats (D-15); a reveal with the salt stored is checked against the chain commits (C3) before any
  *   wallet request; then the wallet's chain (T27#2); then the salt signature when none is stored, the first prompt (a
- *   reveal checks the commits after it); after a salt prompt the period and the seats are read once more; then the
- *   final guard on the exact value (M-G3), the wallet's chain again right before each request, and the transactions:
- *   castCommit of every seat not committed; in a reveal one castVote per group of seats sharing a commit (P11), each
- *   later group after one more read of the period and the seats (D-15); in an open court castVote of every seat not
- *   voted. A reveal sends only values the dialog showed: when the salt finds others, it returns `confirm-again` with a
- *   new plan.
+ *   reveal checks the commits after it; a commit asks it twice when it cannot be stored, see Salt storage); after a
+ *   salt prompt the period and the seats are read once more; then the
+ *   final guard on the exact value (M-G3), the wallet's chain and account again right before each request, and the
+ *   transactions: castCommit of every seat not committed; in a reveal one castVote per group of seats sharing a commit
+ *   (P11), each later group after one more read of the period and the seats (D-15); in an open court castVote of every
+ *   seat not voted. A reveal sends only values the dialog showed: when the salt finds others, it returns
+ *   `confirm-again` with a new plan.
+ * - Account (M-G3): every secret of a send is read, asked and stored for the plan's account, and the wallet's account
+ *   is checked right before each wallet request (signature, transaction): a wallet showing another account gets
+ *   `wrong-account`, with nothing asked or stored.
+ * - Salt storage (C1, C19, T09, D-60): a commit whose new salt signature could not be stored (no storage, or the
+ *   write failed) is sent only when signing again gives the same salt: that signature recovers to the plan's account,
+ *   and the same signature asked a second time of that account (right after the account check) comes back as the
+ *   same bytes. Otherwise `salt-not-stored` (its warnings say why), with no wallet request after it. A reveal goes on
+ *   either way.
  * - Done (S-A5): a send is done when a seat re-read shows every sent seat committed (with this commit) or voted. A
  *   receipt with status 0 is `reverted`; neither a wallet answer that is never mined nor a read that never answers is
  *   waited on past `confirmTimeoutMs`: then the result is `pending` (check again). The stored vote is written right
@@ -70,12 +79,15 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
  * - createVoteSession, VoteSession, VoteClock, VoteTiming: one per page session (case page 07); DEFAULT_VOTE_TIMING:
  *   the panel's wording of how long a wallet prompt and a pending send are waited for (07.2, 07.3).
  * - VoteWallet: what the page passes for the connected wallet (wagmi's wallet client, adapted).
- * - planVote, VotePlanRequest, VoteAnswer, VotePlan, VotePlanGroup, VotePlanResult, VotePlanError: the vote panel's
- *   Commit, Vote, Reveal and Refuse buttons and the D-12 check dialog (07.1-07.3).
- * - sendVote, VoteSendResult, VoteSendError, VoteSendGroup, GroupOutcome: the dialog's confirm button (07.1-07.3).
+ * - VotePlanRequest, VoteAnswer, VotePlan, VotePlanGroup, VotePlanResult, VotePlanError, VoteSendResult,
+ *   VoteSendError, VoteSendGroup, GroupOutcome: the results of core/vote-flow.ts's prepareVote and submitVote, the vote
+ *   panel's Commit, Vote, Reveal and Refuse buttons, its D-12 check dialog and the dialog's confirm button (07.1-07.3).
+ * - planVote, sendVote: the chain steps those two build on, without the justification rule (D-51) or the look-alike
+ *   numbers (D-11), so the panel never calls them; not re-exported by core/index.ts (the lab proof imports them from
+ *   this file).
  * - voteInFlight, VoteInFlight: the panel's locked controls and progress (T19#2, T21#2).
- * - obtainSaltSecret, SaltSecretResult: the joined flow's salt step (core/vote-flow.ts; hidden reveal: the salt
- *   signature before the justification signatures, REVEAL ORDER).
+ * - obtainSaltSecret, SaltSecretResult: an account's salt secret; sendVote and recoverCommittedVote use it for the
+ *   plan's account. Not re-exported by core/index.ts (the lab proof imports it from this file).
  * Internal to core (core/vote-flow.ts, core/justification.ts, core/staking-send.ts, core/token-send.ts,
  * core/buy-pnk.ts; not re-exported by core/index.ts):
  * sendVoteWith, CastHooks (the justification steps around each castVote), obtainDerivedSecret, callWallet,
@@ -255,33 +267,47 @@ export type SaltSecretResult =
   | {
       readonly ok: true;
       readonly secret: Hex;
+      /** `stored`: no prompt was asked; `signed`: a signature prompt was answered (the secret is the new signature, or
+       * the one stored while the prompt was open). */
       readonly source: "stored" | "signed";
       readonly warnings: readonly VoteWarning[];
     }
   | { readonly ok: false; readonly error: "invalid-wallet" | "invalid-signature" | "failed" | WalletError };
 
 /**
- * The salt secret of the wallet's account (M-CUT, C1): the stored one when it is well formed; else a new signature of
- * SALT_MESSAGE, one request per account and message at a time (concurrent callers share it; a rejection or failure
- * is returned and never kept, T07). A new signature is stored as returned when it is 0x + even hex, else
- * `invalid-signature` and nothing is stored; its signer is checked and a mismatch is only a warning.
+ * The salt secret of `account` (any letter case; the wallet's account when omitted) (M-CUT, C1): the stored one when
+ * it is well formed; else a new signature of SALT_MESSAGE by that account, asked only while the wallet shows it
+ * (M-G3: else `invalid-wallet`, nothing asked or stored), one request per account and message at a time (concurrent
+ * callers share it; a rejection or failure is returned and never kept, T07). A new signature is stored under that
+ * account as returned when it is 0x + even hex, else `invalid-signature` and nothing is stored; its signer is checked
+ * against that account and a mismatch is only a warning. A stored secret is never replaced: when a well-formed one was
+ * stored while the prompt was open (another page session of this browser), that one is returned, with no warning, and
+ * the new signature is not stored.
  */
-export async function obtainSaltSecret(session: VoteSession, wallet: VoteWallet): Promise<SaltSecretResult> {
+export async function obtainSaltSecret(
+  session: VoteSession,
+  wallet: VoteWallet,
+  account?: string,
+): Promise<SaltSecretResult> {
   try {
-    return await signedSecret(session, wallet, "salt");
+    return await signedSecret(session, wallet, "salt", account);
   } catch {
     return { ok: false, error: "failed" };
   }
 }
 
 /**
- * The derived-key secret of the wallet's account (D-50, M-CUT, C1; master src/temp/web3-derive-account.js): the stored
- * one when it is well formed, else a new signature of DERIVED_KEY_MESSAGE under the same rules as the salt's
- * (obtainSaltSecret), except that an empty signature ("0x") is `invalid-signature`.
+ * The derived-key secret of `account` (the wallet's account when omitted) (D-50, M-CUT, C1; master
+ * src/temp/web3-derive-account.js): the stored one when it is well formed, else a new signature of DERIVED_KEY_MESSAGE
+ * under the same rules as the salt's (obtainSaltSecret), except that an empty signature ("0x") is `invalid-signature`.
  */
-export async function obtainDerivedSecret(session: VoteSession, wallet: VoteWallet): Promise<SaltSecretResult> {
+export async function obtainDerivedSecret(
+  session: VoteSession,
+  wallet: VoteWallet,
+  account?: string,
+): Promise<SaltSecretResult> {
   try {
-    return await signedSecret(session, wallet, "derived-key");
+    return await signedSecret(session, wallet, "derived-key", account);
   } catch {
     return { ok: false, error: "failed" };
   }
@@ -311,15 +337,23 @@ async function signedSecret(
   session: VoteSession,
   wallet: VoteWallet,
   which: keyof typeof SECRETS,
+  expected: string | undefined,
 ): Promise<SaltSecretResult> {
   const { message, read, write: writeSecret, shape, mismatch, unrecoverable } = SECRETS[which];
-  const account = walletAccount(wallet);
+  const account =
+    expected === undefined
+      ? walletAccount(wallet)
+      : typeof expected === "string" && isAddress(expected, { strict: false })
+        ? getAddress(expected)
+        : undefined;
   if (account === undefined) return { ok: false, error: "invalid-wallet" };
   const stored = read(session.storage, account);
   if (stored !== undefined) return { ok: true, secret: stored, source: "stored", warnings: [] };
   const key = `${account.toLowerCase()}\n${message}`;
   let pending = session.pendingSignatures.get(key);
   if (pending === undefined) {
+    // M-G3: the request goes out only while the wallet shows this account (no await between the check and it).
+    if (walletAccount(wallet) !== account) return { ok: false, error: "invalid-wallet" };
     pending = callWallet(session, () => wallet.signMessage({ account, message })).finally(() =>
       session.pendingSignatures.delete(key),
     );
@@ -336,6 +370,11 @@ async function signedSecret(
   } catch {
     warnings.push(unrecoverable);
   }
+  // M-CUT, C1, D-20: a well-formed secret stored while the prompt was open (another page session of this browser
+  // answered its own prompt first) is kept and used, so every commit sealed in this browser opens with the one stored
+  // secret. Read right before the write, with no await between.
+  const kept = read(session.storage, account);
+  if (kept !== undefined) return { ok: true, secret: kept, source: "signed", warnings: [] };
   const write = writeSecret(session.storage, account, signature);
   if (write) warnings.push(write);
   return { ok: true, secret: signature, source: "signed", warnings };
@@ -348,8 +387,9 @@ export interface VotePlanRequest {
   /** readVoteState's state (the plan uses its period, seats, court flag and numberOfChoices). */
   readonly state: VoteState;
   readonly answer: VoteAnswer;
-  /** The case file's ruling options as loaded (finishCaseFile's file.rulingOptions); absent = not loaded. A reveal and
-   * Refuse never need them. */
+  /** The case file's ruling options as loaded (finishCaseFile's file.rulingOptions); absent = not loaded, and so is a
+   * single-select with no titles and no reserved answer (the tamper notice's, a failed Reality lookup's) for the
+   * reveal search (core/vote-recovery.ts loadedOptions). A reveal and Refuse never need them. */
   readonly rulingOptions?: unknown;
   /** The options were derived from a Reality.eth question (core/casefile.ts registry disputes). */
   readonly reality?: boolean;
@@ -388,7 +428,8 @@ export interface VotePlan {
     readonly commit?: Hex;
     readonly reason: NonNullable<RevealGroup["reason"]> | "other-value" | "not-committed";
   }[];
-  /** The salt signature still needed: `stored` (none), `sign` (one prompt), `none` (open court). */
+  /** The salt signature still needed: `stored` (none), `sign` (one prompt; two for a commit whose new salt this
+   * browser cannot store, Salt storage in the module comment), `none` (open court). */
   readonly salt: "stored" | "sign" | "none";
   /** false only for a reveal with no stored salt: the commit check runs after the salt signature, and sendVote returns
    * `confirm-again` with a new plan when the values found are not the ones shown. */
@@ -441,7 +482,6 @@ async function plan(session: VoteSession, request: VotePlanRequest, secret: Hex 
   const { state, answer, rulingOptions, caseFile } = request;
   const reality = request.reality === true;
   const options = answerOptions(rulingOptions, { reality });
-  const loaded = rulingOptions !== undefined && rulingOptions !== null;
   const status = voteStatus(state);
   if (status.action === null) return { ok: false, error: "not-voting-period" };
   if (status.sendList.length === 0) return { ok: false, error: "nothing-to-send" };
@@ -538,7 +578,7 @@ async function plan(session: VoteSession, request: VotePlanRequest, secret: Hex 
     groups: status.commitGroups,
     salt: salt.salt,
     stored: storedVote?.ruling,
-    options: loaded ? options : undefined,
+    options: loadedOptions(rulingOptions, options),
     numberOfChoices: n,
     pause: session.pause,
   });
@@ -608,6 +648,11 @@ export type VoteSendError =
   /** The fresh read shows another period, round or court flag, or a group's seats changed again after its repeated
    * justification (C18): re-plan with `state`. */
   | "state-changed"
+  /** A commit's new salt signature could not be stored (`warnings`: storage-unavailable or storage-write-failed), and
+   * signing again may give another salt: it does not recover to the plan's account (salt-signer-mismatch or
+   * salt-not-recoverable), or asked a second time it did not come back as the same bytes (salt-not-repeated). The
+   * commit was not sent (C1, C19, T09, D-60). */
+  | "salt-not-stored"
   | "nothing-to-send"
   /** The value matches no group's on-chain commit. */
   | "commit-mismatch"
@@ -825,6 +870,39 @@ export async function chainCheck(
   return chainNumber(chain.value) === chainId ? undefined : "wrong-chain";
 }
 
+/** C1, C19: the salt just signed could not be stored (no storage, or the write failed). */
+const saltNotStored = (warnings: readonly VoteWarning[]) =>
+  warnings.some(
+    (warning) =>
+      (warning.kind === "storage-unavailable" || warning.kind === "storage-write-failed") && warning.item === "salt",
+  );
+
+/** C1: the salt just signed does not recover to the plan's account. */
+const otherSigner = (warnings: readonly VoteWarning[]) =>
+  warnings.some((warning) => warning.kind === "salt-signer-mismatch" || warning.kind === "salt-not-recoverable");
+
+/**
+ * C19, D-60: the salt signature of `account` asked a second time, of the wallet itself (never a pending or stored
+ * answer), while the wallet shows that account (M-G3: else `wrong-account`, nothing asked). undefined when it comes
+ * back as the same bytes as `first` (hex letter case aside): `first` recovers to `account`, so the same bytes do too,
+ * and signing again at reveal gives the same salt. Otherwise the salt-not-repeated warning that says why.
+ */
+async function signAgain(
+  session: VoteSession,
+  wallet: VoteWallet,
+  account: Address,
+  first: Hex,
+): Promise<VoteWarning | "wrong-account" | undefined> {
+  // No await between the account check and the request.
+  if (walletAccount(wallet) !== account) return "wrong-account";
+  const answer = await callWallet(session, () => wallet.signMessage({ account, message: SALT_MESSAGE }));
+  if (!answer.ok) return { kind: "salt-not-repeated", reason: answer.error };
+  if (!isSecretShape(answer.value)) return { kind: "salt-not-repeated", reason: "invalid-signature" };
+  return answer.value.toLowerCase() === first.toLowerCase()
+    ? undefined
+    : { kind: "salt-not-repeated", reason: "different" };
+}
+
 async function send(
   session: VoteSession,
   config: CourtConfig,
@@ -913,12 +991,24 @@ async function send(
   const chainError = await chainCheck(session, wallet, planned.chainId);
   if (chainError !== undefined) return fail(chainError);
 
-  // No salt stored: its signature is the first prompt of a hidden-court commit or reveal (REVEAL ORDER).
+  // No salt stored: its signature is the first prompt of a hidden-court commit or reveal (REVEAL ORDER), asked of the
+  // plan's account.
   if (planned.action !== "vote" && secret === undefined) {
     update("signing");
-    const obtained = await obtainSaltSecret(session, wallet);
+    const obtained = await obtainSaltSecret(session, wallet, planned.account);
     if (!obtained.ok) return fail(obtained.error === "invalid-wallet" ? "wrong-account" : obtained.error);
     warnings.push(...obtained.warnings);
+    // C1, C19, D-60: a commit whose new salt could not be stored goes out only when signing again gives the same salt:
+    // the signature recovers to the plan's account, and asked a second time it comes back as the same bytes.
+    if (planned.action === "commit" && obtained.source === "signed" && saltNotStored(obtained.warnings)) {
+      if (otherSigner(obtained.warnings)) return fail("salt-not-stored");
+      const repeated = await signAgain(session, wallet, getAddress(planned.account), obtained.secret);
+      if (repeated === "wrong-account") return fail("wrong-account");
+      if (repeated !== undefined) {
+        warnings.push(repeated);
+        return fail("salt-not-stored");
+      }
+    }
     secret = obtained.secret;
     if (obtained.source === "signed") {
       // The prompt took time: the period and the seats once more, right before sending (D-15).
@@ -1051,7 +1141,8 @@ async function send(
     }
   };
 
-  // The requests: the wallet's chain right before each (T27#2); the stored vote right before a commit request (C16).
+  // The requests: the wallet's chain (T27#2) and account (M-G3) right before each, with no await between the account
+  // check and the request; the stored vote right before a commit request (C16).
   const to = contractAddress(config, planned.chainId, "klerosLiquid");
   const results: {
     group: VotePlanGroup;
@@ -1098,7 +1189,9 @@ async function send(
     }
     group = { ...group, voteIDs: justified.voteIDs };
     update("sending");
-    const reason = await chainCheck(session, wallet, planned.chainId);
+    const reason =
+      (await chainCheck(session, wallet, planned.chainId)) ??
+      (walletAccount(wallet) === getAddress(planned.account) ? undefined : "wrong-account");
     if (reason !== undefined) {
       if (results.length === 0) return fail(reason);
       stopped = reason;
@@ -1230,9 +1323,10 @@ export type RecoveryResult =
 
 /**
  * The committed value of the account's open commits (the case page on view: committed, not voted, nothing stored,
- * options loaded; or the panel's action after a rejected signature: never repeated on its own). The salt: stored, or
- * one signature request. Then the stored vote or the search per commit group (C8). When every group that has a value
- * has the same one and the stored vote does not already hold it, that value is stored in today's form (C16).
+ * options loaded; or the panel's action after a rejected signature: never repeated on its own). The salt of the
+ * state's account: stored, or one signature request. Then the stored vote or the search per commit group (C8, D-13).
+ * When every group that has a value has the same one and the stored vote does not already hold it, that value is
+ * stored in today's form (C16).
  */
 export async function recoverCommittedVote(
   session: VoteSession,
@@ -1245,17 +1339,16 @@ export async function recoverCommittedVote(
     const commitGroups = state.period >= 3 ? [] : voteStatusGroups(state);
     if (commitGroups.length === 0) return { ok: false, error: "nothing-to-recover" };
     if (walletAccount(wallet) !== getAddress(state.account)) return { ok: false, error: "invalid-wallet" };
-    const obtained = await obtainSaltSecret(session, wallet);
+    const obtained = await obtainSaltSecret(session, wallet, state.account);
     if (!obtained.ok) return obtained;
     const salt = voteSalt(obtained.secret, state.disputeId, state.round);
     if (!salt.ok) return { ok: false, error: "invalid-signature" };
-    const loaded = rulingOptions !== undefined && rulingOptions !== null;
     const storedVote = readStoredVote(session.storage, state.account, state.disputeId);
     const groups = await resolveRevealGroups({
       groups: commitGroups,
       salt: salt.salt,
       stored: storedVote?.ruling,
-      options: loaded ? answerOptions(rulingOptions, { reality: request.reality === true }) : undefined,
+      options: loadedOptions(rulingOptions, answerOptions(rulingOptions, { reality: request.reality === true })),
       numberOfChoices: state.numberOfChoices,
       pause: session.pause,
     });

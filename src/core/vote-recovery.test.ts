@@ -152,20 +152,22 @@ describe("recovery bounds (C8)", () => {
     expect(search.found.get(commitOf(1000n))?.ruling).toBe(1000n);
   });
 
-  it("tries only Refuse and reserved answers for typed answers: re-entry", async () => {
+  it("tries Refuse and reserved answers for typed answers, then every ruling up to the bound: a value past it is left to re-entry", async () => {
     const options = answerOptions({ type: "uint", precision: 0, reserved: { "5": "Five" } }, { reality: false });
+    const past = BigInt(RECOVERY_MASK_LIMIT) + 1n;
     const search = await searchCommits({
-      commits: [commitOf(5n), commitOf(6n), commitOf(0n)],
+      commits: [commitOf(5n), commitOf(6n), commitOf(0n), commitOf(past)],
       salt,
       options,
       numberOfChoices: MAX,
       pause: noPause,
     });
-    expect([...search.found.values()].map((value) => value.ruling).sort()).toEqual([0n, 5n]);
+    expect([...search.found.values()].map((value) => value.ruling).sort()).toEqual([0n, 5n, 6n]);
+    expect(search.found.has(commitOf(past))).toBe(false);
     expect(search.complete).toBe(false);
   });
 
-  it("tries only Refuse with no case file loaded", async () => {
+  it("with no case file loaded tries Refuse, then every ruling up to numberOfChoices within the bound (D-13)", async () => {
     const search = await searchCommits({
       commits: [commitOf(0n), commitOf(1n)],
       salt,
@@ -173,11 +175,14 @@ describe("recovery bounds (C8)", () => {
       numberOfChoices: 3n,
       pause: noPause,
     });
-    expect([...search.found.values()]).toEqual([{ ruling: 0n, shape: "decimal" }]);
-    expect(search.complete).toBe(false);
+    expect([...search.found.values()]).toEqual([
+      { ruling: 0n, shape: "decimal" },
+      { ruling: 1n, shape: "decimal" },
+    ]);
+    expect(search.complete).toBe(true);
   });
 
-  it("covers Refuse-only options and unsupported types fully", async () => {
+  it("tries every ruling up to numberOfChoices under Refuse-only options and unsupported types, and covers them (D-13)", async () => {
     for (const rulingOptions of [{ type: "uint", precision: 99 }, { type: "bool" }]) {
       const search = await searchCommits({
         commits: [commitOf(1n)],
@@ -186,8 +191,72 @@ describe("recovery bounds (C8)", () => {
         numberOfChoices: 3n,
         pause: noPause,
       });
-      expect(search).toEqual({ found: new Map(), complete: true });
+      expect(search).toEqual({ found: new Map([[commitOf(1n), { ruling: 1n, shape: "decimal" }]]), complete: true });
     }
+  });
+});
+
+describe("recovery range (D-13, D-05): every ruling 0..numberOfChoices within the bound, whatever the options offer", () => {
+  it("finds a ruling the current options do not offer: past the titles, past the sets of the titles, under no titles", async () => {
+    for (const [rulingOptions, ruling, numberOfChoices, shape] of [
+      [{ type: "single-select", titles: ["Yes"] }, 3n, 3n, "decimal"],
+      [{ type: "multiple-select", titles: ["A", "B"] }, 9n, 16n, "hex"],
+      [{ type: "single-select", titles: [] }, 3n, 3n, "decimal"],
+    ] as const) {
+      const search = await searchCommits({
+        commits: [commitOf(ruling)],
+        salt,
+        options: answerOptions(rulingOptions, { reality: false }),
+        numberOfChoices,
+        pause: noPause,
+      });
+      expect(search.found.get(commitOf(ruling))).toEqual({ ruling, shape });
+      expect(search.complete).toBe(true);
+    }
+  });
+
+  it(`tries every ruling up to numberOfChoices = ${RECOVERY_MASK_LIMIT}, pausing every 1024 hashes; above it nothing past the bound but the options' answers`, async () => {
+    const options = answerOptions({ type: "single-select", titles: ["Yes"] }, { reality: false });
+    const last = BigInt(RECOVERY_MASK_LIMIT);
+    let pauses = 0;
+    const within = await searchCommits({
+      commits: [commitOf(last)],
+      salt,
+      options,
+      numberOfChoices: last,
+      pause: async () => {
+        pauses++;
+      },
+    });
+    expect(within).toEqual({ found: new Map([[commitOf(last), { ruling: last, shape: "decimal" }]]), complete: true });
+    expect(pauses).toBe(64);
+    const above = await searchCommits({
+      commits: [commitOf(last + 1n), commitOf(1n)],
+      salt,
+      options,
+      numberOfChoices: last + 1n,
+      pause: noPause,
+    });
+    expect(above).toEqual({ found: new Map([[commitOf(1n), { ruling: 1n, shape: "decimal" }]]), complete: false });
+  });
+
+  it("above the bound: finds the options' answers, and names re-entry for the others, never not-recoverable", async () => {
+    const unknown = `0x${"cd".repeat(32)}` as Hex;
+    const groups = await resolveRevealGroups({
+      groups: [
+        { commit: commitOf(2n), voteIDs: [0n] },
+        { commit: unknown, voteIDs: [1n] },
+      ],
+      salt,
+      stored: undefined,
+      options: answerOptions({ type: "single-select", titles: ["No", "Yes"] }, { reality: true }),
+      numberOfChoices: MAX - 1n,
+      pause: noPause,
+    });
+    expect(groups).toEqual([
+      { commit: commitOf(2n), voteIDs: [0n], value: { ruling: 2n, shape: "decimal", source: "search" } },
+      { commit: unknown, voteIDs: [1n], reason: "re-entry-needed" },
+    ]);
   });
 });
 
@@ -236,19 +305,21 @@ describe("reveal groups (P11, C4)", () => {
     expect(group).toEqual({ commit: commitOf(7n), voteIDs: [1n], reason: "not-recoverable" });
   });
 
-  it("names why a group has no value: not recoverable, re-entry needed, no case file", async () => {
+  it("names why a group has no value: not recoverable, re-entry needed (above the bound), no case file", async () => {
     const unknown = `0x${"cd".repeat(32)}` as Hex;
-    const run = (opts: Parameters<typeof resolveRevealGroups>[0]["options"]) =>
+    const run = (opts: Parameters<typeof resolveRevealGroups>[0]["options"], numberOfChoices = 3n) =>
       resolveRevealGroups({
         groups: [{ commit: unknown, voteIDs: [2n] }],
         salt,
         stored: undefined,
         options: opts,
-        numberOfChoices: 3n,
+        numberOfChoices,
         pause: noPause,
       });
+    const hash = answerOptions({ type: "hash" }, { reality: false });
     expect((await run(options))[0]?.reason).toBe("not-recoverable");
-    expect((await run(answerOptions({ type: "hash" }, { reality: false })))[0]?.reason).toBe("re-entry-needed");
+    expect((await run(hash))[0]?.reason).toBe("not-recoverable");
+    expect((await run(hash, MAX))[0]?.reason).toBe("re-entry-needed");
     expect((await run(undefined))[0]?.reason).toBe("no-case-file");
   });
 });

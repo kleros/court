@@ -11,6 +11,7 @@ import {
   type CaseFileRequest,
 } from "./casefile.ts";
 import type { CourtConfig } from "./config.ts";
+import { Period } from "./dispute.ts";
 import { fakeClock, memoryStorage, serveHttp, type HttpAnswer } from "./testing/http-fixture.ts";
 import {
   ZERO_TOPIC,
@@ -22,7 +23,17 @@ import {
   type ChainOptions,
   type RawLog,
 } from "./testing/log-fixture.ts";
-import { addresses, word } from "./testing/rpc-fixture.ts";
+import { addresses, fixtureConfig, word } from "./testing/rpc-fixture.ts";
+import {
+  fakeClock as voteClock,
+  memoryStorage as voteStorage,
+  recordingWallet,
+  voteChain,
+} from "./testing/vote-fixture.ts";
+import { voteOracle } from "./testing/vote-oracle.ts";
+import { commitHash, voteSalt } from "./vote-secrets.ts";
+import { readVoteState } from "./vote-state.ts";
+import { createVoteSession, recoverCommittedVote } from "./vote.ts";
 
 // Expected values are written from master's getMetaEvidence (src/bootstrap/dataloader.js:200-347), its
 // sanitizeRulingOptions tests (src/temp/reality-ruling-options.test.js:83-101) and the binding
@@ -1023,5 +1034,67 @@ describe("isWithinTextCap (S-A6)", () => {
   it("refuses a limit that is not a non-negative integer", () => {
     for (const limit of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])
       expect(() => isWithinTextCap("a", limit)).toThrow(RangeError);
+  });
+});
+
+describe("the vote panel on a load whose file lists fewer options than the committed one (D-13, D-05)", () => {
+  it("unverifiable after a second Dispute log: the pointer's shorter file; recovery in a fresh browser still finds the committed ruling", async () => {
+    const juror = voteOracle.account as `0x${string}`;
+    const shorterUri = `/ipfs/${CID_C}/case.json`;
+    const committedFile = { ...CASE, rulingOptions: { titles: ["Yes", "No", "Partly"] } };
+    const second = disputeLog({
+      emitter: ARBITRABLE,
+      arbitrator: KL,
+      disputeId: 7n,
+      metaEvidenceId: 4n,
+      evidenceGroupId: 9n,
+      block: 300,
+      logIndex: 0,
+    });
+    const { config, session } = world({
+      logs: [...boundLogs(), second],
+      pointer: () => ({ body: { metaEvidenceUri: shorterUri } }),
+      files: {
+        [gateway(CREATION_URI)]: { body: committedFile },
+        [gateway(shorterUri)]: { body: { ...CASE, rulingOptions: { titles: ["Yes"] } } },
+      },
+    });
+    const loaded = await loadCaseFile(config, session, request());
+    expect(loaded).toMatchObject({
+      status: "unverifiable",
+      reason: "dispute-log-count",
+      uri: shorterUri,
+      caseFile: { rulingOptions: { type: "single-select", titles: ["Yes"] } },
+    });
+
+    // The juror committed "Partly" (ruling 3) against the creation-time file; this browser stores nothing.
+    const signature = voteOracle.saltSignature as `0x${string}`;
+    const salt = voteSalt(signature, 7n, 0n);
+    const commit = salt.ok ? commitHash(3n, salt.salt) : undefined;
+    if (!commit?.ok) throw new Error("commit");
+    const fixture = voteChain({
+      chainId: 1,
+      disputeId: 7n,
+      period: Period.vote,
+      subcourtID: 0n,
+      hiddenVotes: true,
+      numberOfChoices: 3n,
+      votesLengths: [3n],
+      seats: [
+        { voteID: 0, account: juror, commit: commit.commit },
+        { voteID: 2, account: juror, commit: commit.commit },
+      ],
+      other: "0x0000000000000000000000000000000000000b0b",
+    });
+    const read = await readVoteState(fixtureConfig(fixture.answers).config, 1, 7n, juror);
+    if (!read.ok) throw new Error(`state: ${read.error}`);
+    const voteSession = createVoteSession({ storage: voteStorage(), clock: voteClock(), pause: async () => {} });
+    const { wallet } = recordingWallet(juror, { sign: async () => signature });
+    const rulingOptions = (loaded.caseFile as { rulingOptions?: unknown }).rulingOptions;
+    expect(await recoverCommittedVote(voteSession, wallet, { state: read.state, rulingOptions })).toMatchObject({
+      ok: true,
+      stored: 3n,
+      groups: [{ voteIDs: [0n, 2n], value: { ruling: 3n, source: "search" } }],
+    });
   });
 });

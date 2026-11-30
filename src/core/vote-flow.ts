@@ -32,14 +32,17 @@ import {
  * can-send rule of core/justification.ts on the text at check time and again on the text at send time, D-32), except a
  * reveal with no salt stored, whose commit check follows the salt signature (core/vote.ts). Then:
  * - open court: (derived-key signature) -> POST -> castVote;
- * - hidden commit: salt -> castCommit (no text: the box is a draft);
+ * - hidden commit: salt (asked twice when this browser cannot store it, core/vote.ts) -> castCommit (no text: the box
+ *   is a draft);
  * - hidden reveal: (salt, when none is stored) -> (derived-key signature) -> per commit group: POST -> castVote.
  * Each POST carries the seats of the castVote that follows: the period and the seats are read again after every POST
  * and every signature; a list that changed is posted once more and read again, and when it changed again that group
  * and the later ones are not sent (`state-changed`): a castVote only sends the list of its last POST (core/vote.ts
  * sendVoteWith); the registration signature (C10) is asked at most once per send. A derived-key
- * signature is asked only when text goes with the vote and a justification service is configured. The draft is cleared
- * once the vote lands, unless a reveal left a commit group unsent (that group's reveal needs the text too).
+ * signature is asked only when text goes with the vote and a justification service is configured. Every signature is
+ * asked of the plan's account while the wallet shows it (M-G3: otherwise none is asked, and the castVote stops with
+ * `wrong-account`). The draft is cleared once the vote lands, unless a reveal left a commit group unsent (that group's
+ * reveal needs the text too).
  *
  * Exports and the screens that use them (spec):
  * - prepareVote, VoteCheckRequest, VoteCheck, JustificationCheck: the vote panel's Commit, Vote, Reveal and Refuse
@@ -200,7 +203,7 @@ export async function submitVote(
           keyFailure = { ok: false, step: "service", error: "unavailable" };
           return false;
         }
-        const obtained = await obtainDerivedSecret(session, wallet);
+        const obtained = await obtainDerivedSecret(session, wallet, plan.account);
         if (!obtained.ok) {
           keyFailure = { ok: false, step: "key", error: obtained.error };
           return obtained.error !== "invalid-wallet";
