@@ -179,21 +179,26 @@ describe("the account popover's rows", () => {
     expect(reads.native).toHaveBeenCalledTimes(1);
   });
 
-  it("show both reads failed as two blocks, each Retry reading only its own read again", async () => {
+  it("show both reads failed as one block with one Retry that reads both again", async () => {
     reads.native.mockRejectedValueOnce(new Error(SENTINEL)).mockResolvedValue(ETH);
     reads.pnk.mockRejectedValue(new Error(SENTINEL));
     await openConnected("/100/courts", 100);
     const user = await openPopover();
-    await waitFor(() => expect(failure("stPNK balance not loaded").heading).toBeTruthy());
-    expect(failure("Balance not loaded").place).toBe(1);
-    expect(failure("stPNK balance not loaded").place).toBe(2);
+    await waitFor(() => expect(failure("Balances not loaded").heading).toBeTruthy());
+    const { block, place, retry } = failure("Balances not loaded");
+    expect(place).toBe(1);
+    expect(column().children).toHaveLength(2);
+    expect(within(popover() as HTMLElement).getAllByRole("button", { name: "Retry" })).toEqual([retry]);
     expect(rows()).toEqual({ Address: "0x0000…11cE" });
+    expect(block.textContent).not.toContain(SENTINEL);
     expectNoAlertInARow();
-    await user.click(failure("Balance not loaded").retry);
+    await user.click(retry);
+    // Only the token read fails again: its own block, in its row's place, after the Balance row.
     await waitFor(() => expect(rows()).toEqual({ Address: "0x0000…11cE", Balance: "1.00xDAI" }));
     expect(reads.native).toHaveBeenCalledTimes(2);
-    expect(reads.pnk).toHaveBeenCalledTimes(1);
-    expect(failure("stPNK balance not loaded").heading).toBeTruthy();
+    expect(reads.pnk).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(failure("stPNK balance not loaded").place).toBe(2));
+    expect(within(popover() as HTMLElement).queryByRole("heading", { name: "Balances not loaded" })).toBeNull();
   });
 
   it("keep a loaded balance when a later read fails", async () => {

@@ -68,11 +68,33 @@ function BalanceRow({
   );
 }
 
-/** The balances on the wallet's court chain, read while the popover is open: it is mounted only then. */
+/** Whether QueryState shows this read's failure: it failed with no balance loaded (a failed refetch keeps the
+ * loaded one on screen). */
+const showsFailure = (read: SectionData<bigint>) => read.isError && read.data === undefined;
+
+/**
+ * The balances on the wallet's court chain, read while the popover is open: it is mounted only then. When both reads
+ * failed, one block at the popover's full width stands for both, with one title and one Retry that reads both again.
+ */
 function Balances({ chainId, account }: { readonly chainId: CourtChainId; readonly account: `0x${string}` }) {
   const token = stakeTokenId(chainId);
   const native = useNativeBalance(chainId, account, "Balance not loaded");
   const staked = usePnkBalance(chainId, account, `${token} balance not loaded`);
+  if (showsFailure(native) && showsFailure(staked))
+    return (
+      <QueryState
+        isLoading={false}
+        isError
+        data={undefined}
+        errorTitle="Balances not loaded"
+        onRetry={() => {
+          native.onRetry();
+          staked.onRetry();
+        }}
+      >
+        {() => null}
+      </QueryState>
+    );
   return (
     <>
       <BalanceRow label="Balance" read={native} symbol={NATIVE[chainId].symbol} digits={NATIVE[chainId].digits} />
