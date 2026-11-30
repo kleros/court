@@ -151,12 +151,13 @@ export {
 } from "./look-alike.ts";
 export {
   FIRST_VISIT_WINDOW_MS,
+  NOTIFICATION_PAGE_SIZE,
   createNotificationSession,
   type AppealNotification,
   type DrawNotification,
   type MarkResult,
   type NotificationErrorKind,
-  type NotificationReadState,
+  type NotificationFilter,
   type NotificationRow,
   type NotificationSession,
   type NotificationsResult,

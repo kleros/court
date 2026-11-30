@@ -15,9 +15,8 @@ import type { CourtConfig } from "./config.ts";
 
 /**
  * The JSON-RPC layer of the appeal reads (core/appeal-reads.ts, core/appeal-funding.ts) and of the notification scan
- * (core/notifications.ts): master's createRpc, getLogs, findLogs, findAllLogs and getBlockHeader
- * (src/temp/reality-question.js, origin/master 6df637a) on the court's read RPC through core/binding.ts logClient, with
- * these rules on top:
+ * (core/notifications.ts): budgeted log, header, transaction and call reads on the court's read RPC through
+ * core/binding.ts logClient, with these rules on top:
  * - One read context per read: at most 1500 requests (retries included) and 30 s, checked before each request; each
  *   request has the log client's 20 s timeout. Errors other than a log search refused for its range are retried after
  *   500 ms and 2000 ms. Requests a read sends through another client are counted with `spend` before they go out.
@@ -33,14 +32,9 @@ import type { CourtConfig } from "./config.ts";
  *   and given as 0x hex, so text that is not UTF-8 is read like any other.
  * - Error kinds stay apart: `budget`, `deadline` (LimitError), `range` (a log search refused even at the smallest
  *   window), `rpc` (any other request failure), and UnreadableError for chain data that gives no value.
- *
- * Exports (used by core/appeal-reads.ts, core/appeal-funding.ts and core/notifications.ts; not re-exported by
- * core/index.ts): createRpc, Rpc, AppealClock, UnreadableError, UnreadableReason, ReadErrorKind, readFailure,
- * isRangeLimitError, spend, getBlockHeader, BlockHeader, getTransaction, Transaction, getLogs, findLogs, findAllLogs,
- * LogFilter, Log, callFunction, callRaw, decodeAnswer, getCode, getStorage, uintTopic, addressTopic.
  */
 
-const APPEAL_READ_LIMITS = {
+export const APPEAL_READ_LIMITS = {
   deadlineMs: 30_000,
   requestBudget: 1500,
   retryDelaysMs: [500, 2000],
@@ -112,7 +106,7 @@ interface ReadContext {
 export interface Rpc {
   readonly client: PublicClient;
   readonly context: ReadContext;
-  /** The accepted log window size, remembered for the rest of the read (master's rpc.windowSize). */
+  /** The accepted log window size, remembered for the rest of the read. */
   windowSize?: number;
 }
 
@@ -133,7 +127,7 @@ export function createRpc(config: CourtConfig, chainId: number, clock: AppealClo
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A log search refused for its range or size (master's isRangeLimitError, via core/binding.ts classifyLogError). */
+/** A log search refused for its range or size (core/binding.ts classifyLogError says which). */
 export function isRangeLimitError(error: unknown): boolean {
   if (error instanceof LimitError || error instanceof AnswerError || error instanceof RequestError) return false;
   if (error instanceof UnreadableError) return false;
