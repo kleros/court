@@ -12,6 +12,10 @@ import type { CourtConfig } from "./config.ts";
  * Every failure throws: no subgraph URL for the chain, an HTTP error, an answer without `data` (GraphQL errors), an
  * answer without the list; GraphQL errors next to the list are ignored, as on master. What a screen shows on a throw
  * is the page's decision (spec 02.6, 04.3-04.6, 06.1.2).
+ * Bounds (C9: T17#4, T01#8): each request, body included, is abandoned after SUBGRAPH_TIMEOUT_MS; a list reads at most
+ * SUBGRAPH_PAGE_LIMIT pages; the next page's cursor (the last row's id) must come after the previous one in string
+ * order. A request past the time limit, a list that needs more pages, or a cursor that does not advance throws: the
+ * rows read so far are never returned.
  *
  * Exports and the screens that use them (spec):
  * - readDraws(account): My Cases list, tabs and case cards (06.1, 06.2), dashboard Cases card (04.5), Ongoing Cases
@@ -24,6 +28,7 @@ import type { CourtConfig } from "./config.ts";
  * - readEvidenceList: case page evidence list (06.8), through loadEvidence (core/evidence.ts) that fetches each file.
  *   Master: the query of src/bootstrap/dataloader.js evidenceFetcher.
  * - Draw, TokenAndETHShift, EvidenceListItem: the rows of the above.
+ * - SUBGRAPH_PAGE_LIMIT, SUBGRAPH_TIMEOUT_MS: the bounds above (C9); the tests and the lab proof read them.
  */
 
 /** A Draw entity: id `<disputeID>-<appeal>-<voteID>`; BigInt fields as decimal strings. */
@@ -54,6 +59,12 @@ export interface EvidenceListItem {
 
 /** Master's BATCH_SIZE (use-get-draws.js, use-get-shifts.js). */
 const PAGE_SIZE = 1000;
+
+/** Pages one list reads at most (C9): 20,000 rows. */
+export const SUBGRAPH_PAGE_LIMIT = 20;
+
+/** Time limit of one subgraph request, body included (C9). */
+export const SUBGRAPH_TIMEOUT_MS = 20_000;
 
 // Variable types are the schema's: Draw.address and TokenAndETHShift.address are Bytes, disputeID BigInt, id ID.
 const drawsQuery = `query draws($address: Bytes!, $lastId: ID!) {
@@ -124,7 +135,10 @@ export async function readEvidenceList(
   return group.evidence as EvidenceListItem[];
 }
 
-/** Master's getBatch: pages of 1000 after the last row's id, starting from "", until a page holds fewer. */
+/**
+ * Master's getBatch: pages of 1000 after the last row's id, starting from "", until a page holds fewer; at most
+ * SUBGRAPH_PAGE_LIMIT pages, and each full page's last id must come after the cursor it was asked with (C9).
+ */
 async function readPages<Row extends { readonly id: string }>(
   config: CourtConfig,
   chainId: CourtChainId,
@@ -134,19 +148,27 @@ async function readPages<Row extends { readonly id: string }>(
 ): Promise<Row[]> {
   const rows: Row[] = [];
   let lastId = "";
-  for (;;) {
+  for (let pages = 0; ; pages++) {
+    if (pages === SUBGRAPH_PAGE_LIMIT)
+      throw new Error(
+        `The display subgraph of chain ${chainId} has more than ${SUBGRAPH_PAGE_LIMIT} pages of ${field}`,
+      );
     const page = (await post(config, chainId, query, { ...variables, lastId }))[field];
     if (!Array.isArray(page)) throw new Error(`The display subgraph of chain ${chainId} returned no ${field} list`);
     rows.push(...(page as Row[]));
     if (page.length < PAGE_SIZE) return rows;
-    lastId = (page[PAGE_SIZE - 1] as Row).id;
+    const next: unknown = (page[PAGE_SIZE - 1] as Partial<Row> | null)?.id;
+    if (typeof next !== "string" || !(next > lastId))
+      throw new Error(`The display subgraph of chain ${chainId} returned a ${field} page that does not advance`);
+    lastId = next;
   }
 }
 
 /**
  * One GraphQL POST. An answer without `data` throws with its GraphQL errors; errors next to `data` are ignored, as
  * master reads `res.data.data` without looking at them. Error messages name the chain, never the URL (a subgraph
- * URL can carry an API key).
+ * URL can carry an API key). When the answer and its body have not arrived within SUBGRAPH_TIMEOUT_MS, the request
+ * is aborted and this throws.
  */
 async function post(
   config: CourtConfig,
@@ -156,10 +178,33 @@ async function post(
 ): Promise<Record<string, unknown>> {
   const url = config.displaySubgraphUrls?.[chainId];
   if (!url) throw new Error(`No display subgraph configured for chain ${chainId}`);
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`The display subgraph of chain ${chainId} did not answer within ${SUBGRAPH_TIMEOUT_MS} ms`));
+    }, SUBGRAPH_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([answer(url, chainId, query, variables, controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function answer(
+  url: string,
+  chainId: CourtChainId,
+  query: string,
+  variables: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
+    signal,
   });
   if (!response.ok) throw new Error(`The display subgraph of chain ${chainId} answered HTTP ${response.status}`);
   const body: unknown = await response.json();

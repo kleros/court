@@ -80,6 +80,35 @@ export * from "./config.ts";
 export * from "./client.ts";
 export * from "./courts.ts";
 export {
+  COUNT_UNVOTED_ROUNDS,
+  ONGOING_CARD_LIMIT,
+  nativeCoin,
+  type CaseFigures,
+  type CasesCard,
+  type RewardTotals,
+} from "./dashboard-rules.ts";
+export {
+  DASHBOARD_POLICY_TIMEOUT_MS,
+  DASHBOARD_TITLE_TIMEOUT_MS,
+  PAID_ROUNDS_KEPT,
+  createDashboardSession,
+  type CaseHeaderResult,
+  type CaseResult,
+  type CaseResultsResult,
+  type CasesCardResult,
+  type CourtName,
+  type CourtsCardResult,
+  type CourtsCardRow,
+  type DashboardErrorKind,
+  type DashboardFailure,
+  type DashboardSession,
+  type OngoingCard,
+  type OngoingResult,
+  type OngoingTitleResult,
+  type RewardsResult,
+  type VotingPerformanceResult,
+} from "./dashboard.ts";
+export {
   decisionFacts,
   readRoundCause,
   type DecisionExecution,

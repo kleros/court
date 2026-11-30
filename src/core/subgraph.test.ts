@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CourtConfig } from "./config.ts";
-import { readDraws, readEvidenceList, readShifts } from "./subgraph.ts";
+import { SUBGRAPH_PAGE_LIMIT, SUBGRAPH_TIMEOUT_MS, readDraws, readEvidenceList, readShifts } from "./subgraph.ts";
 
 // The answers are written in the display subgraph's GraphQL answer shape, with ids built as its mappings build them
 // (Draw `<disputeID>-<appeal>-<voteID>`, TokenAndETHShift `<disputeID>-<address>-<n>`; lab worktree
@@ -274,5 +274,117 @@ describe("readEvidenceList", () => {
       "No display subgraph configured for chain 11155111",
     );
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("page limit, cursor progress and time limit (C9)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** `count` full pages of draws in five-digit disputes from 10000 up: each page's ids come after the previous page's. */
+  const fullPages = (count: number) =>
+    Array.from({ length: count }, (_, page) => ({ body: { data: { draws: drawPage(10000 + page * 1000, 1000) } } }));
+
+  it("reads a list of exactly SUBGRAPH_PAGE_LIMIT pages", async () => {
+    const pages = [...fullPages(SUBGRAPH_PAGE_LIMIT - 1), { body: { data: { draws: [draw(99999)] } } }];
+    const { fetch } = fakeFetch(...pages);
+    expect(await readDraws(config, 1, juror)).toHaveLength((SUBGRAPH_PAGE_LIMIT - 1) * 1000 + 1);
+    expect(fetch).toHaveBeenCalledTimes(SUBGRAPH_PAGE_LIMIT);
+  });
+
+  it("throws instead of asking for a page past SUBGRAPH_PAGE_LIMIT, returning none of the rows read", async () => {
+    const { fetch } = fakeFetch(...fullPages(SUBGRAPH_PAGE_LIMIT + 1));
+    await expect(readDraws(config, 1, juror)).rejects.toThrow(
+      `The display subgraph of chain 1 has more than ${SUBGRAPH_PAGE_LIMIT} pages of draws`,
+    );
+    expect(fetch).toHaveBeenCalledTimes(SUBGRAPH_PAGE_LIMIT);
+  });
+
+  it("throws when a full page's last id does not come after the cursor it was asked with", async () => {
+    const page = drawPage(1000, 1000);
+    const stuck = { body: { data: { draws: page } } };
+    const { fetch } = fakeFetch(stuck, stuck);
+    await expect(readDraws(config, 100, juror)).rejects.toThrow(
+      "The display subgraph of chain 100 returned a draws page that does not advance",
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const backwards = [...drawPage(1000, 999), draw(1000, 0, 0)];
+    fakeFetch({ body: { data: { draws: drawPage(2000, 1000) } } }, { body: { data: { draws: backwards } } });
+    await expect(readDraws(config, 100, juror)).rejects.toThrow("returned a draws page that does not advance");
+
+    for (const last of [{ ...draw(1999), id: undefined }, { ...draw(1999), id: 1999 }, null]) {
+      fakeFetch({ body: { data: { draws: [...drawPage(1000, 999), last] } } });
+      await expect(readDraws(config, 100, juror)).rejects.toThrow("returned a draws page that does not advance");
+    }
+  });
+
+  it("applies the same checks to the shifts list", async () => {
+    const page = Array.from({ length: 1000 }, (_, i) => shift(1000 + i, 0, "1", "1"));
+    fakeFetch({ body: { data: { tokenAndETHShifts: page } } }, { body: { data: { tokenAndETHShifts: page } } });
+    await expect(readShifts(config, 1, juror)).rejects.toThrow(
+      "returned a tokenAndETHShifts page that does not advance",
+    );
+  });
+
+  it("sends every request with an abort signal", async () => {
+    const signals: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        signals.push(init?.signal);
+        return new Response(JSON.stringify({ data: { draws: [] } }), { status: 200 });
+      }),
+    );
+    await readDraws(config, 1, juror);
+    await readEvidenceList(config, 1, 1n).catch(() => undefined);
+    expect(signals).toHaveLength(2);
+    for (const signal of signals) expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("throws after SUBGRAPH_TIMEOUT_MS when no answer comes, and aborts the request", async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        signal = init?.signal ?? undefined;
+        return new Promise<Response>(() => undefined);
+      }),
+    );
+    const read = readDraws(config, 100, juror);
+    const outcome = read.then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(SUBGRAPH_TIMEOUT_MS - 1);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await outcome).toEqual(
+      new Error(`The display subgraph of chain 100 did not answer within ${SUBGRAPH_TIMEOUT_MS} ms`),
+    );
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("counts the body in the time limit: headers in time and a body that never ends still throw", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new ReadableStream({ start: () => undefined }), { status: 200 })),
+    );
+    const outcome = readShifts(config, 1, juror).then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(SUBGRAPH_TIMEOUT_MS);
+    expect(String(await outcome)).toContain("did not answer within");
+  });
+
+  it("clears its timer once the answer is in", async () => {
+    vi.useFakeTimers();
+    fakeFetch({ body: { data: { draws: [draw(5)] } } });
+    expect(await readDraws(config, 1, juror)).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
