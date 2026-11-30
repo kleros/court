@@ -1,11 +1,15 @@
 import { vi } from "vitest";
 
 /**
- * A made-up value for every name src/env.ts reads: the project id is a fake and every RPC is on the reserved .invalid
- * domain, so nothing from a real .env reaches a test and nothing a test builds can reach a network.
+ * A made-up value for every name src/env.ts reads: the project id is a fake, every RPC is on the reserved .invalid
+ * domain and Sentry's DSN is blank, so nothing from a real .env reaches a test and nothing a test builds can reach a
+ * network.
  */
 export const TEST_ENV = {
   REACT_APP_WALLETCONNECT_PROJECT_ID: "test-project-id",
+  // Blank: no test starts Sentry unless it sets a DSN itself.
+  REACT_APP_SENTRY_ENDPOINT: "",
+  REACT_APP_CONTEXT: "test-context",
   REACT_APP_WEB3_FALLBACK_HTTPS_URL: "https://rpc-1.invalid",
   REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL: "https://rpc-100.invalid",
   REACT_APP_WEB3_FALLBACK_SEPOLIA_HTTPS_URL: "https://rpc-11155111.invalid",

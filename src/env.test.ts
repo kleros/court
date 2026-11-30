@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KLEROSBOARD_URLS } from "./core/config.ts";
 import { stubTestEnv, TEST_ENV, type TestEnvName } from "./test/env.ts";
@@ -95,5 +96,26 @@ describe("courtConfig", () => {
   it("reads a deploy block as the number of its text, so text that is not a number reaches the scan as NaN", async () => {
     const { courtConfig } = await loadEnv({ REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER: "1,001" });
     expect(courtConfig.klerosLiquidBlockNumbers?.[1]).toBeNaN();
+  });
+});
+
+describe("the Sentry settings", () => {
+  it("reads the DSN and the deploy's name, and names the release court@ package.json's version", async () => {
+    const { version } = JSON.parse(readFileSync("package.json", "utf8")) as {
+      version: string;
+    };
+    const { env } = await loadEnv({
+      REACT_APP_SENTRY_ENDPOINT: "https://public-key@sentry.invalid/42",
+      REACT_APP_CONTEXT: "deploy-preview",
+    });
+    expect(env.sentryDsn).toBe("https://public-key@sentry.invalid/42");
+    expect(env.sentryEnvironment).toBe("deploy-preview");
+    expect(env.sentryRelease).toBe(`court@${version}`);
+  });
+
+  it("leaves a blank DSN and deploy name out, so Sentry does not start", async () => {
+    const { env } = await loadEnv({ REACT_APP_SENTRY_ENDPOINT: " ", REACT_APP_CONTEXT: "" });
+    expect(env.sentryDsn).toBeUndefined();
+    expect(env.sentryEnvironment).toBeUndefined();
   });
 });

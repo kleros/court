@@ -94,9 +94,10 @@ describe("the route table", () => {
     "/\\evil/x",
     "/%2F%2Fevil",
   ]) {
-    it(`${path} shows the 404 in place, a path of this site`, async () => {
+    it(`${path} shows the 404 in place, a path of this site, on the chain it is shown on`, async () => {
       const view = await at(path);
       expect(heading()).toBe("Page not found");
+      expect(mainText()).toBe("Page not foundEthereum Mainnet");
       expect(urlOf(view.current())).toBe(path);
       expect(view.seen).toHaveLength(1);
     });
@@ -104,7 +105,7 @@ describe("the route table", () => {
 
   it("a chain label never comes from an unprefixed 404's segment", async () => {
     await at("/137/courts");
-    expect(mainText()).toBe("Page not found");
+    expect(mainText()).toBe("Page not foundEthereum Mainnet");
   });
 });
 

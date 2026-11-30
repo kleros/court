@@ -32,7 +32,7 @@ describe("a switch to a chain the browser wallet lacks, on AppKit's wagmi config
     // The wallet knows only a chain Court does not run on, so every switch asks it to add the chain.
     browserWallet = createFakeInjectedWallet({ accounts: [TEST_ACCOUNT], knownChains: [5] });
     browserWallet.announce();
-    const wallet = createWallet(window.location.origin);
+    const wallet = createWallet(window.location.origin, "light");
     await wallet.connect.hasEmbeddedWallet();
     const connector = wallet.config.connectors.find((candidate) => candidate.id === browserWallet.info.rdns);
     if (connector === undefined) throw new Error("The announced wallet was not discovered.");

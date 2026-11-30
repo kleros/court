@@ -22,7 +22,22 @@ export const ENDPOINT_SETTINGS = [
   "REACT_APP_METAEVIDENCE_URL",
   "REACT_APP_JUSTIFICATIONS_URL",
   "REACT_APP_ATLAS_URI",
+  "REACT_APP_SENTRY_ENDPOINT",
 ] as const;
+
+/** The endpoint setting that holds Sentry's DSN: its origin is where the SDK sends reports. */
+const SENTRY_SETTING = "REACT_APP_SENTRY_ENDPOINT";
+
+/**
+ * Court's form of a Sentry DSN, stricter than the SDK's own parse: `https://`, a public key as the user part (and a
+ * secret, if any) of letters, digits and underscores as the SDK's pattern takes them, a host, an optional port, and a
+ * last path segment that is wholly the project's number, before any query or fragment. It is matched against the text
+ * as written, which src/env.ts hands the SDK, because the SDK parses that text and not the URL a browser would
+ * normalise it to (a single slash after the scheme, or a backslash, is no DSN to the SDK). A value of any other form
+ * fails the build, because a URL that is no DSN would add an origin to connect-src that the SDK never sends to, and the
+ * SDK prints a value its pattern rejects to the console.
+ */
+const SENTRY_DSN = /^https:\/\/\w+(?::\w+)?@[\w.-]+(?::\d+)?\/(?:[^/?#\s\\]*\/)*\d+(?:[?#][^/\s\\]*)?$/;
 
 /**
  * The wallet stack's fixed endpoints, each with the AppKit or WalletConnect code that connects to it (the versions in
@@ -60,6 +75,8 @@ interface Endpoint {
 function endpointOrigin({ name, url }: Endpoint): string {
   if (!URL.canParse(url)) throw new Error(`${name} is not a URL.`);
   const parsed = new URL(url);
+  if (name === SENTRY_SETTING && !SENTRY_DSN.test(url))
+    throw new Error(`${name} is not a Sentry DSN of the form https://<public key>@<host>/<project number>.`);
   if (parsed.protocol !== "https:" && parsed.protocol !== "wss:")
     throw new Error(`${name} is not an https or wss URL. The build accepts only https and wss endpoints.`);
   const { origin } = parsed;

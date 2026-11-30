@@ -1,5 +1,10 @@
+/** package.json's version, put in by the build (vite.config.mts `define`). */
+declare const __COURT_VERSION__: string;
+
 interface ImportMetaEnv {
   readonly REACT_APP_WALLETCONNECT_PROJECT_ID?: string;
+  readonly REACT_APP_SENTRY_ENDPOINT?: string;
+  readonly REACT_APP_CONTEXT?: string;
   readonly REACT_APP_WEB3_FALLBACK_HTTPS_URL?: string;
   readonly REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL?: string;
   readonly REACT_APP_WEB3_FALLBACK_SEPOLIA_HTTPS_URL?: string;

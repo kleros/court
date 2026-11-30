@@ -22,29 +22,101 @@ afterEach(() => {
 const ADDRESS = "0x00000000000000000000000000000000000A11cE";
 const TOKEN = "sentinel-token-91be";
 
-/** jsdom's window.top cannot be redefined, so boot gets the window through a proxy that answers `top` itself. */
-function windowWithTop(top: () => unknown): Window {
+/** A registration of a worker at `path`, recording its unregister in `calls`. */
+function registration(path: string, calls: string[]) {
+  return {
+    active: { scriptURL: `${window.location.origin}${path}` },
+    waiting: null,
+    installing: null,
+    unregister: vi.fn(() => {
+      calls.push(`unregister ${path}`);
+      return Promise.resolve(true);
+    }),
+  };
+}
+
+/**
+ * The window boot gets: jsdom's own, through a proxy that answers `top` (jsdom's cannot be redefined) and `navigator`
+ * with a service worker API holding `registrations`, which records each step it sees in `calls`.
+ */
+function testWindow(
+  calls: string[],
+  { top = () => window as unknown, registrations = () => Promise.resolve([] as unknown[]) } = {},
+): Window {
+  const serviceWorker = {
+    getRegistrations: vi.fn(() => {
+      calls.push("service workers");
+      return registrations();
+    }),
+  };
+  const navigator = new Proxy(window.navigator, {
+    get: (target, property) =>
+      property === "serviceWorker" ? serviceWorker : (Reflect.get(target, property) as unknown),
+  });
   return new Proxy(window, {
     get(target, property) {
       if (property === "top") return top();
+      if (property === "navigator") return navigator;
       const value: unknown = Reflect.get(target, property, target);
       return value;
     },
   });
 }
 
-function factories() {
+function factories(calls: string[] = []) {
   const seenLocations: string[] = [];
+  const storage = { storage: true } as unknown as Storage;
+  const theme = {
+    mode: "dark" as "light" | "dark",
+    listeners: [] as (() => void)[],
+    get() {
+      return theme.mode;
+    },
+    subscribe(listener: () => void) {
+      theme.listeners.push(listener);
+      return () => undefined;
+    },
+  };
   return {
     seenLocations,
-    browserStorage: vi.fn(() => undefined),
-    createWallet: vi.fn((origin: string) => {
+    storage,
+    theme,
+    initSentry: vi.fn(() => {
+      calls.push("sentry");
       seenLocations.push(window.location.href);
-      return { origin };
     }),
-    createQueryClient: vi.fn(() => ({ client: true })),
-    render: vi.fn(),
+    browserStorage: vi.fn(() => {
+      calls.push("storage");
+      return storage;
+    }),
+    createTheme: vi.fn<(storage: Storage | undefined) => typeof theme>(() => {
+      calls.push("theme");
+      return theme;
+    }),
+    createWallet: vi.fn((origin: string, themeMode: "light" | "dark") => {
+      calls.push("wallet");
+      seenLocations.push(window.location.href);
+      return { origin, themeMode, setThemeMode: vi.fn() };
+    }),
+    createQueryClient: vi.fn(() => {
+      calls.push("query client");
+      return { client: true };
+    }),
+    render: vi.fn<(root: HTMLElement, app: unknown) => void>(() => {
+      calls.push("render");
+    }),
   };
+}
+
+/** Nothing after the stopping step ran: no Sentry, worker step, storage, theme, wallet, QueryClient or render. */
+function expectNothingStarted(made: ReturnType<typeof factories>, calls: readonly string[]) {
+  expect(calls).toEqual([]);
+  expect(made.initSentry).not.toHaveBeenCalled();
+  expect(made.browserStorage).not.toHaveBeenCalled();
+  expect(made.createTheme).not.toHaveBeenCalled();
+  expect(made.createWallet).not.toHaveBeenCalled();
+  expect(made.createQueryClient).not.toHaveBeenCalled();
+  expect(made.render).not.toHaveBeenCalled();
 }
 
 const root = () => document.getElementById("root") as HTMLElement;
@@ -60,55 +132,138 @@ describe("boot step 1: a framed page", () => {
     ],
   ] as const) {
     it(`${name}, shows only a link that opens Court in a new tab, and starts nothing`, () => {
-      const made = factories();
-      boot(windowWithTop(top), made);
+      const calls: string[] = [];
+      const made = factories(calls);
+      boot(testWindow(calls, { top }), made);
       const link = root().querySelector("a");
       expect(root().children).toHaveLength(1);
       expect(link?.getAttribute("href")).toBe("/");
       expect(link?.getAttribute("target")).toBe("_blank");
       expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
-      expect(made.browserStorage).not.toHaveBeenCalled();
-      expect(made.createWallet).not.toHaveBeenCalled();
-      expect(made.createQueryClient).not.toHaveBeenCalled();
-      expect(made.render).not.toHaveBeenCalled();
+      expectNothingStarted(made, calls);
       expect(fetchStub).not.toHaveBeenCalled();
     });
   }
 
-  it("at the top level, creates storage, the wallet and the QueryClient once each and renders once", () => {
-    const made = factories();
-    boot(
-      windowWithTop(() => window),
-      made,
-    );
-    expect(made.browserStorage).toHaveBeenCalledTimes(1);
-    expect(made.createWallet).toHaveBeenCalledTimes(1);
-    expect(made.createWallet).toHaveBeenCalledWith(window.location.origin);
-    expect(made.createQueryClient).toHaveBeenCalledTimes(1);
-    expect(made.render).toHaveBeenCalledTimes(1);
+  it("at the top level, runs Sentry, the worker step, storage, the theme, the wallet and the QueryClient once each, in order, and renders once", () => {
+    const calls: string[] = [];
+    const made = factories(calls);
+    boot(testWindow(calls), made);
+    expect(calls).toEqual(["sentry", "service workers", "storage", "theme", "wallet", "query client", "render"]);
+    expect(made.createTheme).toHaveBeenCalledWith(made.storage);
+    expect(made.createWallet).toHaveBeenCalledWith(window.location.origin, "dark");
     expect(made.render).toHaveBeenCalledWith(root(), {
-      wallet: { origin: window.location.origin },
-      storage: undefined,
+      theme: made.theme,
+      wallet: expect.objectContaining({ origin: window.location.origin }) as unknown,
+      storage: made.storage,
       queryClient: { client: true },
     });
   });
 });
 
+describe("boot steps 4 to 6", () => {
+  it("Sentry that throws on start leaves the rest of the boot running", () => {
+    const calls: string[] = [];
+    const made = factories(calls);
+    made.initSentry.mockImplementation(() => {
+      calls.push("sentry");
+      throw new Error("Sentry failed to start.");
+    });
+    boot(testWindow(calls), made);
+    expect(calls).toEqual(["sentry", "service workers", "storage", "theme", "wallet", "query client", "render"]);
+  });
+
+  it("a browser that refuses the worker registrations leaves the rest of the boot running", async () => {
+    const calls: string[] = [];
+    const made = factories(calls);
+    // A refusal left unhandled fails the whole run: vitest reports every unhandled rejection as an error.
+    boot(testWindow(calls, { registrations: () => Promise.reject(new Error("The browser refused.")) }), made);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual(["sentry", "service workers", "storage", "theme", "wallet", "query client", "render"]);
+  });
+
+  it("a browser without the worker API, or one whose API throws, starts the app all the same", () => {
+    for (const navigator of [
+      {},
+      {
+        get serviceWorker() {
+          throw new Error("Blocked.");
+        },
+      },
+    ]) {
+      const made = factories();
+      const win = new Proxy(window, {
+        get: (target, property) =>
+          property === "navigator" ? navigator : (Reflect.get(target, property, target) as unknown),
+      });
+      boot(win, made);
+      expect(made.render).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("unregisters Court's own workers, /sw.js and /service-worker.js, and keeps any other", async () => {
+    const calls: string[] = [];
+    const registrations = [
+      registration("/sw.js", calls),
+      registration("/service-worker.js", calls),
+      registration("/other.js", calls),
+    ];
+    boot(testWindow(calls, { registrations: () => Promise.resolve(registrations) }), factories(calls));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.filter((call) => call.startsWith("unregister"))).toEqual([
+      "unregister /sw.js",
+      "unregister /service-worker.js",
+    ]);
+    expect(registrations[2]?.unregister).not.toHaveBeenCalled();
+  });
+
+  it("a theme store that throws over the boot's storage is made again without it", () => {
+    const made = factories();
+    made.createTheme.mockImplementationOnce(() => {
+      throw new Error("The storage misbehaved.");
+    });
+    boot(testWindow([]), made);
+    expect(made.createTheme.mock.calls).toEqual([[made.storage], [undefined]]);
+    expect(made.render).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the theme store and the app the one storage object, made once", () => {
+    const made = factories();
+    boot(testWindow([]), made);
+    expect(made.browserStorage).toHaveBeenCalledTimes(1);
+    expect(made.createTheme.mock.calls[0]?.[0]).toBe(made.storage);
+    expect(made.render.mock.calls[0]?.[1]).toMatchObject({ storage: made.storage });
+  });
+
+  it("puts AppKit's window in each later theme", () => {
+    const made = factories();
+    boot(testWindow([]), made);
+    const wallet = made.createWallet.mock.results[0]?.value as { setThemeMode: ReturnType<typeof vi.fn> };
+    made.theme.mode = "light";
+    for (const listener of made.theme.listeners) listener();
+    expect(wallet.setThemeMode.mock.calls).toEqual([["light"]]);
+  });
+});
+
 describe("boot step 2: the email confirmation link", () => {
-  it("is out of the address bar before the wallet is created", () => {
+  it("is out of the address bar before Sentry starts and before the wallet is created", () => {
     window.history.replaceState(null, "", `/1/#/settings/email-confirmation?address=${ADDRESS}&token=${TOKEN}`);
     const made = factories();
     boot(window, made);
-    expect(made.seenLocations).toHaveLength(1);
-    expect(made.seenLocations[0]).not.toContain(TOKEN);
-    expect(made.seenLocations[0]).not.toContain(ADDRESS);
+    // Sentry's start, then the wallet's.
+    expect(made.seenLocations).toHaveLength(2);
+    for (const seen of made.seenLocations) {
+      expect(seen).not.toContain(TOKEN);
+      expect(seen).not.toContain(ADDRESS);
+    }
   });
 
-  it("a pair in the search without the link's hash is out of the address bar before the wallet is created", () => {
+  it("a pair in the search without the link's hash is out of the address bar before Sentry starts", () => {
     window.history.replaceState(null, "", `/1/?address=${ADDRESS}&token=${TOKEN}`);
     const made = factories();
     boot(window, made);
-    expect(made.seenLocations[0]).not.toContain(TOKEN);
+    expect(made.seenLocations).toHaveLength(2);
+    for (const seen of made.seenLocations) expect(seen).not.toContain(TOKEN);
     expect(`${window.location.pathname}${window.location.search}`).toBe("/1/");
   });
 
@@ -117,15 +272,13 @@ describe("boot step 2: the email confirmation link", () => {
     vi.spyOn(window.history, "replaceState").mockImplementation(() => {
       throw new Error("The browser refused.");
     });
-    const made = factories();
-    boot(window, made);
+    const calls: string[] = [];
+    const made = factories(calls);
+    boot(testWindow(calls), made);
     expect(root().querySelector("a")).toBeNull();
     expect(root().textContent).toBe("Kleros Court could not open this link. Open Kleros Court from its home page.");
     expect(root().innerHTML).not.toContain(TOKEN);
-    expect(made.browserStorage).not.toHaveBeenCalled();
-    expect(made.createWallet).not.toHaveBeenCalled();
-    expect(made.createQueryClient).not.toHaveBeenCalled();
-    expect(made.render).not.toHaveBeenCalled();
+    expectNothingStarted(made, calls);
   });
 });
 

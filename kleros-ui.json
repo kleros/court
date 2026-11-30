@@ -1,5 +1,310 @@
 {
   "componentsDir": "src/ui",
   "cssEntry": "src/index.css",
-  "components": []
+  "theme": "src/theme.css",
+  "components": [
+    {
+      "name": "ThemeButton",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "theme button",
+        "dark mode switch",
+        "light mode switch",
+        "theme toggle",
+        "moon",
+        "sun"
+      ],
+      "importPath": "./ui/ThemeButton",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "HeaderTrigger",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "header trigger",
+        "plate",
+        "chain plate",
+        "account plate",
+        "icon button",
+        "menu button",
+        "popover trigger"
+      ],
+      "importPath": "./ui/HeaderTrigger",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "HeaderPopover",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "header popover",
+        "menu",
+        "dropdown panel",
+        "account menu",
+        "phone menu",
+        "popover"
+      ],
+      "importPath": "./ui/HeaderPopover",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ChainMenu",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "chain menu",
+        "network menu",
+        "change chain",
+        "switch network menu",
+        "dropdown menu"
+      ],
+      "importPath": "./ui/ChainMenu",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "MenuLinks",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "menu links",
+        "navigation",
+        "nav bar",
+        "route links",
+        "main menu",
+        "phone menu links"
+      ],
+      "importPath": "./ui/MenuLinks",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CourtLogo",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "court logo",
+        "brand",
+        "logo",
+        "kleros mark"
+      ],
+      "importPath": "./ui/CourtLogo",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "FacetGround",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "ground drawing",
+        "page background",
+        "facets",
+        "ground",
+        "diamonds"
+      ],
+      "importPath": "./ui/FacetGround",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "Identicon",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "identicon",
+        "account picture",
+        "address avatar"
+      ],
+      "importPath": "./ui/Identicon",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "AmountText",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "amount",
+        "balance",
+        "eth amount",
+        "pnk amount",
+        "native balance",
+        "formatted amount"
+      ],
+      "importPath": "./ui/AmountText",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "PageHead",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "page head",
+        "page title",
+        "chain badge",
+        "page header card"
+      ],
+      "importPath": "./ui/PageHead",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ScreenPage",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "screen page",
+        "page container",
+        "page layout",
+        "frame page",
+        "main"
+      ],
+      "importPath": "./ui/ScreenPage",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SwitchButtons",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "switch buttons",
+        "switch network",
+        "switch chain buttons",
+        "network switch"
+      ],
+      "importPath": "./ui/SwitchButtons",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ContractWalletBanner",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "contract wallet banner",
+        "smart contract wallet warning",
+        "dismissible warning",
+        "banner"
+      ],
+      "importPath": "./ui/ContractWalletBanner",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ToastStack",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "toast stack",
+        "toasts",
+        "push messages",
+        "snackbar",
+        "toast store"
+      ],
+      "importPath": "./ui/ToastStack",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SectionBoundary",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "section boundary",
+        "error boundary",
+        "retry",
+        "section fallback"
+      ],
+      "importPath": "./ui/SectionBoundary",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SiteHeader",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "site header",
+        "header",
+        "app header",
+        "top bar",
+        "header layout",
+        "tray"
+      ],
+      "importPath": "./ui/SiteHeader",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SiteFooter",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "site footer",
+        "footer",
+        "page footer"
+      ],
+      "importPath": "./ui/SiteFooter",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "FrameLayout",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "frame layout",
+        "app frame",
+        "page shell",
+        "layout",
+        "banner region"
+      ],
+      "importPath": "./ui/FrameLayout",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "AccountPanel",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "account panel",
+        "account details",
+        "address and balances",
+        "disconnect"
+      ],
+      "importPath": "./ui/AccountPanel",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CrashScreen",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "crash screen",
+        "root error fallback",
+        "reload screen"
+      ],
+      "importPath": "./ui/CrashScreen",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "LiveNotice",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "live notice",
+        "status message",
+        "alert in live region",
+        "announced notice",
+        "status line"
+      ],
+      "importPath": "./ui/LiveNotice",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "PhoneMenu",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "phone menu",
+        "menu button",
+        "hamburger menu",
+        "navigation popover",
+        "burger"
+      ],
+      "importPath": "./ui/PhoneMenu",
+      "createdWith": "3.11.0-beta.1"
+    }
+  ]
 }

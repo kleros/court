@@ -19,7 +19,7 @@ describe("a first visit with a browser wallet installed: AppKit created and wagm
     vi.spyOn(ApiController, "fetchProjectConfig").mockRejectedValue(new Error("Unit tests have no network."));
     browserWallet = createFakeInjectedWallet({ accounts: [TEST_ACCOUNT], knownChains: [1] });
     browserWallet.announce();
-    wallet = createWallet(window.location.origin);
+    wallet = createWallet(window.location.origin, "light");
     // wagmi reconnects when its provider mounts, as in App.tsx.
     render(<WagmiProvider config={wallet.config} />);
     await wallet.connect.hasEmbeddedWallet();

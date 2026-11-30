@@ -2,14 +2,20 @@ import { isCourtChainId } from "../core/index.ts";
 import type { WalletState } from "../wallet/index.ts";
 import type { Navigation } from "./chainDecision.ts";
 
-/** A navigation kind a location keeps until it is shown: the chain decision's input other than a wallet change. */
-export type EntryNavigation = Exclude<Navigation, "wallet-change">;
+/**
+ * A navigation kind a location keeps until it is shown: the chain decision's input other than a wallet change and a
+ * Connect press, which belong to one decision only.
+ */
+export type EntryNavigation = Exclude<Navigation, "wallet-change" | "connect">;
 
 /** How the router reached the current location (react-router's navigation type). */
 type RouterAction = "POP" | "PUSH" | "REPLACE";
 
 interface NavigationState {
-  /** Every path a page was shown under since the document loaded, the wallet last changed chain or disconnected. */
+  /**
+   * Every path a page was shown under since the document loaded, the wallet last changed chain or disconnected, or a
+   * connection a Connect press brought was decided.
+   */
   readonly shown: ReadonlySet<string>;
   /** A page has been shown with a settled wallet in this document. */
   readonly settled: boolean;
@@ -27,6 +33,8 @@ interface Commit {
   readonly wallet: WalletState;
   /** The path a page was shown under with a settled wallet, or undefined when this decision showed none. */
   readonly shownPath: string | undefined;
+  /** This decision was the first of a connection a Connect press brought. */
+  readonly pressConnection: boolean;
 }
 
 /**
@@ -96,8 +104,9 @@ export function createNavigationTracker(bootKey: string): NavigationTracker {
   let walletSettled = false;
   return {
     get: () => state,
-    commit({ key, navigation, wallet, shownPath }) {
-      const shown = forgetsShownPaths(state.wallet, wallet) ? new Set<string>() : new Set(state.shown);
+    commit({ key, navigation, wallet, shownPath, pressConnection }) {
+      const shown =
+        pressConnection || forgetsShownPaths(state.wallet, wallet) ? new Set<string>() : new Set(state.shown);
       if (shownPath !== undefined) shown.add(shownPath);
       state = {
         shown,

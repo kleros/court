@@ -27,7 +27,7 @@ afterEach(() => {
 describe("without a Reown project id", () => {
   it("the wallet is read-only: no connector, and Connect answers not-configured", async () => {
     const { createWallet } = await loadSetup({ REACT_APP_WALLETCONNECT_PROJECT_ID: "" });
-    const wallet = createWallet("https://court.invalid");
+    const wallet = createWallet("https://court.invalid", "light");
     expect(wallet.canConnect).toBe(false);
     expect(wallet.config.connectors).toEqual([]);
     await expect(wallet.connect.open(1)).resolves.toEqual({ ok: false, reason: "not-configured" });
@@ -38,7 +38,7 @@ describe("without a Reown project id", () => {
     const { createWallet } = await loadSetup({ REACT_APP_WALLETCONNECT_PROJECT_ID: "" });
     const browserWallet = createFakeInjectedWallet({ accounts: [TEST_ACCOUNT], authorized: true, knownChains: [1] });
     browserWallet.announce();
-    const wallet = createWallet("https://court.invalid");
+    const wallet = createWallet("https://court.invalid", "light");
     // wagmi reconnects, and would add announced wallets, once its provider mounts.
     render(<WagmiProvider config={wallet.config} />);
     await waitFor(() => {

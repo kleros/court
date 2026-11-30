@@ -16,7 +16,7 @@ describe("AppKit created offline when the Reown dashboard enables social login",
     vi.spyOn(ApiController, "fetchProjectConfig").mockResolvedValue(
       SOCIAL_LOGIN_ENABLED as Awaited<ReturnType<typeof ApiController.fetchProjectConfig>>,
     );
-    wallet = createWallet(window.location.origin);
+    wallet = createWallet(window.location.origin, "light");
     await wallet.connect.hasEmbeddedWallet();
   });
 

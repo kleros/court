@@ -26,6 +26,7 @@ export function walletOf(config: Config): Wallet {
       open: () => Promise.resolve({ ok: false, reason: "failed" }),
       hasEmbeddedWallet: () => Promise.resolve(false),
     },
+    setThemeMode: () => undefined,
   };
 }
 
@@ -42,6 +43,8 @@ interface RenderRoutingOptions {
   /** Default: false; the test connects or restores the wallet itself. */
   readonly reconnectOnMount?: boolean;
   readonly strict?: boolean;
+  /** Parts of the wallet other than its config: default, Connect that opens no window. */
+  readonly wallet?: Partial<Pick<Wallet, "connect" | "canConnect">>;
 }
 
 export interface RoutingRender extends RenderResult {
@@ -84,7 +87,7 @@ export function renderRouting(Routing: ComponentType<AppRoutingProps>, options: 
   const tree: ReactNode = (
     <WagmiProvider config={options.config} reconnectOnMount={options.reconnectOnMount ?? false}>
       <MemoryRouter initialEntries={[...entries]} initialIndex={entries.length - 1}>
-        <Routing wallet={walletOf(options.config)} storage={options.storage} />
+        <Routing wallet={{ ...walletOf(options.config), ...options.wallet }} storage={options.storage} />
         <Probe />
       </MemoryRouter>
     </WagmiProvider>

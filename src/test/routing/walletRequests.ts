@@ -5,7 +5,12 @@ import { BrowserRouter, useLocation } from "react-router";
 import { expect, vi } from "vitest";
 import { WagmiProvider } from "wagmi";
 import { AppRoutes } from "../../AppRoutes.tsx";
+import { createQueryClient, QueryProvider } from "../../data/index.ts";
 import { captureEmailConfirmation, type AppRoutingProps } from "../../routing/index.ts";
+import { Frame } from "../../shell/Frame.tsx";
+import { createThemeStore } from "../../shell/theme.ts";
+import { ThemeProvider } from "../../shell/ThemeProvider.tsx";
+import { ToastHost } from "../../shell/ToastHost.tsx";
 import { createWallet, type Wallet } from "../../wallet/index.ts";
 import { installOfflineAppKitEnvironment } from "../wallet/appKitEnvironment.ts";
 import { createFakeInjectedWallet, type FakeInjectedWallet } from "../wallet/fakeInjectedWallet.ts";
@@ -50,7 +55,7 @@ export interface Visit {
 
 /**
  * Opens the app at `url` with nothing in storage, as boot and App.tsx do (the email confirmation link captured, the
- * wallet created, the routes rendered; the header's AppKit button left out, whose image loads fail offline), and waits
+ * wallet created, the routes rendered in the frame), and waits
  * until wagmi has checked the installed wallets. The browser's wallet knows Gnosis Chain and Ethereum Mainnet and starts
  * on the first of `walletChains` (default Gnosis Chain); "authorised" allows the site already, as after an earlier
  * visit. One visit per file: AppKit's controllers are module singletons (src/wallet/appKit.unreachable.test.ts).
@@ -77,7 +82,7 @@ export async function openWithNothingStored(
   fake?.announce();
   window.history.replaceState(null, "", url);
   captureEmailConfirmation(window);
-  const wallet = createWallet(window.location.origin);
+  const wallet = createWallet(window.location.origin, "light");
 
   let dialogs = 0;
   new MutationObserver((records) => {
@@ -98,15 +103,28 @@ export async function openWithNothingStored(
     }, [pathname, search, hash, key]);
     return null;
   }
+  const storage = window.localStorage;
   render(
     createElement(
       WagmiProvider,
       { config: wallet.config },
       createElement(
-        BrowserRouter,
-        null,
-        createElement(Routes, { wallet, storage: window.localStorage }),
-        createElement(Probe),
+        QueryProvider,
+        { client: createQueryClient() },
+        createElement(
+          BrowserRouter,
+          null,
+          createElement(
+            ThemeProvider,
+            { store: createThemeStore(window, storage) },
+            createElement(
+              ToastHost,
+              null,
+              createElement(Frame, { wallet, storage, children: createElement(Routes, { wallet, storage }) }),
+            ),
+          ),
+          createElement(Probe),
+        ),
       ),
     ),
   );

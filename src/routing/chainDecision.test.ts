@@ -8,7 +8,7 @@ import {
   type RouteKind,
 } from "./chainDecision.ts";
 
-const NAVIGATIONS: readonly Navigation[] = ["arrival", "history-move", "wallet-change"];
+const NAVIGATIONS: readonly Navigation[] = ["arrival", "history-move", "wallet-change", "connect"];
 
 const PAGE: CourtChainId = 1;
 const OTHER: CourtChainId = 100;
@@ -20,19 +20,19 @@ const toOther: ChainDecision = { kind: "replace", chainId: OTHER };
 
 /**
  * A wallet on another court chain than the page's (on `outside`, the page has no chain): what each page does, by how
- * it was reached.
+ * it was reached. `connect` is the first decision of a connection a Connect press brought.
  */
 const OTHER_COURT_CHAIN: Readonly<Record<RouteKind, Readonly<Record<Navigation, ChainDecision>>>> = {
-  home: { arrival: gate, "history-move": toOther, "wallet-change": toOther },
-  "email-confirmation": { arrival: render, "history-move": toOther, "wallet-change": toOther },
-  courts: { arrival: gate, "history-move": toOther, "wallet-change": toOther },
-  cases: { arrival: gate, "history-move": toOther, "wallet-change": toOther },
-  case: { arrival: gate, "history-move": gate, "wallet-change": toOther },
-  "invalid-case": { arrival: render, "history-move": render, "wallet-change": render },
-  tokens: { arrival: toOther, "history-move": toOther, "wallet-change": toOther },
-  convert: { arrival: toOther, "history-move": toOther, "wallet-change": toOther },
-  "not-found": { arrival: render, "history-move": render, "wallet-change": toOther },
-  outside: { arrival: render, "history-move": render, "wallet-change": toOther },
+  home: { arrival: gate, "history-move": toOther, "wallet-change": toOther, connect: toOther },
+  "email-confirmation": { arrival: render, "history-move": toOther, "wallet-change": toOther, connect: toOther },
+  courts: { arrival: gate, "history-move": toOther, "wallet-change": toOther, connect: toOther },
+  cases: { arrival: gate, "history-move": toOther, "wallet-change": toOther, connect: toOther },
+  case: { arrival: gate, "history-move": gate, "wallet-change": toOther, connect: gate },
+  "invalid-case": { arrival: render, "history-move": render, "wallet-change": render, connect: render },
+  tokens: { arrival: toOther, "history-move": toOther, "wallet-change": toOther, connect: toOther },
+  convert: { arrival: toOther, "history-move": toOther, "wallet-change": toOther, connect: toOther },
+  "not-found": { arrival: render, "history-move": render, "wallet-change": toOther, connect: render },
+  outside: { arrival: render, "history-move": render, "wallet-change": toOther, connect: render },
 };
 
 const pageChainOf = (route: RouteKind) => (route === "outside" ? undefined : PAGE);
@@ -122,5 +122,36 @@ describe("the chain decision where two rules could apply", () => {
 
   it("Back or Forward to a case shows the dialog, never a silent follow", () => {
     expect(decide("case", { kind: "connected", chainId: OTHER }, "history-move")).toEqual(gate);
+  });
+
+  it("a Connect press that brings a wallet on a chain Court does not run on shows the unsupported screen", () => {
+    expect(decide("courts", { kind: "connected", chainId: 137 }, "connect")).toEqual(unsupported);
+    expect(decide("courts", { kind: "connected", chainId: undefined }, "connect")).toEqual(unsupported);
+  });
+
+  it("a Connect press that brings a wallet on the page's chain renders, not a replace", () => {
+    expect(decide("courts", { kind: "connected", chainId: PAGE }, "connect")).toEqual(render);
+  });
+
+  it("a Connect press on Buy PNK and Convert PNK follows the wallet as any arrival there does", () => {
+    expect(decide("tokens", { kind: "connected", chainId: OTHER }, "connect")).toEqual(toOther);
+    expect(decide("convert", { kind: "connected", chainId: OTHER }, "connect")).toEqual(toOther);
+  });
+
+  it("a Connect press outside a chain renders the 404 in place", () => {
+    expect(decide("outside", { kind: "connected", chainId: OTHER }, "connect")).toEqual(render);
+  });
+
+  it("a Connect press follows the wallet on Home, Courts, My Cases and the confirmation page, where an arrival meets the dialog", () => {
+    for (const route of ["home", "courts", "cases"] as const) {
+      expect(decide(route, { kind: "connected", chainId: OTHER }, "arrival")).toEqual(gate);
+      expect(decide(route, { kind: "connected", chainId: OTHER }, "connect")).toEqual(toOther);
+    }
+    expect(decide("email-confirmation", { kind: "connected", chainId: OTHER }, "arrival")).toEqual(render);
+    expect(decide("email-confirmation", { kind: "connected", chainId: OTHER }, "connect")).toEqual(toOther);
+  });
+
+  it("a Connect press on a case shows the dialog, as Back or Forward there does", () => {
+    expect(decide("case", { kind: "connected", chainId: OTHER }, "connect")).toEqual(gate);
   });
 });

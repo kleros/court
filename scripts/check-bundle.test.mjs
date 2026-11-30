@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,11 +10,15 @@ import { afterAll, describe, expect, it } from "vitest";
 import { moduleIds } from "../vite-plugins/moduleIds.ts";
 import {
   checkBundle,
+  classicScriptProblems,
   commandPaths,
   headersProblems,
   indexHtmlProblems,
   MODULE_IDS_FILE,
   moduleListProblems,
+  packageFingerprints,
+  packageTextProblems,
+  stylesheetProblems,
 } from "./check-bundle.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check-bundle.mjs", import.meta.url));
@@ -26,6 +30,7 @@ const INDEX_HTML = `<!doctype html>
     <meta charset="utf-8" />
     <link rel="icon" href="/favicon.ico" />
     <title>Kleros · Court</title>
+    <script src="/theme-init.js"></script>
     <script type="module" crossorigin src="/assets/index-abc.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-abc.js">
     <link rel="stylesheet" crossorigin href="/assets/index-abc.css">
@@ -52,19 +57,31 @@ const CLEAN_LIST = {
   ],
 };
 
+/** The classic scripts as the build writes them: the theme script and the two retirement workers. */
+const CLEAN_CLASSIC = {
+  "theme-init.js": '(function(){document.documentElement.classList.toggle("dark",false)})();\n',
+  "sw.js": 'self.addEventListener("install",()=>{self.skipWaiting()});\n',
+  "service-worker.js": 'self.addEventListener("activate",()=>{self.registration.unregister()});\n',
+};
+
+const PACKAGE_TEXT = await readFile(path.join(fileURLToPath(new URL("..", import.meta.url)), "package.json"), "utf8");
+
 const scratch = await mkdtemp(path.join(tmpdir(), "check-bundle-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 let counter = 0;
 
 /**
- * A build: a dist directory with the given index.html, _headers and chunk files (by default the clean list's), and its
- * module list beside it; `null` leaves that file out.
+ * A build: a dist directory with the given index.html, _headers, chunk files (by default the clean list's), classic
+ * scripts (by default the clean ones; a `null` value leaves one out) and other files by content, and its module list
+ * beside it; `null` leaves that file out.
  */
 async function makeBuild({
   html = INDEX_HTML,
   headers = CLEAN_HEADERS,
   list = CLEAN_LIST,
   files = CLEAN_LIST.chunks.map((chunk) => chunk.file),
+  classic = {},
+  other = {},
 } = {}) {
   counter += 1;
   const root = path.join(scratch, `build-${String(counter)}`);
@@ -73,6 +90,12 @@ async function makeBuild({
   await mkdir(path.dirname(listFile), { recursive: true });
   await mkdir(path.join(dist, "assets"), { recursive: true });
   for (const file of files) await writeFile(path.join(dist, file), 'console.log("chunk");\n');
+  for (const [file, text] of Object.entries({ ...CLEAN_CLASSIC, ...classic }))
+    if (text !== null) await writeFile(path.join(dist, file), text);
+  for (const [file, text] of Object.entries(other)) {
+    await mkdir(path.dirname(path.join(dist, file)), { recursive: true });
+    await writeFile(path.join(dist, file), text);
+  }
   if (html !== null) await writeFile(path.join(dist, "index.html"), html);
   if (headers !== null) await writeFile(path.join(dist, "_headers"), headers);
   if (list !== null) await writeFile(listFile, typeof list === "string" ? list : JSON.stringify(list));
@@ -92,6 +115,11 @@ function withChunkModules(file, modules) {
 function headWith(markup) {
   return INDEX_HTML.replace("</head>", `  ${markup}\n  </head>`);
 }
+
+const THEME_INIT_PROBLEM =
+  "dist/index.html does not load /theme-init.js as a classic script in <head> before its module scripts, so the first paint is not in the stored theme.";
+
+const WITHOUT_THEME_INIT = INDEX_HTML.replace('    <script src="/theme-init.js"></script>\n', "");
 
 describe("the module list", () => {
   it("accepts a build without test modules", () => {
@@ -205,7 +233,9 @@ describe("dist/index.html", () => {
     expect(indexHtmlProblems(html)).toEqual([
       "dist/index.html loads a script from another origin.",
       "dist/index.html loads a script from another origin.",
+      "dist/index.html loads a script from another origin.",
       "dist/index.html loads a stylesheet from another origin.",
+      THEME_INIT_PROBLEM,
     ]);
     expect(indexHtmlProblems(INDEX_HTML.replace("<head>", '<head>\n    <base href="/court/">'))).toEqual([]);
   });
@@ -279,6 +309,151 @@ describe("dist/_headers", () => {
   });
 });
 
+describe("the theme script in dist/index.html", () => {
+  it("accepts /theme-init.js as a classic script in <head> before the module script", () => {
+    expect(indexHtmlProblems(INDEX_HTML)).toEqual([]);
+  });
+
+  for (const [name, html] of [
+    ["missing", WITHOUT_THEME_INIT],
+    ["deferred", INDEX_HTML.replace('<script src="/theme-init.js">', '<script defer src="/theme-init.js">')],
+    ["async", INDEX_HTML.replace('<script src="/theme-init.js">', '<script async src="/theme-init.js">')],
+    ["marked nomodule", INDEX_HTML.replace('<script src="/theme-init.js">', '<script nomodule src="/theme-init.js">')],
+    ["a module", INDEX_HTML.replace('<script src="/theme-init.js">', '<script type="module" src="/theme-init.js">')],
+    ["in <body>", WITHOUT_THEME_INIT.replace("</body>", '<script src="/theme-init.js"></script></body>')],
+  ]) {
+    it(`rejects the theme script ${name}`, () => {
+      expect(indexHtmlProblems(html)).toContain(THEME_INIT_PROBLEM);
+    });
+  }
+
+  it("rejects the theme script after the module script", () => {
+    const html = WITHOUT_THEME_INIT.replace("</head>", '<script src="/theme-init.js"></script></head>');
+    expect(indexHtmlProblems(html)).toEqual([THEME_INIT_PROBLEM]);
+  });
+
+  it("rejects a theme script from another origin, and the script itself", () => {
+    const html = INDEX_HTML.replace('src="/theme-init.js"', 'src="https://cdn.invalid/theme-init.js"');
+    expect(indexHtmlProblems(html)).toEqual([
+      "dist/index.html loads a script from another origin.",
+      THEME_INIT_PROBLEM,
+    ]);
+  });
+
+  it("rejects a font preloaded from another origin", () => {
+    expect(
+      indexHtmlProblems(headWith('<link rel="preload" as="font" href="https://fonts.invalid/a.woff2" crossorigin>')),
+    ).toEqual(["dist/index.html loads a font from another origin."]);
+  });
+});
+
+describe("the classic scripts", () => {
+  for (const [name, text] of Object.entries(CLEAN_CLASSIC)) {
+    it(`accepts dist/${name} as the build writes it`, () => {
+      expect(classicScriptProblems(name, text)).toEqual([]);
+    });
+  }
+
+  it("rejects a missing one", () => {
+    expect(classicScriptProblems("sw.js", undefined)).toEqual(["dist/sw.js is missing."]);
+  });
+
+  for (const [kind, text] of [
+    ["an import statement", 'import "/x.js";\n'],
+    ["an export statement", "export const theme = 1;\n"],
+  ]) {
+    it(`rejects ${kind}`, () => {
+      expect(classicScriptProblems("theme-init.js", text)).toEqual([
+        "dist/theme-init.js does not compile as a classic script: it holds an import or export statement.",
+      ]);
+    });
+  }
+
+  it("rejects an import() call", () => {
+    expect(classicScriptProblems("theme-init.js", 'import("/x.js");\n')).toEqual([
+      "dist/theme-init.js imports a module with import().",
+    ]);
+  });
+
+  for (const handler of ['self.addEventListener("fetch", (event) => {});', "self.onfetch = () => {};"]) {
+    it(`rejects a worker with a fetch handler: ${handler}`, () => {
+      for (const name of ["sw.js", "service-worker.js"])
+        expect(classicScriptProblems(name, `${handler}\n`)).toEqual([
+          `dist/${name} has a fetch handler, so it could answer page requests from a cache.`,
+        ]);
+    });
+  }
+});
+
+describe("stylesheets and fonts", () => {
+  it("accepts a stylesheet with the page's own fonts and no import", () => {
+    expect(
+      stylesheetProblems("assets/a.css", "@font-face{font-family:x;src:url(/assets/x.woff2)}body{color:red}"),
+    ).toEqual([]);
+  });
+
+  for (const css of ['@import url("https://fonts.invalid/css");', "@import '//fonts.invalid/css';"]) {
+    it(`rejects a stylesheet that imports one from another origin: ${css}`, () => {
+      expect(stylesheetProblems("assets/a.css", css)).toEqual([
+        "dist/assets/a.css imports a stylesheet from another origin.",
+      ]);
+    });
+  }
+
+  it("rejects a font loaded from another origin", () => {
+    expect(
+      stylesheetProblems(
+        "assets/a.css",
+        "@font-face{font-family:x;src:url(https://fonts.invalid/x.woff2) format('woff2')}",
+      ),
+    ).toEqual(["dist/assets/a.css loads a font from another origin."]);
+  });
+
+  it("finds a stylesheet's problem and a font file in a build", async () => {
+    const { problems } = await checkMade({
+      other: { "assets/a.css": "@import url(https://fonts.invalid/css);", "assets/x.woff2": "font" },
+    });
+    expect(problems).toEqual([
+      "dist/assets/a.css imports a stylesheet from another origin.",
+      "dist/assets/x.woff2 is a font file: the app loads no font of its own.",
+    ]);
+  });
+});
+
+describe("package.json text in chunks and source maps", () => {
+  const fingerprints = packageFingerprints(JSON.parse(PACKAGE_TEXT));
+  const { version } = JSON.parse(PACKAGE_TEXT);
+
+  it("takes the description, the repository and two of the file's own key names", () => {
+    expect(fingerprints).toHaveLength(4);
+    expect(fingerprints.slice(2)).toEqual(['"devDependencies"', '"packageManager"']);
+  });
+
+  it("accepts a chunk that holds the version only, as the release name", () => {
+    expect(packageTextProblems("assets/index-abc.js", `const release = "court@${version}";`, fingerprints)).toEqual([]);
+  });
+
+  it("rejects a source map whose sources hold package.json, naming the map and not the text", async () => {
+    const map = JSON.stringify({
+      version: 3,
+      sources: ["../package.json"],
+      sourcesContent: [PACKAGE_TEXT],
+      mappings: "",
+    });
+    const { problems } = await checkMade({ other: { "assets/index-abc.js.map": map } });
+    expect(problems).toEqual(["dist/assets/index-abc.js.map holds text of package.json other than its version."]);
+    for (const fingerprint of fingerprints) expect(problems.join("\n")).not.toContain(fingerprint);
+  });
+
+  it("rejects a chunk that holds the repository", async () => {
+    const repository = fingerprints[1];
+    const { problems } = await checkMade({
+      other: { "assets/lazy-def.js": `console.log(${JSON.stringify(repository)});` },
+    });
+    expect(problems).toEqual(["dist/assets/lazy-def.js holds text of package.json other than its version."]);
+  });
+});
+
 describe("checkBundle", () => {
   it("accepts a clean build", async () => {
     expect(await checkMade()).toEqual({ problems: [], chunks: 2, modules: 4 });
@@ -300,6 +475,17 @@ describe("checkBundle", () => {
 
   it("rejects a dist directory without _headers", async () => {
     expect((await checkMade({ headers: null })).problems).toEqual(["dist/_headers is missing."]);
+  });
+
+  it("rejects a dist directory without the theme script or either retirement worker", async () => {
+    const { problems } = await checkMade({
+      classic: { "theme-init.js": null, "sw.js": null, "service-worker.js": null },
+    });
+    expect(problems).toEqual([
+      "dist/theme-init.js is missing.",
+      "dist/sw.js is missing.",
+      "dist/service-worker.js is missing.",
+    ]);
   });
 
   it("rejects a module list that names a chunk the dist directory lacks: the list is another build's", async () => {
@@ -406,8 +592,10 @@ describe("the command", () => {
       [
         "dist/index.html loads a script from another origin.",
         "dist/index.html loads a script from another origin.",
+        "dist/index.html loads a script from another origin.",
         "dist/index.html loads a stylesheet from another origin.",
-        "Bundle check failed: 3 problem(s).",
+        THEME_INIT_PROBLEM,
+        "Bundle check failed: 5 problem(s).",
         "",
       ].join("\n"),
     );
@@ -439,7 +627,8 @@ describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () 
     const root = path.join(scratch, `app-${String(counter)}`);
     const files = {
       "index.html":
-        '<!doctype html><html><head><script type="module" src="/src/main.js"></script></head><body></body></html>',
+        '<!doctype html><html><head><script src="/theme-init.js"></script><script type="module" src="/src/main.js"></script></head><body></body></html>',
+      ...Object.fromEntries(Object.entries(CLEAN_CLASSIC).map(([file, text]) => [`public/${file}`, text])),
       "src/main.js": `${imports}\nconsole.log("main");\nimport("./lazy.js").then((m) => m.run());\n`,
       "src/lazy.js": 'export function run() { console.log("lazy"); }\n',
       "src/test/doubles.js": 'export const double = "test double";\n',

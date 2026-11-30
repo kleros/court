@@ -44,3 +44,16 @@ export function writeBootFallbackChain(storage: Storage | undefined, boot: BootL
     // A browser that refuses the write keeps the chain it had; the page itself does not depend on it.
   }
 }
+
+/**
+ * Writes `chainId` as the chain a later visit without a wallet opens on: at Disconnect (the chain the header named) and
+ * at a chain-menu press without a wallet (the chain pressed).
+ * Never throws: a browser that refuses the write keeps the chain it had.
+ */
+export function writeFallbackChain(storage: Storage | undefined, chainId: CourtChainId): void {
+  try {
+    storage?.setItem(FALLBACK_CHAIN_KEY, String(chainId));
+  } catch {
+    // The page itself does not depend on the stored chain.
+  }
+}

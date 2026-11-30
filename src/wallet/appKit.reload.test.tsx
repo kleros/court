@@ -21,7 +21,7 @@ describe("a returning visit to a browser wallet that still authorises the site: 
     browserWallet = createFakeInjectedWallet({ accounts: [TEST_ACCOUNT], authorized: true, knownChains: [1] });
     storeConnection(browserWallet.info.rdns);
     browserWallet.announce();
-    wallet = createWallet(window.location.origin);
+    wallet = createWallet(window.location.origin, "light");
     // wagmi reconnects when its provider mounts, as in App.tsx.
     render(<WagmiProvider config={wallet.config} />);
     await wallet.connect.hasEmbeddedWallet();

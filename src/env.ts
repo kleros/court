@@ -15,6 +15,12 @@ function blockNumber(value: string | undefined): number | undefined {
 /** Build-time settings from .env, under the names the deployed site already sets, so a deploy needs no new settings. */
 export const env = {
   walletConnectProjectId: setting(import.meta.env.REACT_APP_WALLETCONNECT_PROJECT_ID),
+  /** Where errors are reported; without it nothing is. */
+  sentryDsn: setting(import.meta.env.REACT_APP_SENTRY_ENDPOINT),
+  /** The deploy the reports come from. */
+  sentryEnvironment: setting(import.meta.env.REACT_APP_CONTEXT),
+  /** The release the reports name: the app's version from package.json, which the build puts in as text. */
+  sentryRelease: `court@${__COURT_VERSION__}`,
   rpcUrls: {
     1: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_HTTPS_URL),
     100: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_XDAI_HTTPS_URL),

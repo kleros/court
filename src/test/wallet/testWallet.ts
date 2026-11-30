@@ -1,7 +1,7 @@
 import { custom, defineChain, getAddress, numberToHex, type Chain, type Hex } from "viem";
 import { vi } from "vitest";
 import { createConfig, createStorage, mock, type Connector } from "wagmi";
-import { connect, disconnect } from "wagmi/actions";
+import { connect, disconnect, reconnect, watchConnections } from "wagmi/actions";
 import { memoryStorage, rejection } from "../../core/testing/vote-fixture.ts";
 
 export const TEST_ACCOUNT = "0x00000000000000000000000000000000000A11cE";
@@ -183,27 +183,79 @@ export async function createConnectedTestWallet(options: TestWalletOptions = {})
   return wallet;
 }
 
-/** The connection wagmi stored on an earlier visit: the first mock connector, on chain 1. */
-const STORED_CONNECTION = JSON.stringify({
-  state: {
-    connections: {
-      __type: "Map",
-      value: [
-        [
-          "stored",
+/**
+ * Two browser wallets that both allow the site, restored by wagmi's own reconnect as a load restores them: `first`
+ * (TEST_ACCOUNT, on chain 1) is current and first in wagmi's connections, `other` (OTHER_ACCOUNT, on chain 100) after it.
+ */
+export async function createTwoRestoredWallets() {
+  const chains = testChains(1);
+  const config = createConfig({
+    chains,
+    transports: rejectingTransports(chains),
+    connectors: [mock({ accounts: [TEST_ACCOUNT] }), mock({ accounts: [OTHER_ACCOUNT] })],
+    storage: null,
+    multiInjectedProviderDiscovery: false,
+    ssr: false,
+  });
+  const [first, other] = config.connectors;
+  if (first === undefined || other === undefined) throw new Error("The mock connectors were not created.");
+  interceptProvider(first, { accounts: [TEST_ACCOUNT], chainId: 1 });
+  interceptProvider(other, { accounts: [OTHER_ACCOUNT], chainId: 100 });
+  vi.spyOn(first, "isAuthorized").mockResolvedValue(true);
+  vi.spyOn(other, "isAuthorized").mockResolvedValue(true);
+  await reconnect(config);
+  return { config, first, other };
+}
+
+/**
+ * The connections wagmi stored on an earlier visit, one per account, each to a mock connector on chain 1; the first is
+ * current. wagmi stores each connector as an id, name, type and uid only.
+ */
+function storedConnections(accounts: readonly string[]): string {
+  const uids = accounts.map((_, index) => `stored-${String(index)}`);
+  return JSON.stringify({
+    state: {
+      connections: {
+        __type: "Map",
+        value: accounts.map((account, index) => [
+          uids[index],
           {
-            accounts: [TEST_ACCOUNT],
+            accounts: [account],
             chainId: 1,
-            connector: { id: "mock", name: "Mock Connector", type: "mock", uid: "stored" },
+            connector: { id: "mock", name: "Mock Connector", type: "mock", uid: uids[index] },
           },
-        ],
-      ],
+        ]),
+      },
+      chainId: 1,
+      current: uids[0],
     },
-    chainId: 1,
-    current: "stored",
-  },
-  version: 2,
-});
+    version: 2,
+  });
+}
+
+/**
+ * A config for a returning visit, with wagmi's connection watcher subscribed before wagmi reads its storage, as Reown's
+ * wagmi adapter subscribes it when the app builds the config; resolves once wagmi has read the stored connections back.
+ */
+async function createReturningConfig(
+  chains: readonly [Chain, ...Chain[]],
+  connectors: ReturnType<typeof mock>[],
+  stored: string,
+) {
+  const config = createConfig({
+    chains,
+    transports: rejectingTransports(chains),
+    connectors,
+    storage: createStorage({ storage: memoryStorage({ "wagmi.store": stored }) }),
+    multiInjectedProviderDiscovery: false,
+    ssr: false,
+  });
+  watchConnections(config, { onChange: () => undefined });
+  await vi.waitFor(() => {
+    if (config.state.current === null) throw new Error("wagmi has not read the stored connection yet.");
+  });
+  return config;
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -219,18 +271,11 @@ function deferred<T>() {
  * test answers it; answer both before the test ends, since wagmi starts no other reconnect while one waits.
  */
 export async function createReturningTestWallet() {
-  const chains = testChains(100);
-  const config = createConfig({
-    chains,
-    transports: rejectingTransports(chains),
-    connectors: [mock({ accounts: [TEST_ACCOUNT] }), mock({ accounts: [OTHER_ACCOUNT] })],
-    storage: createStorage({ storage: memoryStorage({ "wagmi.store": STORED_CONNECTION }) }),
-    multiInjectedProviderDiscovery: false,
-    ssr: false,
-  });
-  await vi.waitFor(() => {
-    if (config.state.current === null) throw new Error("wagmi has not read the stored connection yet.");
-  });
+  const config = await createReturningConfig(
+    testChains(100),
+    [mock({ accounts: [TEST_ACCOUNT] }), mock({ accounts: [OTHER_ACCOUNT] })],
+    storedConnections([TEST_ACCOUNT]),
+  );
   const [remembered, other] = config.connectors;
   if (remembered === undefined || other === undefined) throw new Error("The mock connectors were not created.");
   const rememberedWallet = interceptProvider(remembered, { accounts: [TEST_ACCOUNT], chainId: 100 });
@@ -246,6 +291,37 @@ export async function createReturningTestWallet() {
     /** wagmi learns the remembered wallet still authorises the site, and restores its connection. */
     authorizeRemembered: () => authorization.resolve(true),
     /** wagmi learns the other wallet does not, which ends its reconnect. */
+    endProbe: () => probe.resolve(false),
+  };
+}
+
+/**
+ * A returning visit with two remembered wallets that still authorise the site, `first` (TEST_ACCOUNT, now on chain 1)
+ * and `other` (OTHER_ACCOUNT, now on chain 100), and a third installed wallet never authorised, whose check waits until
+ * the test answers it. wagmi's own reconnect restores `first` as current, then `other`, then waits on the third; answer
+ * it before the test ends, since wagmi starts no other reconnect while one waits.
+ */
+export async function createReturningTwoWallets() {
+  const config = await createReturningConfig(
+    testChains(1),
+    [mock({ accounts: [TEST_ACCOUNT] }), mock({ accounts: [OTHER_ACCOUNT] }), mock({ accounts: [OTHER_ACCOUNT] })],
+    storedConnections([TEST_ACCOUNT, OTHER_ACCOUNT]),
+  );
+  const [first, other, third] = config.connectors;
+  if (first === undefined || other === undefined || third === undefined)
+    throw new Error("The mock connectors were not created.");
+  interceptProvider(first, { accounts: [TEST_ACCOUNT], chainId: 1 });
+  interceptProvider(other, { accounts: [OTHER_ACCOUNT], chainId: 100 });
+  interceptProvider(third, { accounts: [OTHER_ACCOUNT], chainId: 1 });
+  vi.spyOn(first, "isAuthorized").mockResolvedValue(true);
+  vi.spyOn(other, "isAuthorized").mockResolvedValue(true);
+  const probe = deferred<boolean>();
+  vi.spyOn(third, "isAuthorized").mockReturnValueOnce(probe.promise).mockResolvedValue(false);
+  return {
+    config,
+    first,
+    other,
+    /** wagmi learns the third wallet does not authorise the site, which ends its reconnect. */
     endProbe: () => probe.resolve(false),
   };
 }

@@ -1,9 +1,9 @@
 import { ApiController } from "@reown/appkit-controllers";
 import { render, screen, waitFor } from "@testing-library/react";
-import { BrowserRouter } from "react-router";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { WagmiProvider } from "wagmi";
-import { AppRoutes } from "../AppRoutes.tsx";
+import { App } from "../App.tsx";
+import { createQueryClient } from "../data/index.ts";
+import { createThemeStore } from "../shell/theme.ts";
 import { installOfflineAppKitEnvironment } from "../test/wallet/appKitEnvironment.ts";
 import { storeConnection } from "../test/wallet/appKitFixtures.ts";
 import { createFakeInjectedWallet, type FakeInjectedWallet } from "../test/wallet/fakeInjectedWallet.ts";
@@ -25,14 +25,16 @@ describe("a returning visit to a browser wallet that still authorises the site, 
     storeConnection(browserWallet.info.rdns);
     browserWallet.announce();
     window.history.replaceState(null, "", "/100/courts");
-    wallet = createWallet(window.location.origin);
-    // The app's routes as App.tsx mounts them, without the header's AppKit button, whose own image loads fail offline.
+    wallet = createWallet(window.location.origin, "light");
+    // The whole app, the frame's header and banner included, as the boot renders it.
+    const storage = window.localStorage;
     render(
-      <WagmiProvider config={wallet.config}>
-        <BrowserRouter>
-          <AppRoutes wallet={wallet} storage={window.localStorage} />
-        </BrowserRouter>
-      </WagmiProvider>,
+      <App
+        theme={createThemeStore(window, storage)}
+        wallet={wallet}
+        storage={storage}
+        queryClient={createQueryClient()}
+      />,
     );
     await wallet.connect.hasEmbeddedWallet();
     await waitFor(() => {

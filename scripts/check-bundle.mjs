@@ -5,7 +5,12 @@
  *
  * Fails when:
  * - any chunk bundles a module from src/test or src/core/testing (judged by module identity, not by text);
- * - dist/index.html has an inline script, or a script, module preload or stylesheet from another origin;
+ * - dist/index.html has an inline script, or a script, module preload, stylesheet or font from another origin, or does
+ *   not load /theme-init.js as a classic script in <head> before its module scripts;
+ * - dist/theme-init.js, dist/sw.js or dist/service-worker.js is missing or is no classic script (an import or export
+ *   statement, or an import() call), or one of the two workers has a fetch handler;
+ * - a stylesheet in dist imports a stylesheet, or loads a font, from another origin; or dist holds a font file;
+ * - a chunk or source map holds text of package.json other than its version (the release name takes the version only);
  * - dist/_headers is missing, still holds the policy placeholder, has a rule other than /*, or its /* rule lacks the
  *   app's policy (exactly one), X-Frame-Options DENY, nosniff or the referrer policy, or the policy allows
  *   'unsafe-eval'.
@@ -14,9 +19,10 @@
  * cannot pass); and when the list is not this build's: it names a chunk the dist directory lacks, or leaves out a module
  * entry dist/index.html loads.
  */
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
 import { JSDOM } from "jsdom";
 
 const DEFAULT_DIST = fileURLToPath(new URL("../dist", import.meta.url));
@@ -26,6 +32,14 @@ const DEFAULT_DIST = fileURLToPath(new URL("../dist", import.meta.url));
 export const MODULE_IDS_FILE = "build-meta/module-ids.json";
 
 const DEFAULT_MODULE_IDS = fileURLToPath(new URL(`../${MODULE_IDS_FILE}`, import.meta.url));
+
+const DEFAULT_PACKAGE = fileURLToPath(new URL("../package.json", import.meta.url));
+
+/** The classic scripts the build writes from public/ and vite-plugins/classicScripts.ts; the last two are workers. */
+const CLASSIC_SCRIPTS = ["theme-init.js", "sw.js", "service-worker.js"];
+const WORKERS = new Set(["sw.js", "service-worker.js"]);
+
+const FONT_FILE = /\.(?:woff2?|ttf|otf|eot)$/i;
 
 const TEST_MODULE = /^src\/(?:test|core\/testing)\//;
 
@@ -83,11 +97,84 @@ export function indexHtmlProblems(html) {
   for (const link of document.querySelectorAll("link[href]")) {
     // Link types are case-insensitive for the browser; jsdom's relList compares them as written.
     const types = [...link.relList].map((type) => type.toLowerCase());
-    const loads = types.includes("stylesheet") ? "stylesheet" : types.includes("modulepreload") ? "script" : undefined;
+    const font = types.includes("preload") && link.getAttribute("as")?.toLowerCase() === "font";
+    const loads = types.includes("stylesheet")
+      ? "stylesheet"
+      : types.includes("modulepreload")
+        ? "script"
+        : font
+          ? "font"
+          : undefined;
     if (loads !== undefined && isOtherOrigin(link.getAttribute("href"), document.baseURI))
       problems.push(`dist/index.html loads a ${loads} from another origin.`);
   }
+  if (!loadsThemeInitFirst(document))
+    problems.push(
+      "dist/index.html does not load /theme-init.js as a classic script in <head> before its module scripts, so the first paint is not in the stored theme.",
+    );
   return problems;
+}
+
+/**
+ * Whether <head> loads the page's own /theme-init.js as a blocking classic script (no module type, async, defer or
+ * nomodule, which a browser that runs modules skips) before any module script, so it applies the theme before the app's
+ * code and the first paint.
+ */
+function loadsThemeInitFirst(document) {
+  for (const script of document.head.querySelectorAll("script[src]")) {
+    const type = script.getAttribute("type")?.trim().toLowerCase() ?? "";
+    if (type === "module") return false;
+    const url = URL.parse(script.getAttribute("src"), document.baseURI);
+    const classic = type === "" || type === "text/javascript";
+    if (classic && url?.origin === PAGE.origin && url.pathname === "/theme-init.js")
+      return !["async", "defer", "nomodule"].some((attribute) => script.hasAttribute(attribute));
+  }
+  return false;
+}
+
+/** Problems with a classic script the build writes: it must run as a plain <script> or worker, without modules. */
+export function classicScriptProblems(name, text) {
+  if (text === undefined) return [`dist/${name} is missing.`];
+  const problems = [];
+  try {
+    // Compiled, never run: an import or export statement is a syntax error in a classic script.
+    new Script(text, { filename: name });
+  } catch {
+    problems.push(`dist/${name} does not compile as a classic script: it holds an import or export statement.`);
+  }
+  if (/\bimport\s*\(/.test(text)) problems.push(`dist/${name} imports a module with import().`);
+  if (WORKERS.has(name) && /addEventListener\(\s*["'`]fetch["'`]|\bonfetch\b/.test(text))
+    problems.push(`dist/${name} has a fetch handler, so it could answer page requests from a cache.`);
+  return problems;
+}
+
+/** Problems with a stylesheet in dist: it imports a stylesheet, or loads a font, from another origin. */
+export function stylesheetProblems(name, text) {
+  const problems = [];
+  for (const [, reference] of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/g))
+    if (isOtherOrigin(reference, PAGE)) problems.push(`dist/${name} imports a stylesheet from another origin.`);
+  for (const [block] of text.matchAll(/@font-face\s*\{[^}]*\}/g))
+    for (const [, reference] of block.matchAll(/url\(\s*["']?([^"')\s]+)/g))
+      if (isOtherOrigin(reference, PAGE)) problems.push(`dist/${name} loads a font from another origin.`);
+  return problems;
+}
+
+/**
+ * Text of package.json whose presence in a chunk or source map means the file itself was bundled: its description,
+ * its repository and two of its own key names. The version alone is meant to be there, in the release's name.
+ */
+export function packageFingerprints(packageJson) {
+  const repository = typeof packageJson.repository === "string" ? packageJson.repository : packageJson.repository?.url;
+  return [packageJson.description, repository, '"devDependencies"', '"packageManager"'].filter(
+    (text) => typeof text === "string" && text !== "",
+  );
+}
+
+/** Problems with a chunk or source map: it holds package.json text other than the version. Names the file only. */
+export function packageTextProblems(name, text, fingerprints) {
+  return fingerprints.some((fingerprint) => text.includes(fingerprint))
+    ? [`dist/${name} holds text of package.json other than its version.`]
+    : [];
 }
 
 /** The headers every response gets, from dist/_headers' one rule `/*`; the policy's value is the build's. */
@@ -188,7 +275,15 @@ async function readText(file) {
   }
 }
 
-export async function checkBundle(distDirectory, moduleIdsFile) {
+/** Every file in the dist directory, as paths relative to it with forward slashes. */
+async function distFiles(distDirectory) {
+  const entries = await readdir(distDirectory, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(distDirectory, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
+}
+
+export async function checkBundle(distDirectory, moduleIdsFile, packageFile = DEFAULT_PACKAGE) {
   const isDirectory = await stat(distDirectory).then(
     (info) => info.isDirectory(),
     () => false,
@@ -224,6 +319,20 @@ export async function checkBundle(distDirectory, moduleIdsFile) {
   if (headers === undefined) problems.push("dist/_headers is missing.");
   else problems.push(...headersProblems(headers));
 
+  for (const name of CLASSIC_SCRIPTS)
+    problems.push(...classicScriptProblems(name, await readText(path.join(distDirectory, name))));
+
+  const packageText = await readText(packageFile);
+  if (packageText === undefined) problems.push("package.json is missing: there is nothing to compare the chunks with.");
+  const fingerprints = packageText === undefined ? [] : packageFingerprints(JSON.parse(packageText));
+  for (const file of await distFiles(distDirectory)) {
+    if (FONT_FILE.test(file)) problems.push(`dist/${file} is a font file: the app loads no font of its own.`);
+    if (/\.css$/.test(file))
+      problems.push(...stylesheetProblems(file, await readFile(path.join(distDirectory, file), "utf8")));
+    if (/\.(?:m?js|map)$/.test(file))
+      problems.push(...packageTextProblems(file, await readFile(path.join(distDirectory, file), "utf8"), fingerprints));
+  }
+
   return { problems, chunks, modules };
 }
 
@@ -250,7 +359,7 @@ async function main() {
     return 1;
   }
   console.info(
-    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inline script, no script, module preload or stylesheet from another origin, every response gets the app's policy and DENY.`,
+    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inline script, no script, module preload, stylesheet or font from another origin, no font file, the theme script and both workers classic, no worker fetch handler, no package.json text but the version, every response gets the app's policy and DENY.`,
   );
   return 0;
 }

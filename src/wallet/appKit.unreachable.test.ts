@@ -12,7 +12,7 @@ describe("AppKit created offline when the Reown project settings cannot be fetch
   beforeAll(async () => {
     installOfflineAppKitEnvironment();
     vi.spyOn(ApiController, "fetchProjectConfig").mockRejectedValue(new Error("Unit tests have no network."));
-    wallet = createWallet(window.location.origin);
+    wallet = createWallet(window.location.origin, "light");
     await wallet.connect.hasEmbeddedWallet();
   });
 

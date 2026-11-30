@@ -267,10 +267,9 @@ describe("the switch dialog", () => {
     wallet.holdNext("wallet_switchEthereumChain");
     const button = screen.getByRole("button", { name: "Switch wallet to Gnosis Chain" });
     fireEvent.click(button);
-    expect(await screen.findByRole("status")).toHaveProperty("textContent", "Confirm the switch in your wallet.");
+    expect((await screen.findByRole("status")).textContent).toContain("Confirm the switch in your wallet.");
     fireEvent.click(button);
-    expect(await screen.findByRole("alert")).toHaveProperty(
-      "textContent",
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "A network switch is already waiting in the wallet.",
     );
     expect(wallet.count("wallet_switchEthereumChain")).toBe(1);
@@ -283,7 +282,7 @@ describe("the switch dialog", () => {
     it(`shows "${text}" when the wallet answers so`, async () => {
       const { wallet } = await connectedAt("/100/courts", 1, { switchChain: option });
       fireEvent.click(screen.getByRole("button", { name: "Switch wallet to Gnosis Chain" }));
-      expect(await screen.findByRole("alert")).toHaveProperty("textContent", text);
+      expect((await screen.findByRole("alert")).textContent).toContain(text);
       expect(wallet.count("wallet_switchEthereumChain")).toBe(1);
       expect(dialog()).not.toBeNull();
     });
@@ -293,7 +292,7 @@ describe("the switch dialog", () => {
     const { wallet } = await connectedAt("/100/courts", 1);
     vi.spyOn(networkSwitch(wallet.config), "switchTo").mockResolvedValue({ ok: false, reason: "no-wallet" });
     fireEvent.click(screen.getByRole("button", { name: "Switch wallet to Gnosis Chain" }));
-    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "No wallet is connected.");
+    expect((await screen.findByRole("alert")).textContent).toContain("No wallet is connected.");
   });
 
   it("shows the switch label in a part that may wrap, the full label staying the button's name", async () => {
@@ -633,6 +632,6 @@ describe("a wallet on a network Court does not run on", () => {
   it("shows the switch's failure", async () => {
     await connectedAt("/1/courts", 137, { switchChain: "decline" });
     fireEvent.click(screen.getByRole("button", { name: "Sepolia" }));
-    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "The switch was declined in the wallet.");
+    expect((await screen.findByRole("alert")).textContent).toContain("The switch was declined in the wallet.");
   });
 });

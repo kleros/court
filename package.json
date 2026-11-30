@@ -38,6 +38,7 @@
     "hast-util-to-jsx-runtime": "2.3.7",
     "html-url-attributes": "3.0.1",
     "react": "18.3.1",
+    "react-aria-components": "1.22.1",
     "react-dom": "18.3.1",
     "react-is": "18.3.1",
     "react-markdown": "9.1.0",

@@ -25,8 +25,9 @@ const HEADERS_TEXT = await read("public/_headers");
 const RULES = parseNetlifyHeaders(HEADERS_TEXT);
 const ENV_SOURCE = await read("src/env.ts");
 
-/** Settings src/env.ts reads that are no endpoint: the project id, contract addresses and deploy blocks. */
+/** Settings src/env.ts reads that are no endpoint: the project id, contract addresses, deploy blocks, the deploy's name. */
 const NOT_ENDPOINTS = [
+  "REACT_APP_CONTEXT",
   "REACT_APP_KLEROS_LIQUID_ADDRESS",
   "REACT_APP_KLEROS_LIQUID_BLOCK_NUMBER",
   "REACT_APP_KLEROS_LIQUID_CHIADO_ADDRESS",
@@ -167,11 +168,12 @@ describe("the app's policy", () => {
     describe(name, () => {
       const origin = `https://${name.toLowerCase().replaceAll("_", "-")}.example`;
       it("set with a user and password: its origin, and only that, is added", () => {
-        const value = `https://KEY-6:KEY-5@${origin.slice(8)}/path/KEY-9?q=KEY-8#KEY-7`;
+        // Word-character keys and a number as the last path segment: the value also has the form of a Sentry DSN.
+        const value = `https://KEY6:KEY5@${origin.slice(8)}/path/KEY-9/42?q=KEY-8#KEY-7`;
         expect(connectSources({ [name]: value })).toEqual(
           [...connectSources({}), origin].sort((a, b) => a.localeCompare(b)),
         );
-        expect(buildAppCsp({ [name]: value })).not.toMatch(/KEY-|@/);
+        expect(buildAppCsp({ [name]: value })).not.toMatch(/KEY|@/);
       });
 
       for (const [kind, value] of [
@@ -203,6 +205,48 @@ describe("the app's policy", () => {
       }
     });
   }
+
+  describe("REACT_APP_SENTRY_ENDPOINT", () => {
+    const name = "REACT_APP_SENTRY_ENDPOINT";
+
+    it("set to a DSN: the origin the SDK sends reports to is added, its public key nowhere", () => {
+      const sources = connectSources({ [name]: "https://KEY0010@o1.ingest.sentry.invalid/4242" });
+      expect(sources).toEqual(
+        [...connectSources({}), "https://o1.ingest.sentry.invalid"].sort((a, b) => a.localeCompare(b)),
+      );
+      expect(buildAppCsp({ [name]: "https://KEY0010@o1.ingest.sentry.invalid/4242" })).not.toMatch(/KEY|@/);
+    });
+
+    it("set to a DSN under a path: only its origin is added", () => {
+      expect(connectSources({ [name]: "https://KEY0010@sentry.invalid/KEY-0011/4242" })).toContain(
+        "https://sentry.invalid",
+      );
+    });
+
+    for (const [kind, value] of [
+      ["an https URL without a public key", "https://sentry.invalid/KEY-0012/4242"],
+      ["a public key the SDK's pattern rejects", "https://KEY-0012@sentry.invalid/4242"],
+      ["a secret the SDK's pattern rejects", "https://KEY0012:KEY-0013@sentry.invalid/4242"],
+      ["an https URL whose last segment is no project number", "https://KEY0012@sentry.invalid/KEY-0013"],
+      ["a project number followed by letters", "https://KEY0012@sentry.invalid/4242KEY"],
+      ["an https URL with no path", "https://KEY0012@sentry.invalid"],
+      ["a DSN over plain http", "http://KEY0012@sentry.invalid/4242"],
+      // A browser's URL parser reads each of these as a DSN; the SDK, which parses the text as written, rejects it or
+      // reads another project number.
+      ["one slash after the scheme", "https:/KEY0012@sentry.invalid/4242"],
+      ["no slash after the scheme", "https:KEY0012@sentry.invalid/4242"],
+      ["backslashes after the scheme", "https:\\\\KEY0012@sentry.invalid/4242"],
+      ["a backslash before the project number", "https://KEY0012@sentry.invalid\\4242"],
+      ["a tab inside the project number", "https://KEY0012@sentry.invalid/42\t42"],
+    ] as const) {
+      it(`${kind}: fails the build naming the setting, before any source is made, never its value`, () => {
+        const message = failureOf({ [name]: value });
+        expect(message).toBe(`${name} is not a Sentry DSN of the form https://<public key>@<host>/<project number>.`);
+        expect(message).not.toContain("KEY");
+        expect(message).not.toContain("sentry.invalid");
+      });
+    }
+  });
 
   it("a user part, path, query or fragment never reaches the policy", () => {
     const policy = buildAppCsp(KEYED_ENV);

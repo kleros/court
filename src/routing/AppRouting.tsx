@@ -8,24 +8,18 @@ import {
   useOutletContext,
   useParams,
   useRoutes,
-  type Location,
   type RouteObject,
   type To,
 } from "react-router";
 import { chainName, isCourtChainId, type CourtChainId } from "../core/index.ts";
-import { networkSwitch, useWallet, type Wallet, type WalletState } from "../wallet/index.ts";
+import { consumeConnectPress, hasConnectPress, networkSwitch, useWallet, type Wallet } from "../wallet/index.ts";
 import { chainDecision, type RouteKind } from "./chainDecision.ts";
 import { emailConfirmationEntry } from "./emailConfirmation.ts";
-import { storedFallbackChain, writeBootFallbackChain } from "./fallbackChain.ts";
+import { writeBootFallbackChain } from "./fallbackChain.ts";
 import { createNavigationTracker, entryNavigation, isWalletChange, type EntryNavigation } from "./navigation.ts";
-import {
-  courtChainOfSegment,
-  hasLegacyChainParam,
-  legacyChainParam,
-  parseCaseId,
-  withoutLegacyChainParam,
-} from "./paths.ts";
-import { matchPath, ROUTES, type AppRoute, type RouteId, type RouteMatch } from "./routes.ts";
+import { onChain, plainState, samePageOn, stateValue, unprefixedChain, walletCourtChain } from "./pageChain.ts";
+import { courtChainOfSegment, hasLegacyChainParam, legacyChainParam, parseCaseId } from "./paths.ts";
+import { matchPath, ROUTES, type AppRoute, type RouteId } from "./routes.ts";
 import { ChainGate, InvalidCase, NotFound, UnsupportedNetwork } from "./screens.tsx";
 
 /** What every page gets: the name of the chain it shows, which the page keeps visible. */
@@ -67,37 +61,6 @@ export interface AppRoutingProps {
 /** What a URL without a court chain shows in place, decided by AppRouting for the current location. */
 const UnprefixedContext = createContext<ReactNode>(null);
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
-}
-
-/** The value a navigation state holds under `name`, when the state is a plain object. */
-function stateValue(state: unknown, name: string): unknown {
-  return isPlainObject(state) ? state[name] : undefined;
-}
-
-/** The connected wallet's court chain, or undefined. */
-function walletCourtChain(wallet: WalletState): CourtChainId | undefined {
-  return wallet.kind === "connected" && wallet.chainId !== undefined && isCourtChainId(wallet.chainId)
-    ? wallet.chainId
-    : undefined;
-}
-
-/**
- * The same page on `chainId`, where `match` is the location's own match: the chain segment swapped (prepended outside a
- * chain), every other segment and the hash kept as written, the legacy parameter dropped from the search. A case's
- * number segment is written from the parsed number, never copied, so no destination carries the segment's spelling.
- */
-function onChain(location: Location, match: RouteMatch, chainId: CourtChainId): To {
-  const segments = location.pathname.split("/");
-  segments.splice(1, match.kind === "outside" ? 0 : 1, String(chainId));
-  const destination = matchPath(segments.join("/"));
-  // `:chain/cases/:id` puts the number after the chain and `cases`; react-router decodes a path segment by segment, so
-  // its segments line up with these.
-  if (destination.kind === "case" && destination.caseId !== undefined) segments[3] = destination.caseId.toString();
-  return { pathname: segments.join("/"), search: withoutLegacyChainParam(location.search), hash: location.hash };
-}
-
 /** Kinds of page whose URL is a page of the app, so the app may rewrite it. */
 const PAGE_KINDS: ReadonlySet<RouteKind> = new Set([
   "home",
@@ -126,14 +89,6 @@ function loadNavigation(): EntryNavigation {
  */
 function firstNavigation(pathname: string, search: string, load: EntryNavigation): EntryNavigation {
   return matchPath(pathname).kind === "outside" && legacyChainParam(search) === undefined ? "history-move" : load;
-}
-
-/**
- * The chain a URL without one is shown on: the legacy parameter's, else the connected wallet's, else the chain this
- * browser last used without a wallet, else Ethereum.
- */
-function unprefixedChain(search: string, wallet: WalletState, storage: Storage | undefined): CourtChainId {
-  return legacyChainParam(search) ?? walletCourtChain(wallet) ?? storedFallbackChain(storage) ?? 1;
 }
 
 /**
@@ -189,7 +144,7 @@ function routeElements(pages: AppPages): Record<RouteId, ReactNode> {
     tokens: <ChainPage page={pages.Tokens} />,
     convert: <ChainPage page={pages.ConvertPnk} />,
     "not-found": <ChainNotFound />,
-    outside: <NotFound />,
+    outside: <Unprefixed />,
   };
 }
 
@@ -232,8 +187,10 @@ export function createAppRoutes(pages: AppPages) {
     const background = useRef<HTMLDivElement>(null);
     const match = matchPath(location.pathname);
     const pageChain = match.kind === "outside" ? undefined : match.pageChain;
-    // A URL without a court chain stands for the same path on the chain it is shown on.
-    const unprefixedOn = match.kind === "outside" ? unprefixedChain(location.search, walletState, storage) : undefined;
+    // The chain the page is shown on: the one its address names; a URL without a court chain stands for the same path
+    // on the chain unprefixedChain picks.
+    const shownOn = match.kind === "outside" ? unprefixedChain(location.search, walletState, storage) : match.pageChain;
+    const unprefixedOn = match.kind === "outside" ? shownOn : undefined;
     const unprefixed =
       unprefixedOn === undefined ? undefined : matchPath(`/${String(unprefixedOn)}${location.pathname}`);
     const entryId = emailConfirmationEntry();
@@ -250,20 +207,27 @@ export function createAppRoutes(pages: AppPages) {
           ? "invalid-case"
           : match.kind;
     const entry = entryNavigation(remembered, location, action, documentState.first);
-    const navigation = isWalletChange(remembered.wallet, walletState) ? "wallet-change" : entry;
+    // The first decision of a new connection that followed a Connect press; any other connection keeps the kind its
+    // location has.
+    const pressConnection =
+      walletState.kind === "connected" && remembered.wallet?.kind !== "connected" && hasConnectPress(wallet.config);
+    const navigation = isWalletChange(remembered.wallet, walletState)
+      ? "wallet-change"
+      : pressConnection
+        ? "connect"
+        : entry;
     const decision = chainDecision({ route, pageChain, wallet: walletState, navigation });
 
-    const carry = (extra: Record<string, unknown> = {}) => ({
-      ...(isPlainObject(location.state) ? location.state : {}),
-      ...(marksEntry ? { emailConfirmation: entryId } : {}),
-      ...extra,
-    });
-    // Leaving a case for the same number on another chain: the case page says it is another case.
-    const followedFrom = match.kind === "case" ? { followedFrom: pageChain } : {};
+    const mark = marksEntry ? { emailConfirmation: entryId } : {};
+    const carry = () => ({ ...plainState(location.state), ...mark });
+    // The same page on another chain; leaving a case, the case page says the number names another case.
+    const followTo = (chainId: CourtChainId) => {
+      const same = samePageOn(location, chainId);
+      return { to: same.to, state: { ...same.state, ...mark } };
+    };
 
     let replacement: { readonly to: To; readonly state: Record<string, unknown> } | undefined;
-    if (decision.kind === "replace")
-      replacement = { to: onChain(location, match, decision.chainId), state: carry(followedFrom) };
+    if (decision.kind === "replace") replacement = followTo(decision.chainId);
     else if (decision.kind === "unsupported") {
       // The URL stays as it is; only the confirmation link's entry is marked.
       if (marksEntry) {
@@ -289,19 +253,21 @@ export function createAppRoutes(pages: AppPages) {
     const shownPath =
       replacement === undefined && settledWallet && decision.kind !== "unsupported" ? location.pathname : undefined;
 
-    // A URL without a court chain waits for a remembered wallet, since the wallet's chain may be the one it shows.
+    // A URL without a court chain waits for a remembered wallet, since the wallet's chain may be the one it shows; then
+    // its 404 or "Case not found" names the chain it is shown on.
     const inPlace =
-      walletState.kind === "restoring" ? null : route === "invalid-case" && unprefixedOn !== undefined ? (
+      walletState.kind === "restoring" || unprefixedOn === undefined ? null : route === "invalid-case" ? (
         <InvalidCase chainId={unprefixedOn} />
       ) : (
-        <NotFound />
+        <NotFound chainId={unprefixedOn} />
       );
     // react-router renders nothing for a path it matches no route of (see matchPath): the 404 decided above.
     const tree =
       useRoutes(routes, location) ?? (match.kind === "outside" ? inPlace : <NotFound chainId={match.pageChain} />);
 
     useEffect(() => {
-      tracker.commit({ key: location.key, navigation: entry, wallet: walletState, shownPath });
+      tracker.commit({ key: location.key, navigation: entry, wallet: walletState, shownPath, pressConnection });
+      if (pressConnection) consumeConnectPress(wallet.config);
       if (settledWallet && tracker.firstSettledWallet() && walletState.kind === "none")
         writeBootFallbackChain(storage, { ...documentState.boot, historyLoad: documentState.load === "history-move" });
     });
@@ -323,6 +289,7 @@ export function createAppRoutes(pages: AppPages) {
       content = (
         <UnsupportedNetwork
           walletChain={walletState.kind === "connected" ? walletState.chainId : undefined}
+          pageChain={shownOn}
           networkSwitch={switcher}
         />
       );
@@ -340,9 +307,10 @@ export function createAppRoutes(pages: AppPages) {
               pageChain={gate.pageChain}
               walletChain={gate.walletChain}
               networkSwitch={switcher}
-              onClose={() =>
-                void navigate(onChain(location, match, gate.walletChain), { replace: true, state: carry(followedFrom) })
-              }
+              onClose={() => {
+                const { to, state } = followTo(gate.walletChain);
+                void navigate(to, { replace: true, state });
+              }}
               background={route === "case" ? null : background}
             />
           )}

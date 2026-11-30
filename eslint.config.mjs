@@ -160,7 +160,8 @@ const RESTRICTIONS = {
       },
     ],
   },
-  // The app never reloads itself: a chain change shows the page on the new chain in place.
+  // The app never reloads itself: a chain change shows the page on the new chain in place. The one reload is the root
+  // fallback's Reload button, pressed by the user after a crash left nothing else working (ROOT_FALLBACK below).
   reload: {
     syntax: [
       {
@@ -173,7 +174,19 @@ const RESTRICTIONS = {
       },
     ],
   },
+  reactAria: {
+    patterns: [
+      {
+        regex: "^react-aria-components(?:/|$)",
+        caseSensitive: true,
+        message: "Only src/ui imports react-aria-components; other code takes its parts through src/ui/index.ts.",
+      },
+    ],
+  },
 };
+
+/** The file of the root error boundary, whose fallback holds the app's one Reload button. */
+const ROOT_FALLBACK = "src/shell/RootErrorBoundary.tsx";
 
 /** Added in src/core. */
 const CORE_LIBRARIES = {
@@ -204,9 +217,9 @@ const walletRow = (depth) =>
 const dataRow = (depth) =>
   importRow(
     "data",
-    String.raw`@tanstack/react-query$`,
+    String.raw`(?:react|@tanstack/react-query)$`,
     String.raw`(?:(?:core|wallet|runner)/index|env)(?:\.ts)?$`,
-    "src/data imports only core, the wallet layer and the runner (each through its index), src/env.ts and TanStack Query.",
+    "src/data imports only core, the wallet layer and the runner (each through its index), src/env.ts, React and TanStack Query.",
     depth,
   );
 
@@ -222,33 +235,56 @@ const routingRow = (depth) =>
 const uiRow = (depth) =>
   importRow(
     "ui",
-    String.raw`(?:react$|@kleros/ui-components-library(?:/|$))`,
+    String.raw`(?:react$|react-aria-components$|@kleros/ui-components-library(?:/|$))`,
     String.raw`(?:core|safe-content)/index(?:\.ts)?$`,
-    "src/ui imports only core and safe-content (each through its index), React and the UI library.",
+    "src/ui imports only core and safe-content (each through its index), React, react-aria-components and the UI library.",
     depth,
   );
 
 const shellRow = (depth) =>
   importRow(
     "shell",
-    String.raw`(?:react-router$|@sentry/browser(?:/|$))`,
+    String.raw`(?:react|react-router|@sentry/browser(?:/.*)?)$`,
     String.raw`(?:(?:core|ui|safe-content|routing|wallet|data|atlas|widgets)/index|env)(?:\.ts)?$`,
-    "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas and widgets (each through its index), src/env.ts and react-router.",
+    "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas and widgets (each through its index), src/env.ts, React and react-router; the UI library comes through src/ui.",
     depth,
   );
 
+/**
+ * What a file directly in src may import: the packages `packages` matches and the modules of src `modules` matches
+ * (paths from src), written as ./ or /src/ paths; nothing above src.
+ */
+function srcFileRow(packages, modules, message) {
+  return {
+    patterns: [
+      { regex: String.raw`^(?![./])(?!${packages})`, caseSensitive: true, message },
+      { regex: String.raw`^\./(?!${modules})`, caseSensitive: true, message },
+      { regex: String.raw`^\.\./`, caseSensitive: true, message },
+      { regex: String.raw`^/src/(?!${modules})`, caseSensitive: true, message },
+    ],
+  };
+}
+
 /** AppRoutes.tsx puts the pages under routing: routing, ui, the shell and the pages, React and react-router. */
-const APP_ROUTES_MESSAGE =
-  "src/AppRoutes.tsx imports only routing and ui (through their index), the shell, the pages, React and react-router.";
-const APP_ROUTES_MODULES = String.raw`(?:(?:routing|ui)/index(?:\.ts)?$|shell/|pages/)`;
-const APP_ROUTES_ROW = {
-  patterns: [
-    { regex: String.raw`^(?![./])(?!(?:react|react-router)$)`, caseSensitive: true, message: APP_ROUTES_MESSAGE },
-    { regex: String.raw`^\./(?!${APP_ROUTES_MODULES})`, caseSensitive: true, message: APP_ROUTES_MESSAGE },
-    { regex: String.raw`^\.\./`, caseSensitive: true, message: APP_ROUTES_MESSAGE },
-    { regex: String.raw`^/src/(?!${APP_ROUTES_MODULES})`, caseSensitive: true, message: APP_ROUTES_MESSAGE },
-  ],
-};
+const APP_ROUTES_ROW = srcFileRow(
+  String.raw`(?:react|react-router)$`,
+  String.raw`(?:(?:routing|ui)/index(?:\.ts)?$|shell/|pages/)`,
+  "src/AppRoutes.tsx imports only routing and ui (through their index), the shell, the pages, React and react-router.",
+);
+
+/** App.tsx puts the routes under the providers: the wallet and data layers give theirs, so wagmi and TanStack stay there. */
+const APP_ROW = srcFileRow(
+  String.raw`(?:react|react-router)$`,
+  String.raw`(?:(?:data|wallet)/index(?:\.ts)?$|shell/|AppRoutes\.tsx$)`,
+  "src/App.tsx imports only the data and wallet layers (through their index), the shell, AppRoutes.tsx, React and react-router.",
+);
+
+/** main.tsx boots the document: the boot's factories, the stylesheets in their order, and the app. */
+const MAIN_ROW = srcFileRow(
+  String.raw`(?:react|react-dom/client|@kleros/ui-components-library/style\.css)$`,
+  String.raw`(?:(?:data|wallet)/index(?:\.ts)?$|shell/|App\.tsx$|env(?:\.ts)?$|index\.css$)`,
+  "src/main.tsx imports only App.tsx, the shell, the data and wallet layers (through their index), src/env.ts, the UI library's style.css, index.css, React and React DOM.",
+);
 
 /** How many folders below a directory with an import row a file can sit and still get the row of its own depth. */
 const NESTING = 2;
@@ -282,11 +318,13 @@ const SCOPES = [
   ...directoryScopes("data", ["dataIndex"], dataRow),
   ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
   ...directoryScopes("shell", ["reactRouter"], shellRow),
-  ...directoryScopes("ui", [], uiRow),
+  ...directoryScopes("ui", ["reactAria"], uiRow),
   { files: ["src/env.ts"], lifts: ["importMetaEnv"] },
   { files: ["src/shell/sentry.ts"], lifts: ["sentry", "reactRouter"], adds: [shellRow(0)] },
+  { files: [ROOT_FALLBACK], lifts: ["reload", "reactRouter"], adds: [shellRow(0)] },
   { files: ["src/AppRoutes.tsx"], lifts: ["reactRouter"], adds: [APP_ROUTES_ROW] },
-  { files: ["src/App.tsx"], lifts: ["reactRouter"] },
+  { files: ["src/App.tsx"], lifts: ["reactRouter"], adds: [APP_ROW] },
+  { files: ["src/main.tsx"], lifts: [], adds: [MAIN_ROW] },
   ...["atlas", "widgets", "pages"].map((directory) => ({ files: [`src/${directory}/**`], lifts: ["reactRouter"] })),
 ];
 

@@ -103,7 +103,7 @@ const CASES: readonly RuleCase[] = [
     allowedAt: ["src/pages/case/Votes.tsx"],
   },
   {
-    name: "src/data imports only core, the wallet layer, the runner, src/env.ts and TanStack Query",
+    name: "src/data imports only core, the wallet layer, the runner, src/env.ts, React and TanStack Query",
     fixture: "data-imports",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
     at: "src/data/sends/stake.ts",
@@ -147,7 +147,7 @@ const CASES: readonly RuleCase[] = [
     allowedAt: ["src/pages/case/Votes.tsx"],
   },
   {
-    name: "src/ui imports only core, safe-content, React and the UI library",
+    name: "src/ui imports only core, safe-content, React, react-aria-components and the UI library",
     fixture: "ui-imports",
     // react-router is reported twice: by the ui row and by the rule that keeps react-router to its own folders.
     reports: [
@@ -156,16 +156,30 @@ const CASES: readonly RuleCase[] = [
       "no-restricted-imports",
       "no-restricted-imports",
       "no-restricted-syntax",
+      "no-restricted-imports",
     ],
-    at: "src/ui/forms/Field.tsx",
+    at: "src/ui/SwitchButtons/SwitchButtons.tsx",
     allowedAt: ["src/pages/case/Votes.tsx"],
   },
   {
-    name: "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas, widgets, src/env.ts and react-router",
+    name: "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas, widgets, src/env.ts, React and react-router",
     fixture: "shell-imports",
-    reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
+    reports: [
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-syntax",
+      "no-restricted-imports",
+    ],
     at: "src/shell/frame/Header.tsx",
-    allowedAt: ["src/main.tsx"],
+    allowedAt: ["src/pages/case/Votes.tsx"],
+  },
+  {
+    name: "only src/ui imports react-aria-components",
+    fixture: "react-aria",
+    reports: ["no-restricted-imports", "no-restricted-syntax"],
+    at: "src/pages/case/Votes.tsx",
+    allowedAt: ["src/ui/HeaderPopover.tsx", "src/ui/HeaderPopover/HeaderPopover.tsx"],
   },
   {
     name: "react-router only in routing, the shell, atlas, widgets, the pages, AppRoutes.tsx and App.tsx",
@@ -183,11 +197,11 @@ const CASES: readonly RuleCase[] = [
     ],
   },
   {
-    name: "shipped code never reloads the page",
+    name: "shipped code never reloads the page, but for the root fallback's Reload button",
     fixture: "reload",
     reports: ["no-restricted-syntax", "no-restricted-syntax", "no-restricted-syntax", "no-restricted-syntax"],
     at: "src/routing/AppRouting.tsx",
-    allowedAt: [],
+    allowedAt: ["src/shell/RootErrorBoundary.tsx"],
   },
   {
     name: "no value is typed any",
@@ -367,6 +381,67 @@ describe("lint rules of the import table", () => {
     ]);
     // The same lines elsewhere in src are not held to this row.
     expect(await reportedFor('export { createServices } from "./data/index.ts";\n', "src/main.tsx")).toEqual([]);
+  });
+
+  it("holds every other file of src/shell to the no-reload rule, and the root fallback to the shell row", async () => {
+    const reloads = ["no-restricted-syntax", "no-restricted-syntax", "no-restricted-syntax", "no-restricted-syntax"];
+    expect(await reported("reload.fail.ts", "src/shell/Header.tsx")).toEqual(reloads);
+    expect(await reported("reload.fail.ts", "src/shell/frame/Frame.tsx")).toEqual(reloads);
+    expect(await reportedFor('export { useAccount } from "wagmi";\n', "src/shell/RootErrorBoundary.tsx")).toEqual([
+      "no-restricted-imports",
+    ]);
+  });
+
+  it("reports react-aria-components in src/routing, by its row and by the rule that keeps it to src/ui", async () => {
+    expect(
+      await reportedFor('export { Popover } from "react-aria-components";\n', "src/routing/AppRouting.tsx"),
+    ).toEqual(["no-restricted-imports", "no-restricted-imports"]);
+  });
+
+  // Inline, as the AppRoutes.tsx row: a fixture file's paths, written from src/, would not resolve where fixtures live.
+  it("holds src/App.tsx to the data and wallet layers, the shell, AppRoutes.tsx, React and react-router", async () => {
+    const at = "src/App.tsx";
+    for (const line of [
+      'export { createQueryClient } from "./data/index.ts";',
+      'export { readOnlyWallet } from "./wallet/index.ts";',
+      'export { boot } from "./shell/boot.ts";',
+      'export { AppRoutes } from "./AppRoutes.tsx";',
+      'export { StrictMode } from "react";',
+      'export { BrowserRouter } from "react-router";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual([]);
+    for (const line of [
+      'export { WagmiProvider } from "wagmi";',
+      'export { QueryClientProvider } from "@tanstack/react-query";',
+      'export { chainName } from "./core/index.ts";',
+      'export { paths } from "./routing/index.ts";',
+      'export { env } from "./env.ts";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toContain("no-restricted-imports");
+  });
+
+  it("holds src/main.tsx to App.tsx, the shell, the data and wallet layers, the settings, the stylesheets, React and React DOM", async () => {
+    const at = "src/main.tsx";
+    for (const line of [
+      'export { App } from "./App.tsx";',
+      'export { boot } from "./shell/boot.ts";',
+      'export { createWallet } from "./wallet/index.ts";',
+      'export { browserStorage } from "./data/index.ts";',
+      'export { env } from "./env.ts";',
+      'import "@kleros/ui-components-library/style.css";',
+      'import "./index.css";',
+      'export { StrictMode } from "react";',
+      'export { createRoot } from "react-dom/client";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual([]);
+    for (const line of [
+      'export { useAccount } from "wagmi";',
+      'export { QueryClient } from "@tanstack/react-query";',
+      'export { paths } from "./routing/index.ts";',
+      'export { AppRoutes } from "./AppRoutes.tsx";',
+      'import "@kleros/ui-components-library/theme.css";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toContain("no-restricted-imports");
   });
 
   it("uses every fixture file", () => {

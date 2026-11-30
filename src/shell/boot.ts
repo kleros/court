@@ -1,14 +1,25 @@
 import { courtChainIds } from "../core/index.ts";
 import { captureEmailConfirmation } from "../routing/index.ts";
+import { retireServiceWorkers } from "./serviceWorkers.ts";
+import type { Theme } from "./theme.ts";
+
+/** What the wallet needs of the theme store: the theme, and each change of it. */
+interface ThemeSource {
+  get(): Theme;
+  subscribe(listener: () => void): () => void;
+}
 
 /** What the document creates once boot's guards passed, and how it renders them. */
-interface BootFactories<W, Q> {
+interface BootFactories<T extends ThemeSource, W extends { setThemeMode(mode: Theme): void }, Q> {
+  readonly initSentry: () => void;
   readonly browserStorage: () => Storage | undefined;
-  readonly createWallet: (origin: string) => W;
+  readonly createTheme: (storage: Storage | undefined) => T;
+  /** The wallet, its AppKit window in the theme the page opened in. */
+  readonly createWallet: (origin: string, themeMode: Theme) => W;
   readonly createQueryClient: () => Q;
   readonly render: (
     root: HTMLElement,
-    app: { readonly wallet: W; readonly storage: Storage | undefined; readonly queryClient: Q },
+    app: { readonly theme: T; readonly wallet: W; readonly storage: Storage | undefined; readonly queryClient: Q },
   ) => void;
 }
 
@@ -38,11 +49,16 @@ function plainChainSegment(win: Window): void {
 
 /**
  * The document's boot, in steps: (1) the framed guard, (2) the email confirmation capture, (3) the chain segment
- * rewrite, each in its own try/catch, then storage, the wallet, the QueryClient and the render, once each. A framed
- * page shows only a link that opens Court in a new tab; a confirmation link that cannot be taken out of the address bar
- * shows a plain message. Either stops the boot before the wallet, any request or React starts.
+ * rewrite, (4) Sentry, (5) the retirement of Court's old service workers, then the boot's storage object, (6) the theme
+ * store over it, then the wallet, the QueryClient and the render, once each. A framed page shows only a link that opens
+ * Court in a new tab; a confirmation link that cannot be taken out of the address bar shows a plain message. Either
+ * stops the boot before Sentry, the wallet, any request or React starts. Steps 3 to 6 each fail alone: the app starts
+ * without what failed.
  */
-export function boot<W, Q>(win: Window, factories: BootFactories<W, Q>): void {
+export function boot<T extends ThemeSource, W extends { setThemeMode(mode: Theme): void }, Q>(
+  win: Window,
+  factories: BootFactories<T, W, Q>,
+): void {
   const root = win.document.getElementById("root");
   if (root === null) throw new Error("#root is missing from index.html");
 
@@ -71,8 +87,26 @@ export function boot<W, Q>(win: Window, factories: BootFactories<W, Q>): void {
     // The URL stays as it is; the router reads it as written.
   }
 
+  try {
+    factories.initSentry();
+  } catch {
+    // The app runs without error reports.
+  }
+
+  retireServiceWorkers(win);
+
   const storage = factories.browserStorage();
-  const wallet = factories.createWallet(win.location.origin);
+  let theme: T;
+  try {
+    theme = factories.createTheme(storage);
+  } catch {
+    // The theme then holds for this page only.
+    theme = factories.createTheme(undefined);
+  }
+  const wallet = factories.createWallet(win.location.origin, theme.get());
+  theme.subscribe(() => {
+    wallet.setThemeMode(theme.get());
+  });
   const queryClient = factories.createQueryClient();
-  factories.render(root, { wallet, storage, queryClient });
+  factories.render(root, { theme, wallet, storage, queryClient });
 }

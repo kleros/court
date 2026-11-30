@@ -81,12 +81,13 @@ describe("the headers plugin in a real build", { timeout: 120_000 }, () => {
       const without = buildAppCsp({});
 
       it("set with a user and password: its origin is in the policy, its user, password and keys nowhere", async () => {
+        // Word-character keys and a number as the last path segment: the value also has the form of a Sentry DSN.
         const built = await buildWith({
-          [name]: `https://KEY-0001:KEY-0006@${origin.slice(8)}:8443/v3/KEY-0002?k=KEY-0003#KEY-0004`,
+          [name]: `https://KEY0001:KEY0006@${origin.slice(8)}:8443/v3/KEY-0002/42?k=KEY-0003#KEY-0004`,
         });
         expect(built.error).toBeUndefined();
         expect(policyOf(built)).toContain(` ${origin}:8443`);
-        expect(built.headers).not.toContain("KEY-");
+        expect(built.headers).not.toContain("KEY");
         expect(built.headers).not.toContain("@");
       });
 
@@ -113,6 +114,40 @@ describe("the headers plugin in a real build", { timeout: 120_000 }, () => {
       }
     });
   }
+
+  describe("REACT_APP_SENTRY_ENDPOINT", () => {
+    const name = "REACT_APP_SENTRY_ENDPOINT";
+    const ingest = "https://o1.ingest.sentry.invalid";
+    const without = buildAppCsp({});
+
+    it("set to a DSN: the ingest origin is in the policy, the public key nowhere", async () => {
+      const dsn = "https://KEY0020@o1.ingest.sentry.invalid/4242";
+      const built = await buildWith({ [name]: dsn });
+      expect(built.error).toBeUndefined();
+      expect(policyOf(built)).toBe(buildAppCsp({ [name]: dsn }));
+      expect(policyOf(built)).toContain(` ${ingest}`);
+      expect(built.headers).not.toContain("KEY");
+      expect(built.headers).not.toContain("@");
+    });
+
+    it("absent: the policy is the one without it", async () => {
+      const built = await buildWith({});
+      expect(policyOf(built)).toBe(without);
+    });
+
+    for (const [kind, value] of [
+      ["not a URL", "KEY-0021 not a url"],
+      ["an https URL that is no DSN", "https://sentry.invalid/KEY-0021"],
+    ] as const) {
+      it(`${kind}: the build fails naming it, never its value`, async () => {
+        const built = await buildWith({ [name]: value });
+        expect(built.headers).toBeUndefined();
+        expect(built.error).toContain(name);
+        expect(built.error).not.toContain("KEY-");
+        expect(built.error).not.toContain("sentry.invalid");
+      });
+    }
+  });
 
   it("fails the build when public/_headers has no placeholder", async () => {
     const built = await buildWith({}, "/*\n  X-Frame-Options: DENY\n");

@@ -1,10 +1,11 @@
 import { WagmiAdapter } from "@reown/appkit-adapter-wagmi";
 import { gnosis, gnosisChiado, mainnet, sepolia, type AppKitNetwork } from "@reown/appkit/networks";
-// The React entry, though no AppKit hook is used: it gives <appkit-button> its JSX type.
+// The React entry, as Reown documents it for a React app; the app uses no AppKit hook or element.
 import { createAppKit, type AppKit } from "@reown/appkit/react";
 import { createConfig, custom, http, type Config, type Transport } from "wagmi";
 import { chainName, explorerBaseUrl } from "../core/index.ts";
 import { env } from "../env.ts";
+import { markingConnectPresses } from "./connectPress.ts";
 
 /**
  * Gnosis with the name, currency and block explorer Court shows for it. A wallet that lacks the chain is asked to add it
@@ -41,12 +42,23 @@ export interface WalletConnect {
   hasEmbeddedWallet(): Promise<boolean>;
 }
 
+export type ThemeMode = "light" | "dark";
+
 export interface Wallet {
   readonly config: Config;
   /** False without a Reown project id: the app can read, but nothing can connect. */
   readonly canConnect: boolean;
   readonly connect: WalletConnect;
+  /** Puts AppKit's window in the page's theme; does nothing where there is no AppKit. */
+  readonly setThemeMode: (mode: ThemeMode) => void;
 }
+
+/**
+ * The UI library's sans-serif stack (its --font-sans), which the page uses: AppKit's window takes the same. Naming a
+ * family also stops AppKit preloading its own fonts from another origin.
+ */
+const FONT_FAMILY =
+  'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"';
 
 function transport(url: string | undefined): Transport {
   if (url !== undefined) return http(url);
@@ -80,7 +92,7 @@ export function readOnlyWallet(): Wallet {
     multiInjectedProviderDiscovery: false,
     ssr: false,
   });
-  return { config, canConnect: false, connect: READ_ONLY_CONNECT };
+  return { config, canConnect: false, connect: READ_ONLY_CONNECT, setThemeMode: () => undefined };
 }
 
 /** AppKit's embedded (custodial) wallet: the connector with id or type AUTH. */
@@ -111,11 +123,11 @@ function appKitConnect(appKit: AppKit): WalletConnect {
 }
 
 /**
- * Reown AppKit with its wagmi adapter, set up as Reown documents it, with every wallet AppKit offers. Called once per
- * document: AppKit's React entry keeps the first AppKit it creates, so a second call would pair a new wagmi config with
- * the first modal.
+ * Reown AppKit with its wagmi adapter, set up as Reown documents it, with every wallet AppKit offers, its window in
+ * `themeMode` (the page's theme). Called once per document: AppKit's React entry keeps the first AppKit it creates, so
+ * a second call would pair a new wagmi config with the first modal.
  */
-export function createWallet(origin: string): Wallet {
+export function createWallet(origin: string, themeMode: ThemeMode): Wallet {
   const projectId = env.walletConnectProjectId;
   if (projectId === undefined) return readOnlyWallet();
   const adapter = new WagmiAdapter({ projectId, networks, customRpcUrls, transports: walletTransports(), ssr: false });
@@ -135,8 +147,15 @@ export function createWallet(origin: string): Wallet {
     // Every optional feature off. Settings made on the Reown dashboard take precedence over these (an unset swaps or
     // onramp takes the dashboard's), so they must stay off there too.
     features: { analytics: false, email: false, socials: [], swaps: false, onramp: false },
-    // The page's font. Naming a family also stops AppKit preloading its own fonts from another origin.
-    themeVariables: { "--w3m-font-family": '"Open Sans", system-ui, sans-serif' },
+    themeMode,
+    themeVariables: { "--w3m-font-family": FONT_FAMILY },
   });
-  return { config: adapter.wagmiConfig, canConnect: true, connect: appKitConnect(appKit) };
+  return {
+    config: adapter.wagmiConfig,
+    canConnect: true,
+    connect: markingConnectPresses(adapter.wagmiConfig, appKitConnect(appKit)),
+    setThemeMode: (mode) => {
+      appKit.setThemeMode(mode);
+    },
+  };
 }

@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chainName, explorerBaseUrl } from "../core/index.ts";
 import { stubTestEnv, TEST_ENV } from "../test/env.ts";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import { rpcKind } from "../test/wallet/appKitFixtures.ts";
+import { hasConnectPress } from "./connectPress.ts";
 import { createWallet, readOnlyWallet, walletTransports } from "./setup.ts";
 
 // AppKit itself is replaced (createAppKit only, from the entry setup imports); the wagmi adapter is the real one, so the
@@ -17,6 +19,8 @@ const appKit = vi.hoisted(() => {
     calls: [] as string[],
     /** A method that throws. */
     failing: undefined as "ready" | "switchNetwork" | "open" | undefined,
+    /** Every theme mode AppKit was set to after its creation. */
+    themeModes: [] as string[],
   };
   const call = (name: "ready" | "switchNetwork" | "open", detail = "") => {
     state.calls.push(detail === "" ? name : `${name} ${detail}`);
@@ -27,6 +31,9 @@ const appKit = vi.hoisted(() => {
     getConnectors: () => state.connectors,
     switchNetwork: (network: { readonly id: number }) => call("switchNetwork", String(network.id)),
     open: (options: { readonly view: string }) => call("open", options.view),
+    setThemeMode: (mode: string) => {
+      state.themeModes.push(mode);
+    },
   };
   return { state, instance };
 });
@@ -74,11 +81,12 @@ afterEach(() => {
   appKit.state.connectors = [];
   appKit.state.calls = [];
   appKit.state.failing = undefined;
+  appKit.state.themeModes = [];
 });
 
 describe("createWallet with a Reown project id", () => {
   it("hands AppKit the wagmi adapter whose config the app gets, Court's four networks, and no wallet list", () => {
-    const wallet = createWallet("https://court.invalid");
+    const wallet = createWallet("https://court.invalid", "light");
     const [options] = appKit.state.options;
     expect(wallet.canConnect).toBe(true);
     expect(options?.projectId).toBe(TEST_ENV.REACT_APP_WALLETCONNECT_PROJECT_ID);
@@ -94,22 +102,36 @@ describe("createWallet with a Reown project id", () => {
   });
 
   it("keeps every optional feature off and lets the app show a wallet on another chain", () => {
-    createWallet("https://court.invalid");
+    createWallet("https://court.invalid", "light");
     const [options] = appKit.state.options;
     expect(options?.features).toEqual({ analytics: false, email: false, socials: [], swaps: false, onramp: false });
     expect(options?.allowUnsupportedChain).toBe(true);
   });
 
-  it("gives the modal the page's font and nothing else of the theme, and no default network", () => {
-    createWallet("https://court.invalid");
+  it("gives the modal the UI library's sans-serif stack, the page's font, and no default network", () => {
+    createWallet("https://court.invalid", "light");
     const [options] = appKit.state.options;
-    expect(options?.themeVariables).toEqual({ "--w3m-font-family": '"Open Sans", system-ui, sans-serif' });
-    expect(options).not.toHaveProperty("themeMode");
+    const libraryCss = readFileSync("node_modules/@kleros/ui-components-library/dist/assets/index.css", "utf8");
+    const librarySans = /--font-sans:([^;}]+)/.exec(libraryCss)?.[1];
+    expect(librarySans).toBeDefined();
+    const stack = (value: string | undefined) => value?.split(",").map((family) => family.trim());
+    expect(stack((options?.themeVariables as Record<string, string>)["--w3m-font-family"])).toEqual(stack(librarySans));
+    expect(Object.keys(options?.themeVariables ?? {})).toEqual(["--w3m-font-family"]);
     expect(options).not.toHaveProperty("defaultNetwork");
   });
 
+  for (const mode of ["light", "dark"] as const) {
+    it(`opens the modal in the page's theme, ${mode}, and follows each later change`, () => {
+      const wallet = createWallet("https://court.invalid", mode);
+      expect(appKit.state.options[0]?.themeMode).toBe(mode);
+      expect(appKit.state.themeModes).toEqual([]);
+      wallet.setThemeMode(mode === "light" ? "dark" : "light");
+      expect(appKit.state.themeModes).toEqual([mode === "light" ? "dark" : "light"]);
+    });
+  }
+
   it("describes the app with the page's origin", () => {
-    createWallet("https://court.invalid");
+    createWallet("https://court.invalid", "light");
     expect(appKit.state.options[0]?.metadata).toEqual({
       name: "Kleros Court",
       description: "Kleros Court",
@@ -120,7 +142,7 @@ describe("createWallet with a Reown project id", () => {
 
   it("names Gnosis, its currency and its block explorer as Court shows them, for AppKit, wagmi and the read-only config", () => {
     expect(COURT_GNOSIS.name).toBe(chainName(100));
-    const wallet = createWallet("https://court.invalid");
+    const wallet = createWallet("https://court.invalid", "light");
     const networks = appKit.state.options[0]?.networks as readonly ChainView[];
     expect(gnosisAsShown(networks.find((network) => network.id === 100))).toEqual(COURT_GNOSIS);
     expect(gnosisAsShown(wallet.config.chains.find((chain) => chain.id === 100))).toEqual(COURT_GNOSIS);
@@ -128,7 +150,7 @@ describe("createWallet with a Reown project id", () => {
   });
 
   it("gives AppKit and the wagmi adapter Gnosis's own public RPC as its first RPC, and no other chain a custom one", () => {
-    const wallet = createWallet("https://court.invalid");
+    const wallet = createWallet("https://court.invalid", "light");
     const custom = appKit.state.options[0]?.customRpcUrls as
       Record<string, readonly { readonly url: string }[]> | undefined;
     expect(
@@ -162,7 +184,7 @@ describe("createWallet with a Reown project id", () => {
   });
 
   it("keeps the configured Gnosis transport first and Reown second", () => {
-    const { transport } = createWallet("https://court.invalid").config.getClient({ chainId: 100 });
+    const { transport } = createWallet("https://court.invalid", "light").config.getClient({ chainId: 100 });
     const transports = (
       transport as { readonly transports?: readonly { readonly value?: { readonly url?: string } }[] }
     ).transports;
@@ -181,7 +203,7 @@ describe("createWallet with a Reown project id", () => {
     stubTestEnv({ REACT_APP_WEB3_FALLBACK_CHIADO_HTTPS_URL: "" });
     vi.resetModules();
     const setup = await import("./setup.ts");
-    const client = setup.createWallet("https://court.invalid").config.getClient({ chainId: 10200 });
+    const client = setup.createWallet("https://court.invalid", "light").config.getClient({ chainId: 10200 });
     await expect(client.request({ method: "eth_blockNumber" })).rejects.toThrow("No RPC is configured for this chain.");
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -193,7 +215,7 @@ describe("Connect", () => {
       { id: "injected", type: "INJECTED" },
       { id: "AUTH", type: "AUTH" },
     ];
-    const { connect } = createWallet("https://court.invalid");
+    const { connect } = createWallet("https://court.invalid", "light");
     await expect(connect.hasEmbeddedWallet()).resolves.toBe(true);
     await expect(connect.open(100)).resolves.toEqual({ ok: false, reason: "embedded-wallet" });
     expect(appKit.state.calls).toEqual(["ready", "ready"]);
@@ -205,31 +227,32 @@ describe("Connect", () => {
   ]) {
     it(`counts a connector with id AUTH, or of type auth in any letter case, as the embedded wallet: ${connector.id} of type ${connector.type}`, async () => {
       appKit.state.connectors = [connector];
-      await expect(createWallet("https://court.invalid").connect.hasEmbeddedWallet()).resolves.toBe(true);
+      await expect(createWallet("https://court.invalid", "light").connect.hasEmbeddedWallet()).resolves.toBe(true);
     });
   }
 
-  it("without one, makes the page's chain AppKit's network, then opens the Connect view", async () => {
+  it("without one, makes the page's chain AppKit's network, then opens the Connect view, marked as a Connect press", async () => {
     appKit.state.connectors = [{ id: "injected", type: "INJECTED" }];
-    const { connect } = createWallet("https://court.invalid");
+    const { config, connect } = createWallet("https://court.invalid", "light");
+    expect(hasConnectPress(config)).toBe(false);
     await expect(connect.open(100)).resolves.toEqual({ ok: true });
     expect(appKit.state.calls).toEqual(["ready", "switchNetwork 100", "open Connect"]);
+    expect(hasConnectPress(config)).toBe(true);
   });
 
   it("for a chain that is not one of Court's, or no chain, only opens the Connect view", async () => {
-    const { connect } = createWallet("https://court.invalid");
+    const { connect } = createWallet("https://court.invalid", "light");
     await expect(connect.open(137)).resolves.toEqual({ ok: true });
     await expect(connect.open()).resolves.toEqual({ ok: true });
     expect(appKit.state.calls).toEqual(["ready", "open Connect", "ready", "open Connect"]);
   });
 
   for (const failing of ["ready", "switchNetwork", "open"] as const) {
-    it(`answers failed when AppKit's ${failing} throws`, async () => {
+    it(`answers failed when AppKit's ${failing} throws, leaving no Connect press marked`, async () => {
       appKit.state.failing = failing;
-      await expect(createWallet("https://court.invalid").connect.open(1)).resolves.toEqual({
-        ok: false,
-        reason: "failed",
-      });
+      const { config, connect } = createWallet("https://court.invalid", "light");
+      await expect(connect.open(1)).resolves.toEqual({ ok: false, reason: "failed" });
+      expect(hasConnectPress(config)).toBe(false);
     });
   }
 });
