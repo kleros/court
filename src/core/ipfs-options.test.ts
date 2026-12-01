@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchFile, isFileTooLarge, MAX_FILE_BYTES } from "./ipfs.ts";
+import { fetchConfirmedFile, isFileTooLarge, MAX_FILE_BYTES } from "./ipfs.ts";
 
-// fetchFile's opt-in limits for one caller (core/evidence.ts): `maxBytes` caps a successful body
-// (a declared length over it refused before reading, the stream cancelled at it); a refused answer keeps the general
-// MAX_FILE_BYTES cap; `signal` reaches fetch. Without options nothing changes (ipfs.test.ts, ipfs-size.test.ts).
+// fetchConfirmedFile's opt-in limits: `maxBytes` caps a successful body (a declared length over it refused before
+// reading, the stream cancelled at it); a refused answer keeps the general MAX_FILE_BYTES cap; `signal` reaches fetch.
+// Without them the GET is fetchFile's (ipfs.test.ts, ipfs-size.test.ts). Each body is judged valid: one GET per call.
 
 const LIMIT = 65_536;
 
@@ -29,13 +29,17 @@ function serve(response: () => Response) {
   return fetch;
 }
 
+/** One GET with `options`, its body judged valid: the downloaded file. */
+const fetchOne = (options: { maxBytes?: number; signal?: AbortSignal }) =>
+  fetchConfirmedFile("u", options, (file) => ({ value: file, invalid: false }));
+
 async function rejection(promise: Promise<unknown>): Promise<Error> {
   try {
     await promise;
   } catch (error) {
     return error as Error;
   }
-  throw new Error("fetchFile resolved");
+  throw new Error("the call resolved");
 }
 
 afterEach(() => {
@@ -43,11 +47,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("fetchFile options", () => {
+describe("fetchConfirmedFile options", () => {
   it("maxBytes caps a 2xx body: the size error names that cap, is final, and the stream stops near it", async () => {
     const { body, counter } = lazy(MAX_FILE_BYTES);
     serve(() => new Response(body, { status: 200 }));
-    const error = await rejection(fetchFile("u", { maxBytes: LIMIT }));
+    const error = await rejection(fetchOne({ maxBytes: LIMIT }));
     expect(error.message).toBe(`File larger than ${LIMIT} bytes`);
     expect(isFileTooLarge(error)).toBe(true);
     expect(counter.pulled).toBeLessThanOrEqual(LIMIT + 4096 * 2);
@@ -55,13 +59,13 @@ describe("fetchFile options", () => {
 
   it("maxBytes lets a 2xx body of exactly that many bytes through", async () => {
     serve(() => new Response(`"${"a".repeat(LIMIT - 2)}"`));
-    expect((await fetchFile("u", { maxBytes: LIMIT })).data).toHaveLength(LIMIT - 2);
+    expect((await fetchOne({ maxBytes: LIMIT })).data).toHaveLength(LIMIT - 2);
   });
 
   it("a 2xx answer declaring a length above maxBytes is refused before any byte is read", async () => {
     const { body, counter } = lazy(LIMIT + 1);
     serve(() => new Response(body, { status: 200, headers: { "Content-Length": String(LIMIT + 1) } }));
-    const error = await rejection(fetchFile("u", { maxBytes: LIMIT }));
+    const error = await rejection(fetchOne({ maxBytes: LIMIT }));
     expect(error.message).toBe(`File larger than ${LIMIT} bytes`);
     expect(isFileTooLarge(error)).toBe(true);
     expect(counter.pulled).toBeLessThanOrEqual(4096);
@@ -69,7 +73,7 @@ describe("fetchFile options", () => {
 
   it("a refused answer keeps the general cap: a 404 body above maxBytes is a status error, not a size error", async () => {
     serve(() => new Response("x".repeat(LIMIT * 2), { status: 404 }));
-    const error = await rejection(fetchFile("u", { maxBytes: LIMIT }));
+    const error = await rejection(fetchOne({ maxBytes: LIMIT }));
     expect(error.message).toBe("Request failed with status code 404");
     expect(isFileTooLarge(error)).toBe(false);
   });
@@ -77,7 +81,7 @@ describe("fetchFile options", () => {
   it("passes the signal to fetch with axios's Accept header", async () => {
     const fetch = serve(() => Response.json({ ok: true }));
     const { signal } = new AbortController();
-    await fetchFile("u", { maxBytes: LIMIT, signal });
+    await fetchOne({ maxBytes: LIMIT, signal });
     expect(fetch).toHaveBeenCalledWith("u", { headers: { Accept: "application/json, text/plain, */*" }, signal });
   });
 });

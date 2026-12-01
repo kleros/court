@@ -717,11 +717,11 @@ describe("loadCaseFile: the load steps", () => {
     });
   });
 
-  it("retries a null body, then gives the tamper notice; a ruling options value not an object gives it at once", async () => {
+  it("a null body or a ruling options value not an object gives the tamper notice after the file and its second download", async () => {
     for (const [body, fallback, files] of [
-      [null, "retry-window", 24],
-      [{ title: "T", rulingOptions: "Yes,No" }, "schema", 1],
-      [{ title: "T", rulingOptions: 2 }, "schema", 1],
+      [null, "schema", 2],
+      [{ title: "T", rulingOptions: "Yes,No" }, "schema", 2],
+      [{ title: "T", rulingOptions: 2 }, "schema", 2],
     ] as const) {
       const { config, http, session } = world({ files: { [gateway(CREATION_URI)]: { body } } });
       const result = await loadCaseFile(config, session, request());
@@ -730,7 +730,7 @@ describe("loadCaseFile: the load steps", () => {
     }
   });
 
-  it("a ruling options value that is truthy and not an object gives the schema fallback after one file request", async () => {
+  it("a ruling options value that is truthy and not an object gives the schema fallback after the file and its second download", async () => {
     for (const rulingOptions of ["Yes/No", 5, true]) {
       const body = { title: "T", rulingOptions };
       for (const [logs, context, status, services] of [
@@ -747,7 +747,7 @@ describe("loadCaseFile: the load steps", () => {
           caseFile: { title: TAMPER_NOTICE_TITLE },
           uri: CREATION_URI,
         });
-        expect(http.files).toHaveLength(1);
+        expect(http.files).toHaveLength(2);
         expect(http.service).toHaveLength(services);
         expect(clock.now()).toBe(0);
       }
@@ -761,7 +761,8 @@ describe("loadCaseFile: the load steps", () => {
     const result = await loadCaseFile(config, session, request({ ruled: true }));
     expect(result).toMatchObject({ status: "verified", fallback: "schema", caseFile: { title: TAMPER_NOTICE_TITLE } });
     expect(result.script).toBeUndefined();
-    expect(http.files).toHaveLength(1);
+    // The file and its second download (D-58).
+    expect(http.files).toHaveLength(2);
     expect(clock.now()).toBe(0);
     expect(storage.items.size).toBe(0);
   });
@@ -927,7 +928,7 @@ describe("loadCaseFile and finishCaseFile: boundary schema (T01#0)", () => {
     expect(finishCaseFile(cloned)).toMatchObject({ fallback: "schema", caseFile: { title: TAMPER_NOTICE_TITLE } });
   });
 
-  it("loads a file whose ruling options hold such a value as the flagged fallback at once: one file request", async () => {
+  it("loads a file whose ruling options hold such a value as the flagged fallback at once: the file and its second download", async () => {
     const body = { title: "T", rulingOptions: { titles: [{ toString: 1 }] } };
     const { clock, config, http, session } = world({ files: { [gateway(CREATION_URI)]: { body } } });
     expect(await loadCaseFile(config, session, request())).toMatchObject({
@@ -936,7 +937,7 @@ describe("loadCaseFile and finishCaseFile: boundary schema (T01#0)", () => {
       problems: [{ field: "rulingOptions.titles", problem: "not a list of strings" }],
       caseFile: { title: TAMPER_NOTICE_TITLE },
     });
-    expect(http.files).toHaveLength(1);
+    expect(http.files).toHaveLength(2);
     expect(clock.now()).toBe(0);
   });
 });
@@ -1005,6 +1006,7 @@ describe("loadCaseFile: cache (T10#0, T16#5)", () => {
     const variants = [
       { ...entry, arbitrated: OTHER },
       { ...entry, file: { title: { text: "T" } } },
+      { ...entry, file: null },
       { ...entry, file: { title: "T", dynamicScriptURI: `/ipfs/${SCRIPT_CID}` } },
       { ...entry, status: "mismatch" },
       { ...entry, metaEvidence: { ...(entry.metaEvidence as object), blockNumber: "999" } },

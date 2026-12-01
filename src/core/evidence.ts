@@ -13,7 +13,7 @@ import {
 import type { CourtChainId } from "./chains.ts";
 import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
 import type { Dispute } from "./dispute.ts";
-import { fetchFileText, isContentAddressed, isFileTooLarge, parseJsonLikeAxios, toHttpUrl } from "./ipfs.ts";
+import { fetchConfirmedFile, isContentAddressed, isFileTooLarge, parseJsonLikeAxios, toHttpUrl } from "./ipfs.ts";
 import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
 
 /**
@@ -31,8 +31,14 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * whose gateway URL is, is not-content-addressed and never fetched; a content-addressed file is fetched once per page
  * per gateway URL, for at most EVIDENCE_FILE_TIMEOUT_MS including the body, and is loaded, too-large (a 200-range
  * answer over EVIDENCE_FILE_MAX_BYTES), not-json, invalid (not an evidence object the court's card can show) or failed
- * (the previous app's error text; EVIDENCE_STOPPED_ERROR when its page load stopped first, below). Items settle one by
- * one (`onItem`), so no file holds the others. A loaded item keeps only the card's fields (EvidenceCardFields).
+ * (the previous app's error text; EVIDENCE_STOPPED_ERROR when its page load stopped first, below). A not-json or
+ * invalid body is downloaded once more in the same queue slot and time limit before it counts (D-58, core/ipfs.ts
+ * fetchConfirmedFile): a body that passes loads; the same bytes, when neither answer declares a Content-Length larger
+ * than the bytes it delivered, take the second download's state (its own charset can change it); different bytes or an
+ * answer declaring more bytes than it delivered fail (`Network Error`), a failed second download fails with its own
+ * error text, and a 200-range second download over EVIDENCE_FILE_MAX_BYTES, declared or delivered, is too-large.
+ * Items settle one by one (`onItem`), so no file holds the others. A loaded item keeps only the card's fields
+ * (EvidenceCardFields).
  *
  * One page at a time per CourtConfig object: the page loads and reloads of a config share one queue of
  * EVIDENCE_GETS_IN_FLIGHT GETs, and a page load (loadBoundEvidence, loadEvidencePage, loadEvidence) stops the previous
@@ -72,7 +78,7 @@ export const EVIDENCE_PAGE_SIZE = 100;
  */
 export const EVIDENCE_FILE_MAX_BYTES = 65_536;
 
-/** The longest time one evidence file GET may take, the body included. */
+/** The longest time one evidence file read may take: its download and its second one (D-58), bodies included. */
 export const EVIDENCE_FILE_TIMEOUT_MS = 20_000;
 
 /**
@@ -613,8 +619,9 @@ function slots(limit: number): Slot {
 
 /**
  * The GET of one evidence file, capped at EVIDENCE_FILE_MAX_BYTES (a 200-range answer over it is too-large, a refused
- * answer keeps fetchFile's general cap and fails) and ended after EVIDENCE_FILE_TIMEOUT_MS. When `stop` aborts first,
- * the request ends at once and the outcome is undefined. Never rejects.
+ * answer keeps fetchFile's general cap and fails), with its second download for a not-json or invalid body (D-58), both
+ * ended after EVIDENCE_FILE_TIMEOUT_MS from the first. When `stop` aborts first, the request ends at once and the
+ * outcome is undefined. Never rejects.
  */
 async function fetchEvidenceFile(url: string, stop: AbortSignal): Promise<FileOutcome | undefined> {
   const controller = new AbortController();
@@ -635,15 +642,17 @@ async function fetchEvidenceFile(url: string, stop: AbortSignal): Promise<FileOu
     stop.addEventListener("abort", onStop, { once: true });
   });
   try {
-    const answer = await Promise.race([
-      fetchFileText(url, { maxBytes: EVIDENCE_FILE_MAX_BYTES, signal: controller.signal }),
-      timeout,
-      stopped,
-    ]);
-    if (answer === undefined) return undefined;
-    const { status, text } = answer;
-    if (status !== 200) throw new Error(`HTTP Error: Unable to fetch file at ${url}. Returned status code ${status}`);
-    return bodyOutcome(text);
+    const download = fetchConfirmedFile(
+      url,
+      { maxBytes: EVIDENCE_FILE_MAX_BYTES, signal: controller.signal },
+      ({ status, text }) => {
+        if (status !== 200)
+          throw new Error(`HTTP Error: Unable to fetch file at ${url}. Returned status code ${status}`);
+        const outcome = bodyOutcome(text);
+        return { value: outcome, invalid: outcome.state === "not-json" || outcome.state === "invalid" };
+      },
+    );
+    return await Promise.race([download, timeout, stopped]);
   } catch (error) {
     if (stop.aborted) return undefined;
     if (isFileTooLarge(error)) return { state: "too-large" };

@@ -18,10 +18,11 @@ import type { CourtConfig } from "./config.ts";
  *   check (core/dashboard.ts).
  * - isSafeNavigationUrl: the attachment enable rule (06.7); the evidence display iframe and arbitrable link (06.6,
  *   02.2).
- * - fetchFile, GatewayFile, MAX_FILE_BYTES: core/policy.ts's loadPolicy; the case file service and gateway GETs
- *   (core/casefile.ts, 02.3.3); later the dynamic script GET (02.3.4).
- * - fetchFileText, FetchFileOptions, parseJsonLikeAxios: the evidence file GETs (core/evidence.ts), with their own cap
- *   and timeout.
+ * - fetchFile, GatewayFile, MAX_FILE_BYTES: the case file service GET (core/casefile.ts, 02.3.3); later the dynamic
+ *   script GET (02.3.4).
+ * - fetchConfirmedFile: the gateway file GETs of core/policy.ts's loadPolicy, the case file
+ *   (core/casefile.ts, 02.3.3) and the evidence files (core/evidence.ts, with their own cap and timeout); D-58.
+ * - parseJsonLikeAxios: the evidence file parse (core/evidence.ts).
  * - AXIOS_ACCEPT, readCapped, and parseJsonLikeAxios again: core/atlas.ts's request header, its bounded read of a
  *   reply and the reply's parse.
  * - isFileTooLarge: the case file GET's stop on a file above the cap (core/casefile.ts); the evidence too-large item
@@ -117,8 +118,8 @@ export const MAX_FILE_BYTES = 24 * 1024 * 1024;
 /** axios's default Accept header (axios 1.5.1 lib/defaults/index.js:149), which the previous app's axios.get sends. */
 export const AXIOS_ACCEPT = "application/json, text/plain, */*";
 
-/** Opt-in limits of one fetchFile call (core/evidence.ts); without them a call is as described at fetchFile. */
-export interface FetchFileOptions {
+/** Options of one gateway GET (fetchConfirmedFile). */
+interface FetchFileOptions {
   /**
    * The largest 2xx body accepted, instead of MAX_FILE_BYTES: a 2xx answer declaring a longer Content-Length is
    * refused before its body is read, and the reader cancels after the first chunk that crosses this. A body of any
@@ -127,6 +128,11 @@ export interface FetchFileOptions {
   readonly maxBytes?: number;
   /** Passed to fetch, so aborting it ends the request and the body download (a `Network Error`). */
   readonly signal?: AbortSignal;
+  /**
+   * fetch's cache mode 'reload' (D-58): the browser downloads the file again instead of using a stored copy, and
+   * stores the new answer in its place. Absent: the init has no `cache` key, so the browser's default mode applies.
+   */
+  readonly cache?: "reload";
 }
 
 /**
@@ -136,32 +142,43 @@ export interface FetchFileOptions {
  * the body download fails (lib/adapters/xhr.js:163); no timeout (axios's default 0). The body is decoded as XHR's
  * responseText decodes it (see decodeLikeXhr) and parsed as JSON whatever its content type; a body that is not JSON
  * comes back as the string itself, an empty body as "" (lib/defaults/index.js:102-121, transitional silentJSONParsing
- * and forcedJSONParsing). T22#2: a body longer than MAX_FILE_BYTES (or options.maxBytes for a 2xx body) rejects with
- * `File larger than <cap> bytes`; the download is cancelled no later than the first chunk that crosses the cap, and
- * the body is discarded. A 2xx size error is marked for isFileTooLarge.
+ * and forcedJSONParsing). T22#2: a body longer than MAX_FILE_BYTES rejects with `File larger than <cap> bytes`; the
+ * download is cancelled no later than the first chunk that crosses the cap, and the body is discarded. A 2xx size
+ * error is marked for isFileTooLarge.
  */
-export async function fetchFile(url: string, options: FetchFileOptions = {}): Promise<GatewayFile> {
-  const { status, text } = await fetchFileText(url, options);
-  return { status, data: parseLikeAxios(text) };
+export async function fetchFile(url: string): Promise<GatewayFile> {
+  const { status, data } = downloaded(await readFile(url, {}));
+  return { status, data };
 }
 
-/** fetchFile without the JSON step: the status and the body decoded as XHR's responseText (decodeLikeXhr). */
-export async function fetchFileText(
-  url: string,
-  options: FetchFileOptions = {},
-): Promise<{ readonly status: number; readonly text: string }> {
+/** One answer as fetchFile reads it, before decoding: the raw body bytes and the headers the steps after it need. */
+interface RawFile {
+  readonly status: number;
+  readonly bytes: Uint8Array;
+  readonly contentType: string | null;
+  /** The declared Content-Length (declaredLength's rule; 0 when none). */
+  readonly declared: number;
+}
+
+/** The GET described at fetchFile, with `options`, and its rejections, without the decoding. */
+async function readFile(url: string, options: FetchFileOptions): Promise<RawFile> {
   let status: number;
   let contentType: string | null;
+  let declared: number;
   let limit = MAX_FILE_BYTES;
   let bytes: Uint8Array | undefined;
   try {
-    const init = { headers: { Accept: AXIOS_ACCEPT } };
-    const response = await fetch(url, options.signal === undefined ? init : { ...init, signal: options.signal });
+    const response = await fetch(url, {
+      headers: { Accept: AXIOS_ACCEPT },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.cache === undefined ? {} : { cache: options.cache }),
+    });
     status = response.status;
     contentType = response.headers.get("Content-Type");
+    declared = declaredLength(response);
     const capped = status >= 200 && status < 300 && options.maxBytes !== undefined;
     if (capped) limit = options.maxBytes as number;
-    bytes = capped && declaredLength(response) > limit ? await refuse(response) : await readCapped(response, limit);
+    bytes = capped && declared > limit ? await refuse(response) : await readCapped(response, limit);
   } catch {
     throw new Error("Network Error");
   }
@@ -172,7 +189,72 @@ export async function fetchFileText(
     throw error;
   }
   if (!ok) throw new Error(`Request failed with status code ${status}`);
-  return { status, text: decodeLikeXhr(bytes, contentType) };
+  return { status, bytes, contentType, declared };
+}
+
+/** One downloaded body as a loader judges it: its status, its text (decodeLikeXhr) and fetchFile's parse of it. */
+interface DownloadedFile {
+  readonly status: number;
+  readonly text: string;
+  readonly data: unknown;
+}
+
+/** A loader's verdict on one body: its result, and whether that result is an invalid verdict drawn from the bytes. */
+interface FileVerdict<T> {
+  readonly value: T;
+  readonly invalid: boolean;
+}
+
+/** fetchConfirmedFile's options: download 1's, which download 2 shares except for its cache mode and signal. */
+interface ConfirmOptions extends FetchFileOptions {
+  /**
+   * Download 2's own signal, made as it starts (a bound that starts with it); a throw skips download 2 and rejects
+   * the call. Absent: download 2 takes `signal`.
+   */
+  readonly confirmSignal?: () => AbortSignal;
+}
+
+/**
+ * D-58: a gateway file whose bytes the loader judges invalid is downloaded once more before that verdict stands. A
+ * browser can hand over a cut body as complete and keep it in its cache; 'reload' downloads the file again and
+ * replaces that copy.
+ *
+ * Download 1 is the GET described at fetchFile, with `options`, and `judge` gives the loader's verdict on its body
+ * (its status rule included: a judge throws for a status it refuses). A body judged valid is the result. Otherwise
+ * download 2 runs at once: the same URL, Accept header and byte cap, cache mode 'reload', `options.confirmSignal`'s signal or else
+ * `options.signal`. Its rejections and its judge's throws are the call's, as a first download's would be (a 2xx over
+ * the cap included: isFileTooLarge, no third download). Its body is judged as a first one, under its own Content-Type:
+ * judged valid, it is the result. Judged invalid, its verdict is the result only when both bodies are byte-for-byte
+ * equal and neither answer declares a Content-Length larger than the bytes it delivered: a cut that delivered fewer
+ * bytes than declared, or a body that changed, is a failed download, `Network Error`. Equality is on the raw bytes, as
+ * decoding turns distinct invalid byte runs into the same U+FFFD. Known limit: a body cut at the same byte twice with
+ * no declared length, or a short one, reads as equal bytes. At most two downloads per call.
+ */
+export async function fetchConfirmedFile<T>(
+  url: string,
+  options: ConfirmOptions,
+  judge: (file: DownloadedFile) => FileVerdict<T> | Promise<FileVerdict<T>>,
+): Promise<T> {
+  const { confirmSignal, ...download } = options;
+  const first = await readFile(url, download);
+  const verdict = await judge(downloaded(first));
+  if (!verdict.invalid) return verdict.value;
+  const signal = confirmSignal === undefined ? download.signal : confirmSignal();
+  const second = await readFile(url, { ...download, cache: "reload", ...(signal === undefined ? {} : { signal }) });
+  const again = await judge(downloaded(second));
+  if (!again.invalid) return again.value;
+  if (sameBytes(first.bytes, second.bytes) && [first, second].every((file) => file.declared <= file.bytes.length))
+    return again.value;
+  throw new Error("Network Error");
+}
+
+function downloaded({ status, bytes, contentType }: RawFile): DownloadedFile {
+  const text = decodeLikeXhr(bytes, contentType);
+  return { status, text, data: parseLikeAxios(text) };
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.byteLength === b.byteLength && a.every((byte, i) => byte === b[i]);
 }
 
 /** The Content-Length header as a number of bytes; 0 when absent or not 1 to 16 decimal digits. */

@@ -252,7 +252,7 @@ describe("loadCaseFile: registry Reality disputes on the case page", () => {
     expect(calls()).toBe(0);
   });
 
-  it("runs no lookup for a ruling options value that is not an object: the schema fallback after one file request", async () => {
+  it("runs no lookup for a ruling options value that is not an object: the schema fallback after the file and its second download", async () => {
     for (const context of ["page", "card"] as const) {
       const { config, session, http, clock, calls, realityGetLogs } = world({
         file: { body: { ...FILE, rulingOptions: "Yes/No" } },
@@ -264,7 +264,8 @@ describe("loadCaseFile: registry Reality disputes on the case page", () => {
         caseFile: { title: TAMPER_NOTICE_TITLE },
       });
       expect(result.reality).toBeUndefined();
-      expect(http.files).toHaveLength(1);
+      // The file and its second download (D-58), the same bytes.
+      expect(http.files).toHaveLength(2);
       expect(clock.now()).toBe(0);
       expect(realityGetLogs()).toBe(0);
       expect(calls()).toBe(0);
@@ -617,5 +618,187 @@ describe("the vote panel on a registry Reality load whose question could not be 
       groups: [{ value: { ruling: 2n, source: "stored" } }, { voteIDs: [1n], reason: "re-entry-needed" }],
     });
     expect(log).toHaveLength(1);
+  });
+});
+
+describe("loadCaseFile: a registry file flagged from its bytes is downloaded once more (D-58)", () => {
+  /** Each GET of the case file's URL: its init's cache mode (undefined: no `cache` key). */
+  const fileModes = () =>
+    vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(([url]) => String(url) === gateway(CREATION_URI))
+      .map(([, init]) => init?.cache);
+  const cut = { body: JSON.stringify(FILE).slice(0, 20), text: true } as const;
+
+  it("case page: a cut, then the full file: derived from one lookup, 2 file GETs, no wait", async () => {
+    const { config, session, clock, realityGetLogs, calls } = world({ file: (n) => (n === 0 ? cut : { body: FILE }) });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ reality: { outcome: "derived" } });
+    expect(result.caseFile).toEqual({ ...FILE, rulingOptions: DERIVED_OPTIONS, realityQuestion: DERIVED_QUESTION });
+    expect(fileModes()).toEqual([undefined, "reload"]);
+    expect(realityGetLogs()).toBe(2);
+    expect(calls()).toBe(1);
+    expect(clock.now()).toBe(0);
+  });
+
+  it("case page: the same derived file failing the schema twice: the schema fallback, one Reality step", async () => {
+    const { config, session, clock, realityGetLogs, calls } = world({ file: { body: { ...FILE, description: 5 } } });
+    expect(await loadCaseFile(config, session, request())).toMatchObject({
+      fallback: "schema",
+      problems: [{ field: "description", problem: "not a string" }],
+    });
+    expect(fileModes()).toEqual([undefined, "reload"]);
+    expect(realityGetLogs()).toBe(2);
+    expect(calls()).toBe(1);
+    expect(clock.now()).toBe(0);
+  });
+
+  it("card and case page: a body that is JSON null twice: the schema fallback, 2 file GETs, no lookup, no wait", async () => {
+    for (const context of ["card", "page"] as const) {
+      const { config, session, clock, realityGetLogs } = world({ file: { body: null } });
+      expect(await loadCaseFile(config, session, request({ context }))).toMatchObject({
+        fallback: "schema",
+        problems: [{ problem: "not an object" }],
+      });
+      expect(fileModes()).toEqual([undefined, "reload"]);
+      expect(realityGetLogs()).toBe(0);
+      expect(clock.now()).toBe(0);
+    }
+  });
+
+  it("case page: the same file failing the schema twice after a lookup settled as invalid: the schema fallback, the lookup's requests once", async () => {
+    // A lookup settled as invalid is never kept in the session, so a second lookup would repeat its requests.
+    const { config, session, clock, questionGetLogs, realityGetLogs } = world({
+      logs: [...boundLogs(), ...realityLogs(TEMPLATE_ID + 1)],
+      file: { body: { ...FILE, description: 5 } },
+    });
+    expect(await loadCaseFile(config, session, request())).toMatchObject({
+      fallback: "schema",
+      problems: [{ field: "description", problem: "not a string" }],
+    });
+    expect(fileModes()).toEqual([undefined, "reload"]);
+    expect(questionGetLogs()).toBe(1);
+    expect(realityGetLogs()).toBe(2);
+    expect(clock.now()).toBe(0);
+  });
+
+  it("case page: two different flagged bodies, then a passing one in the next attempt: the lookup's requests once for the load", async () => {
+    const bodies = [{ ...FILE, description: 5 }, { ...FILE, category: 7 }, FILE];
+    const { config, session, clock, questionGetLogs, realityGetLogs } = world({
+      logs: [...boundLogs(), ...realityLogs(TEMPLATE_ID + 1)],
+      file: (n) => ({ body: bodies[Math.min(n, 2)] }),
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ reality: { outcome: "invalid", reason: "template-mismatch" } });
+    expect(result.fallback).toBeUndefined();
+    expect(fileModes()).toEqual([undefined, "reload", "reload"]);
+    expect(questionGetLogs()).toBe(1);
+    expect(realityGetLogs()).toBe(2);
+    expect(clock.now()).toBe(5000);
+  });
+
+  it("case page: a flagged body in the loop's next attempt gets its second download there, which passes: derived at 5 s, 4 file GETs", async () => {
+    const bodies = [{ ...FILE, description: 5 }, { ...FILE, category: 7 }, { ...FILE, description: 6 }, FILE];
+    const { config, session, clock, realityGetLogs, calls } = world({
+      file: (n) => ({ body: bodies[Math.min(n, 3)] }),
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ reality: { outcome: "derived" } });
+    expect(result.caseFile).toEqual({ ...FILE, rulingOptions: DERIVED_OPTIONS, realityQuestion: DERIVED_QUESTION });
+    expect(fileModes()).toEqual([undefined, "reload", "reload", "reload"]);
+    expect(realityGetLogs()).toBe(2);
+    expect(calls()).toBe(1);
+    expect(clock.now()).toBe(5000);
+  });
+
+  it("case page: two different flagged bodies every time: each attempt's GET and second download, retry-window at 120 s, one Reality step", async () => {
+    const { config, session, clock, realityGetLogs } = world({
+      file: (n) => ({ body: n % 2 === 0 ? { ...FILE, description: 5 } : { ...FILE, category: 7 } }),
+    });
+    expect(await loadCaseFile(config, session, request())).toMatchObject({
+      fallback: "retry-window",
+      caseFile: { title: TAMPER_NOTICE_TITLE },
+    });
+    expect(fileModes()).toEqual([undefined, ...Array.from({ length: 47 }, () => "reload")]);
+    expect(realityGetLogs()).toBe(2);
+    expect(clock.now()).toBe(120000);
+  });
+
+  it("case page: a derived file failing the schema, then a passing one: the same result as a load of the passing file", async () => {
+    const direct = world();
+    const expected = await loadCaseFile(direct.config, direct.session, request());
+    const confirmed = world({ file: (n) => ({ body: n === 0 ? { ...FILE, description: 5 } : FILE }) });
+    expect(await loadCaseFile(confirmed.config, confirmed.session, request())).toEqual(expected);
+    expect(fileModes()).toEqual([undefined, "reload"]);
+  });
+
+  it("case page: a lookup settled as invalid is reused for the second download: its outcome, the lookup's requests once", async () => {
+    const { config, session, questionGetLogs, realityGetLogs } = world({
+      logs: [...boundLogs(), ...realityLogs(TEMPLATE_ID + 1)],
+      file: (n) => ({ body: n === 0 ? { ...FILE, description: 5 } : FILE }),
+    });
+    const result = await loadCaseFile(config, session, request());
+    expect(result).toMatchObject({ reality: { outcome: "invalid", reason: "template-mismatch" } });
+    expect(result.fallback).toBeUndefined();
+    expect(result.caseFile).toEqual({
+      ...FILE,
+      rulingOptions: { type: "single-select", titles: [] },
+      realityQuestion: { status: "invalid", reason: "template-mismatch", divergent: false },
+    });
+    expect(fileModes()).toEqual([undefined, "reload"]);
+    expect(questionGetLogs()).toBe(1);
+    expect(realityGetLogs()).toBe(2);
+  });
+
+  it("card: a cut, then the full file: not looked up, 2 file GETs; the same flagged bytes twice: the schema fallback", async () => {
+    const { config, session, realityGetLogs } = world({ file: (n) => (n === 0 ? cut : { body: FILE }) });
+    expect(await loadCaseFile(config, session, request({ context: "card" }))).toMatchObject({
+      reality: { outcome: "not-looked-up" },
+      caseFile: { title: FILE.title },
+    });
+    expect(fileModes()).toEqual([undefined, "reload"]);
+    expect(realityGetLogs()).toBe(0);
+    const flagged = world({ file: { body: { ...FILE, description: 5 } } });
+    expect(await loadCaseFile(flagged.config, flagged.session, request({ context: "card" }))).toMatchObject({
+      fallback: "schema",
+    });
+    expect(fileModes()).toEqual([undefined, "reload"]);
+  });
+
+  it("card: two different flagged bodies, then a passing one: the loop's next attempt, its GET with 'reload', not looked up", async () => {
+    const bodies = [{ ...FILE, description: 5 }, { ...FILE, category: 7 }, FILE];
+    const { config, session, clock, realityGetLogs } = world({ file: (n) => ({ body: bodies[Math.min(n, 2)] }) });
+    expect(await loadCaseFile(config, session, request({ context: "card" }))).toMatchObject({
+      reality: { outcome: "not-looked-up" },
+      caseFile: { title: FILE.title },
+    });
+    expect(fileModes()).toEqual([undefined, "reload", "reload"]);
+    expect(realityGetLogs()).toBe(0);
+    expect(clock.now()).toBe(5000);
+  });
+
+  it("card: a flagged body in the loop's next attempt gets its second download there, which passes: at 5 s, 4 file GETs, not looked up", async () => {
+    const bodies = [{ ...FILE, description: 5 }, { ...FILE, category: 7 }, { ...FILE, description: 6 }, FILE];
+    const { config, session, clock, realityGetLogs } = world({ file: (n) => ({ body: bodies[Math.min(n, 3)] }) });
+    expect(await loadCaseFile(config, session, request({ context: "card" }))).toMatchObject({
+      reality: { outcome: "not-looked-up" },
+      caseFile: { title: FILE.title },
+    });
+    expect(fileModes()).toEqual([undefined, "reload", "reload", "reload"]);
+    expect(realityGetLogs()).toBe(0);
+    expect(clock.now()).toBe(5000);
+  });
+
+  it("card: two different flagged bodies every time: each attempt's GET and second download, retry-window at 120 s, not looked up", async () => {
+    const { config, session, clock, realityGetLogs } = world({
+      file: (n) => ({ body: n % 2 === 0 ? { ...FILE, description: 5 } : { ...FILE, category: 7 } }),
+    });
+    expect(await loadCaseFile(config, session, request({ context: "card" }))).toMatchObject({
+      fallback: "retry-window",
+      caseFile: { title: TAMPER_NOTICE_TITLE },
+    });
+    expect(fileModes()).toEqual([undefined, ...Array.from({ length: 47 }, () => "reload")]);
+    expect(realityGetLogs()).toBe(0);
+    expect(clock.now()).toBe(120000);
   });
 });

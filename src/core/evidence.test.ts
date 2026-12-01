@@ -32,8 +32,14 @@ function serve(rows: unknown[], files: Record<string, Answer> = {}) {
       expect(url).toBe(SUBGRAPH);
       return Response.json({ data: { dispute: { evidenceGroup: { evidence: rows } } } });
     }
+    // A URL's second GET is the D-58 confirm, with cache mode 'reload'.
+    const repeat = gets.includes(url);
     gets.push(url);
-    expect(init).toEqual({ headers: { Accept: "application/json, text/plain, */*" }, signal: expect.any(AbortSignal) });
+    expect(init).toEqual({
+      headers: { Accept: "application/json, text/plain, */*" },
+      signal: expect.any(AbortSignal),
+      ...(repeat ? { cache: "reload" } : {}),
+    });
     const answer = files[url];
     if (answer === undefined) throw new Error(`unexpected GET ${url}`);
     if (answer === "network error") throw new TypeError("Failed to fetch");

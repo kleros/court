@@ -13,7 +13,7 @@ import {
 import type { CourtChainId } from "./chains.ts";
 import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
 import type { Dispute } from "./dispute.ts";
-import { fetchFile, isContentAddressed, isFileTooLarge, toHttpUrl, toIpfsPath } from "./ipfs.ts";
+import { fetchConfirmedFile, fetchFile, isContentAddressed, isFileTooLarge, toHttpUrl, toIpfsPath } from "./ipfs.ts";
 import { getRealityProxy } from "./reality-proxies.ts";
 import {
   createLookupBudget,
@@ -44,6 +44,14 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * file GET in every status and never repeats a binding read. The window starts once the binding read and the first
  * service answer are in. A 2xx file above the per-file byte cap (T22#2, core/ipfs.ts isFileTooLarge) is never
  * repeated: the tamper notice at once.
+ *
+ * D-58: a body the load steps or the schema flag (`schema`, `script-uri-not-content-addressed`) is downloaded once
+ * more in the same attempt, with cache mode 'reload', ended after CONFIRM_TIMEOUT_MS or at the window's end
+ * (core/ipfs.ts fetchConfirmedFile): a body that passes is used; the same bytes, when neither answer declares a
+ * Content-Length larger than the bytes it delivered, give the second body's fallback at once; anything else is a
+ * failed GET for the loop. A verdict reached once the window is spent gets no second download: a failed GET.
+ * The second download sends no service GET and reuses the load's one Reality step. A later GET of a file URL the load
+ * already requested (a retry) also uses 'reload'.
  *
  * Load steps (02.3.3, 02.3.4 row 1), as in the previous app: the content-address check (core/ipfs.ts, T33#1 included;
  * not content-addressed = the tamper notice at once), the gateway GET (any 2xx body), the legacy key moves, the
@@ -96,6 +104,9 @@ const SERVICE_GET_IN_EVERY_STATUS = false;
 /** The loop's wait and window: the previous app's, so the service gets the same requests (D-14). */
 const RETRY_WAIT_MS = 5000;
 const RETRY_WINDOW_MS = 120000;
+
+/** The longest a case file's second download (D-58) may take, its body included; the window's end comes first. */
+const CONFIRM_TIMEOUT_MS = 20_000;
 
 /** The previous app's dispute 1621 script (quirk DATA-Q9), recorded for the runner. */
 const DISPUTE_1621_SCRIPT = "/ipfs/Qmf1k727vP7qZv21MDB8vwL6tfVEKPCUQAiw8CTfHStkjf";
@@ -188,6 +199,9 @@ export interface CaseFileLoad {
   readonly reality?: RealityStep;
 }
 
+/** A load's fields beside the ones every result sets. */
+type LoadFields = Pick<CaseFileLoad, "caseFile"> & Partial<CaseFileLoad>;
+
 /** The previous app's tamper notice title; the case page compares it exactly. */
 export const TAMPER_NOTICE_TITLE = "Invalid or tampered case data, refuse to arbitrate.";
 
@@ -230,7 +244,7 @@ export async function loadCaseFile(
   ]);
   const facts = binding.ok ? binding.facts : undefined;
   let answer = firstAnswer;
-  const result = (fields: Pick<CaseFileLoad, "caseFile"> & Partial<CaseFileLoad>): CaseFileLoad => ({
+  const result = (fields: LoadFields): CaseFileLoad => ({
     status: facts === undefined ? "unverifiable" : boundStatus(facts, answer.uri),
     ...(binding.ok ? {} : { reason: binding.reason }),
     problems: [],
@@ -244,7 +258,46 @@ export async function loadCaseFile(
 
   const { clock } = session;
   const start = clock.now();
-  let budget: LookupBudget | undefined;
+  // D-58: a GET of a file URL this load already requested is a retry of that download and uses cache mode 'reload';
+  // a URL's first GET in the load keeps the browser's default mode.
+  const requested = new Set<string>();
+  // The load's one Reality step; a second download of the file reuses its outcome.
+  let step: ReturnType<typeof realityStep> | undefined;
+  // The load steps and the schema on one downloaded body; invalid = a fallback drawn from its bytes (D-58).
+  const judgeFile = async ({ data }: { readonly data: unknown }): Promise<{ value: LoadFields; invalid: boolean }> => {
+    const prepared = prepareCaseFile(data, chainId, disputeId, entry !== undefined);
+    if (prepared.fallback !== undefined)
+      return {
+        invalid: true,
+        value: {
+          caseFile: tamperNotice(),
+          fallback: prepared.fallback,
+          ...(prepared.problems ? { problems: prepared.problems } : {}),
+        },
+      };
+    if (prepared.script !== undefined)
+      return { invalid: false, value: { caseFile: prepared.file, script: prepared.script } };
+    let finished: ReturnType<typeof finishCaseFile>;
+    let reality: RealityStep | undefined;
+    if (entry !== undefined && context === "card") {
+      finished = finishCaseFile(withoutRealityQuestion(prepared.file));
+      reality = { outcome: "not-looked-up" };
+    } else if (entry !== undefined && isValidCaseFile(prepared.file)) {
+      step ??= realityStep(config, session, { chainId, disputeId, entry }, createLookupBudget(), start, {
+        beforeRetry: async () => {
+          if (facts === undefined || SERVICE_GET_IN_EVERY_STATUS)
+            answer = await readPointer(serviceUrl, chainId, disputeId);
+        },
+      });
+      const settled = await step;
+      finished = finishCaseFile({ ...prepared.file, ...settled.fields });
+      reality = settled.reality;
+    } else finished = finishCaseFile(prepared.file);
+    return {
+      invalid: finished.fallback !== undefined,
+      value: { ...finished, ...(finished.fallback || reality === undefined ? {} : { reality }) },
+    };
+  };
   for (let attempt = 0; attempt === 0 || clock.now() - start < RETRY_WINDOW_MS; attempt++) {
     try {
       if (attempt > 0 && (facts === undefined || SERVICE_GET_IN_EVERY_STATUS))
@@ -253,71 +306,50 @@ export async function loadCaseFile(
       const text = typeof uri === "string" ? uri : undefined;
       if (!isContentAddressed(uri) || text === undefined)
         return result({ caseFile: tamperNotice(), fallback: "uri-not-content-addressed", uri: text });
-      let data: unknown;
+      const url = toHttpUrl(config, text) as string;
+      const retry = requested.has(url);
+      requested.add(url);
+      let file: LoadFields;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        ({ data } = await fetchFile(toHttpUrl(config, text) as string));
+        file = await fetchConfirmedFile(
+          url,
+          {
+            ...(retry ? { cache: "reload" as const } : {}),
+            // The second download (D-58) ends after CONFIRM_TIMEOUT_MS or at the window's end, whichever comes first
+            // (T01#8); once the window is spent there is none, and the attempt fails.
+            confirmSignal: () => {
+              const left = start + RETRY_WINDOW_MS - clock.now();
+              if (left <= 0) throw new Error("The retry window ended before the case file could be downloaded again");
+              const controller = new AbortController();
+              timer = setTimeout(() => controller.abort(), Math.min(CONFIRM_TIMEOUT_MS, left));
+              return controller.signal;
+            },
+          },
+          judgeFile,
+        );
       } catch (error) {
         // Only the file GET: an over-cap service answer is a failed service GET and stays in the loop.
         if (isFileTooLarge(error)) return result({ caseFile: tamperNotice(), fallback: "file-too-large", uri: text });
         throw error;
+      } finally {
+        clearTimeout(timer);
       }
-      const prepared = prepareCaseFile(data, chainId, disputeId, entry !== undefined);
-      if (prepared.fallback !== undefined)
-        return result({
-          caseFile: tamperNotice(),
-          fallback: prepared.fallback,
-          uri: text,
-          ...(prepared.problems ? { problems: prepared.problems } : {}),
-        });
-      if (prepared.script !== undefined) return result({ caseFile: prepared.file, script: prepared.script, uri: text });
-      if (entry !== undefined && context === "card") {
-        const finished = finishCaseFile(withoutRealityQuestion(prepared.file));
-        return result({
-          ...finished,
-          uri: text,
-          ...(finished.fallback ? {} : { reality: { outcome: "not-looked-up" } }),
-        });
-      }
-      if (entry !== undefined && isValidCaseFile(prepared.file)) {
-        budget ??= createLookupBudget();
-        const step = await realityStep(config, session, { chainId, disputeId, entry }, prepared.file, budget, start, {
-          beforeRetry: async () => {
-            if (facts === undefined || SERVICE_GET_IN_EVERY_STATUS)
-              answer = await readPointer(serviceUrl, chainId, disputeId);
-          },
-        });
-        const finished = finishCaseFile(step.file);
-        const loaded = result({ ...finished, uri: text, ...(finished.fallback ? {} : { reality: step.reality }) });
-        if (
-          dispute.ruled &&
-          facts !== undefined &&
-          loaded.status !== "unverifiable" &&
-          finished.fallback === undefined &&
-          step.reality.outcome === "derived"
-        )
-          writeCachedEntry(session, chainId, disputeId, {
-            status: loaded.status,
-            pointer: answer.uri,
-            facts,
-            file: finished.caseFile,
-            realityDerived: true,
-          });
-        return loaded;
-      }
-      const finished = finishCaseFile(prepared.file);
-      const loaded = result({ ...finished, uri: text });
+      const loaded = result({ ...file, uri: text });
       if (
-        entry === undefined &&
         dispute.ruled &&
         facts !== undefined &&
         loaded.status !== "unverifiable" &&
-        finished.fallback === undefined
+        loaded.fallback === undefined &&
+        loaded.script === undefined &&
+        (entry === undefined || loaded.reality?.outcome === "derived")
       )
         writeCachedEntry(session, chainId, disputeId, {
           status: loaded.status,
           pointer: answer.uri,
           facts,
-          file: finished.caseFile,
+          file: loaded.caseFile,
+          ...(entry === undefined ? {} : { realityDerived: true }),
         });
       return loaded;
     } catch (error) {
@@ -342,13 +374,9 @@ function loadCached(
 ): CaseFileLoad | undefined {
   const entry = cachedEntry(session, chainId, arbitrator, disputeId, arbitrated);
   if (entry === undefined) return undefined;
-  let finished: ReturnType<typeof finishCaseFile> | undefined;
-  try {
-    const prepared = prepareCaseFile(entry.file, chainId, disputeId, registry);
-    if (prepared.fallback === undefined && prepared.script === undefined) finished = finishCaseFile(prepared.file);
-  } catch {
-    finished = undefined;
-  }
+  const prepared = prepareCaseFile(entry.file, chainId, disputeId, registry);
+  const finished =
+    prepared.fallback === undefined && prepared.script === undefined ? finishCaseFile(prepared.file) : undefined;
   if (
     finished === undefined ||
     finished.fallback !== undefined ||
@@ -391,17 +419,16 @@ function withoutRealityQuestion(file: unknown): unknown {
 /**
  * The Reality step of a case page load: the lookup (core/reality-question.ts), tried again every 5 s after a transport
  * failure while less than 120 s have passed since `start`, `beforeRetry` running before each new
- * attempt; then the derivation. Never throws.
+ * attempt; then the derivation. `fields` are what it sets on the file. Never throws.
  */
 async function realityStep(
   config: CourtConfig,
   session: CaseFileSession,
   request: RealityRequest,
-  file: Record<string, unknown>,
   budget: LookupBudget,
   start: number,
   { beforeRetry }: { readonly beforeRetry: () => Promise<void> },
-): Promise<{ file: Record<string, unknown>; reality: RealityStep }> {
+): Promise<{ fields: Record<string, unknown>; reality: RealityStep }> {
   const { clock } = session;
   for (let attempt = 0; ; attempt++) {
     if (attempt > 0) await beforeRetry();
@@ -413,8 +440,7 @@ async function realityStep(
         request.entry,
       );
       return {
-        file: {
-          ...file,
+        fields: {
           rulingOptions: derived.rulingOptions,
           realityQuestion: derived.realityQuestion,
           ...(derived.question ? { question: derived.question } : {}),
@@ -430,8 +456,7 @@ async function realityStep(
           ? { outcome: "invalid", reason: lookup.reason }
           : { outcome: "unavailable", reason: lookup.reason };
       return {
-        file: {
-          ...file,
+        fields: {
           rulingOptions: { type: "single-select", titles: [] },
           realityQuestion: { status: lookup.failure, reason: lookup.reason, divergent: false },
         },
@@ -498,10 +523,9 @@ function pointerUri(answer: PointerAnswer, chainId: CourtChainId, disputeId: big
 /**
  * The steps after the gateway GET: the legacy key moves, the rulingOptions.type default and the dynamicScriptURI check
  * (not for a registry Reality dispute, P12), on the parsed body in place; for any other dispute the file's own
- * `realityQuestion` is removed first (T15#2). loadCaseFile's loop retries a body that is null or undefined, as it
- * retries a failed GET. A `rulingOptions` that is truthy, has no `type` and is not an object cannot take the type
- * default: `fallback: "schema"` with the schema's problems at once (the same file gives the same result on every try),
- * before the script step.
+ * `realityQuestion` is removed first (T15#2). A `rulingOptions` that is truthy, has no `type` and is not an object
+ * cannot take the type default: `fallback: "schema"` with the schema's problems at once (the same file gives the same
+ * result on every try), before the script step. Never throws on data that JSON produces.
  */
 function prepareCaseFile(
   data: unknown,
@@ -514,10 +538,9 @@ function prepareCaseFile(
   problems?: CaseFileProblem[];
   script?: ScriptStep;
 } {
-  if (data === null || data === undefined)
-    throw new TypeError(`Cannot read properties of ${data} (reading '${LEGACY_KEYS[0][0]}')`);
-  // A string, number or boolean body has no keys to move: it passes these steps unchanged (finishCaseFile checks it).
-  if (typeof data !== "object") return { file: data };
+  // A null, string, number or boolean body has no keys to move: it passes these steps unchanged, and finishCaseFile
+  // flags it like any other bad body.
+  if (data === null || typeof data !== "object") return { file: data };
   const file = data as Record<string, unknown>;
   for (const [legacyKey, updatedKey] of LEGACY_KEYS) {
     if (!file[legacyKey]) continue;

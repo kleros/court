@@ -40,7 +40,10 @@ describe("loadPolicy: the previous app's value", () => {
     const policy = { name: "General Court", description: "d", summary: "s", requiredSkills: "r", extra: [1] };
     const fetch = gateway(json(policy));
     expect(await loadPolicy(config, URI)).toEqual({ policy, problems: [] });
-    expect(fetch).toHaveBeenCalledWith(URL_, { headers: { Accept: "application/json, text/plain, */*" } });
+    expect(fetch).toHaveBeenCalledWith(URL_, {
+      headers: { Accept: "application/json, text/plain, */*" },
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it("gives undefined for an empty URI, logs `No URI provided` and fetches nothing", async () => {

@@ -260,15 +260,16 @@ describe("evidence pages: the 65,536-byte evidence file cap", () => {
 
 describe("evidence pages: every log an item in its place", () => {
   it("not-json, invalid, failed, not-content-addressed and loaded items keep their places", async () => {
+    // A fresh answer per GET: a not-json or invalid body is downloaded a second time (D-58).
     const bodies: Record<string, Answer> = {
-      [url(fileUri("html"))]: new Response("<html>Welcome</html>"),
-      [url(fileUri("empty"))]: new Response(""),
-      [url(fileUri("number"))]: new Response("42"),
-      [url(fileUri("array"))]: new Response('[{"title":"x"}]'),
-      [url(fileUri("null"))]: new Response("null"),
-      [url(fileUri("string"))]: new Response('"text"'),
-      [url(fileUri("206"))]: new Response('{"title":"partial"}', { status: 206 }),
-      [url(fileUri("ok"))]: new Response('{"title":"ok"}'),
+      [url(fileUri("html"))]: () => new Response("<html>Welcome</html>"),
+      [url(fileUri("empty"))]: () => new Response(""),
+      [url(fileUri("number"))]: () => new Response("42"),
+      [url(fileUri("array"))]: () => new Response('[{"title":"x"}]'),
+      [url(fileUri("null"))]: () => new Response("null"),
+      [url(fileUri("string"))]: () => new Response('"text"'),
+      [url(fileUri("206"))]: () => new Response('{"title":"partial"}', { status: 206 }),
+      [url(fileUri("ok"))]: () => new Response('{"title":"ok"}'),
     };
     const order = ["html", "empty", "number", "array", "null", "string", "206", "ok"];
     const logs = [
@@ -298,7 +299,8 @@ describe("evidence pages: every log an item in its place", () => {
     expect(items[6]).toMatchObject({
       error: `HTTP Error: Unable to fetch file at ${url(fileUri("206"))}. Returned status code 206. Requested URI: ${url(fileUri("206"))}`,
     });
-    expect(http.gets).toHaveLength(order.length);
+    // One GET per file, and a second one for each of the six not-json and invalid files.
+    expect(http.gets).toHaveLength(order.length + 6);
   });
 
   it("a loaded item keeps only the card's fields (title, name, description, fileURI, fileTypeExtension)", async () => {
