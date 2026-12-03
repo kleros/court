@@ -77,16 +77,31 @@ async function openPopover() {
   return user;
 }
 
-/** The popover's rows as label: value. */
-function rows() {
+/**
+ * The popover's rows in document order, each [label, value]: in each list, every dt paired with the dd at the same
+ * place, a duplicate pair included; a missing side, or a list with neither, shows as undefined. The value is the text a
+ * reader sees: only the visually hidden alerts are left out, so a visible alert stays in it.
+ */
+function rowList() {
   const dialog = popover();
   if (dialog === null) throw new Error("The account popover is closed.");
-  return Object.fromEntries(
-    [...dialog.querySelectorAll("dl")].map((row) => [
-      row.querySelector("dt")?.textContent,
-      row.querySelector("dd")?.textContent,
-    ]),
-  );
+  return [...dialog.querySelectorAll("dl")].flatMap((list) => {
+    const labels = [...list.querySelectorAll("dt")];
+    const values = [...list.querySelectorAll("dd")];
+    return Array.from({ length: Math.max(labels.length, values.length, 1) }, (_, index) => {
+      const value = values[index]?.cloneNode(true) as HTMLElement | undefined;
+      for (const alert of value?.querySelectorAll("[role='alert'].sr-only") ?? []) alert.remove();
+      return [labels[index]?.textContent, value?.textContent];
+    });
+  });
+}
+
+/** The popover's rows as label: value. A label shown twice throws, because one of its values would hide the other. */
+function rows() {
+  const pairs = rowList();
+  if (new Set(pairs.map(([label]) => label)).size !== pairs.length)
+    throw new Error(`A label shows more than once: ${JSON.stringify(pairs)}`);
+  return Object.fromEntries(pairs);
 }
 
 describe("the account plate", () => {
@@ -140,65 +155,115 @@ describe("the account popover's rows", () => {
     expect(balance.textContent).toBe("Balance");
   });
 
-  /** The panel's column: the address row, then a row or a failed read's block per balance. */
-  const column = () => (popover() as HTMLElement).querySelector("dl")?.parentElement as HTMLElement;
+  /** The popover's failure titles, one per alert. */
+  const alerts = () =>
+    within(popover() as HTMLElement)
+      .queryAllByRole("alert")
+      .map((alert) => alert.textContent);
+  /** The popover's Retry buttons, each named by the read it reads again. */
+  const retries = () => within(popover() as HTMLElement).queryAllByRole("button", { name: /^Retry/ });
 
-  /** A failed read's block, the column's child holding the alert titled `title`, its place and its Retry. */
-  function failure(title: string) {
-    const heading = within(popover() as HTMLElement).getByRole("heading", { name: title });
-    const children = [...column().children];
-    const block = children.find((child) => child.contains(heading)) as HTMLElement;
+  /** The row holding the alerts titled `titles`, one alert each: its label, its value and the value's Retry named `retry`. */
+  function failedRow(titles: readonly string[], retry: string) {
+    const shown = within(popover() as HTMLElement).getAllByRole("alert");
+    expect(shown.map((alert) => [alert.textContent, alert.classList.contains("sr-only")])).toEqual(
+      titles.map((title) => [title, true]),
+    );
+    const row = shown[0]?.closest("dl") as HTMLElement;
+    expect(shown.every((alert) => alert.closest("dl") === row)).toBe(true);
     return {
-      heading,
-      block,
-      place: children.indexOf(block),
-      retry: within(block).getByRole("button", { name: "Retry" }),
+      label: row.querySelector("dt")?.textContent,
+      value: row.querySelector("dd") as HTMLElement,
+      retry: within(row).getByRole("button", { name: retry }),
     };
   }
 
-  /** No alert sits inside a row: every failure is a block of its own at the popover's width. */
-  function expectNoAlertInARow() {
-    expect((popover() as HTMLElement).querySelectorAll("dl h2, dl [role='alert']")).toHaveLength(0);
+  /** No failure block: the library's block draws its title as a heading and a Retry named only Retry. */
+  function expectNoFailureBlock() {
+    expect(
+      within(popover() as HTMLElement)
+        .queryAllByRole("heading")
+        .map((heading) => heading.textContent),
+    ).toEqual(["Account"]);
+    expect(within(popover() as HTMLElement).queryByRole("button", { name: "Retry" })).toBeNull();
   }
 
-  it("show a failed read as its own block, titled by the read, never 0 or the error's text, the other rows kept", async () => {
+  it("show a failed read in its row, the label kept and Not loaded as the value, never 0 or the error's text", async () => {
     reads.pnk.mockRejectedValueOnce(new Error(SENTINEL)).mockResolvedValue(7n * ETH);
     await openConnected("/1/courts", 1);
     const user = await openPopover();
-    await waitFor(() => expect(failure("PNK balance not loaded").heading).toBeTruthy());
-    expect(rows()).toEqual({ Address: "0x0000…11cE", Balance: "1.2346ETH" });
-    expectNoAlertInARow();
-    // In the PNK row's place: after the Balance row, a child of the same full-width column as the rows.
-    const { block, place, retry } = failure("PNK balance not loaded");
-    expect(place).toBe(2);
+    await waitFor(() => expect(alerts()).toEqual(["PNK balance not loaded"]));
+    const { label, value, retry } = failedRow(["PNK balance not loaded"], "Retry PNK balance");
+    expect(label).toBe("PNK Balance");
+    expect(within(value).getByText("Not loaded")).toBeTruthy();
+    expect(rowList()).toEqual([
+      ["Address", "0x0000…11cE"],
+      ["Balance", "1.2346ETH"],
+      ["PNK Balance", "Not loaded"],
+    ]);
+    expect(retries()).toEqual([retry]);
+    expectNoFailureBlock();
     expect(document.body.textContent).not.toContain(SENTINEL);
-    expect(block.textContent).not.toMatch(/\b0\b/);
+    expect(value.textContent).not.toMatch(/\b0\b/);
     await user.click(retry);
     await waitFor(() => expect(rows()["PNK Balance"]).toBe("7PNK"));
+    expect(alerts()).toEqual([]);
     expect(reads.pnk).toHaveBeenCalledTimes(2);
     expect(reads.native).toHaveBeenCalledTimes(1);
   });
 
-  it("show both reads failed as one block with one Retry that reads both again", async () => {
+  it("show both reads failed as one Balances row, Not loaded, with one Retry that reads both again, each read's title in its own alert", async () => {
     reads.native.mockRejectedValueOnce(new Error(SENTINEL)).mockResolvedValue(ETH);
     reads.pnk.mockRejectedValue(new Error(SENTINEL));
     await openConnected("/100/courts", 100);
     const user = await openPopover();
-    await waitFor(() => expect(failure("Balances not loaded").heading).toBeTruthy());
-    const { block, place, retry } = failure("Balances not loaded");
-    expect(place).toBe(1);
-    expect(column().children).toHaveLength(2);
-    expect(within(popover() as HTMLElement).getAllByRole("button", { name: "Retry" })).toEqual([retry]);
-    expect(rows()).toEqual({ Address: "0x0000…11cE" });
-    expect(block.textContent).not.toContain(SENTINEL);
-    expectNoAlertInARow();
+    const titles = ["xDAI balance not loaded", "stPNK balance not loaded"];
+    await waitFor(() => expect(alerts()).toEqual(titles));
+    const { label, value, retry } = failedRow(titles, "Retry both balances");
+    expect(label).toBe("Balances");
+    expect(within(value).getByText("Not loaded")).toBeTruthy();
+    expect((popover() as HTMLElement).textContent).not.toContain("Balances not loaded");
+    expect(rowList()).toEqual([
+      ["Address", "0x0000…11cE"],
+      ["Balances", "Not loaded"],
+    ]);
+    expect(retries()).toEqual([retry]);
+    expectNoFailureBlock();
+    expect(document.body.textContent).not.toContain(SENTINEL);
     await user.click(retry);
-    // Only the token read fails again: its own block, in its row's place, after the Balance row.
-    await waitFor(() => expect(rows()).toEqual({ Address: "0x0000…11cE", Balance: "1.00xDAI" }));
+    // Only the token read fails again: its own row, after the Balance row.
+    await waitFor(() => expect(rows()["Balance"]).toBe("1.00xDAI"));
     expect(reads.native).toHaveBeenCalledTimes(2);
     expect(reads.pnk).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(failure("stPNK balance not loaded").place).toBe(2));
-    expect(within(popover() as HTMLElement).queryByRole("heading", { name: "Balances not loaded" })).toBeNull();
+    await waitFor(() => expect(alerts()).toEqual(["stPNK balance not loaded"]));
+    expect(failedRow(["stPNK balance not loaded"], "Retry stPNK balance").label).toBe("stPNK Balance");
+    expect(rowList()).toEqual([
+      ["Address", "0x0000…11cE"],
+      ["Balance", "1.00xDAI"],
+      ["stPNK Balance", "Not loaded"],
+    ]);
+  });
+
+  it("reach a failed read's Retry with Tab and read it again with Enter", async () => {
+    reads.native.mockRejectedValueOnce(new Error(SENTINEL)).mockResolvedValue(ETH);
+    await openConnected("/1/courts", 1);
+    const user = await openPopover();
+    await waitFor(() => expect(alerts()).toEqual(["ETH balance not loaded"]));
+    const { label, retry } = failedRow(["ETH balance not loaded"], "Retry ETH balance");
+    expect(label).toBe("Balance");
+    await waitFor(() =>
+      expect(rowList()).toEqual([
+        ["Address", "0x0000…11cE"],
+        ["Balance", "Not loaded"],
+        ["PNK Balance", "287,936PNK"],
+      ]),
+    );
+    for (let step = 0; step < 10 && document.activeElement !== retry; step += 1) await user.tab();
+    expect(document.activeElement).toBe(retry);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(rows()["Balance"]).toBe("1.0000ETH"));
+    expect(reads.native).toHaveBeenCalledTimes(2);
+    expect(reads.pnk).toHaveBeenCalledTimes(1);
   });
 
   it("keep a loaded balance when a later read fails", async () => {

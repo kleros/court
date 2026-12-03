@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@kleros/ui-components-library/style.css";
 import "./index.css";
 import { App } from "./App.tsx";
-import { browserStorage, createQueryClient } from "./data/index.ts";
+import { browserStorage, createAppServices, createQueryClient } from "./data/index.ts";
 import { boot } from "./shell/boot.ts";
 import { initSentry } from "./shell/sentry.ts";
 import { createThemeStore } from "./shell/theme.ts";
@@ -14,6 +14,7 @@ boot(window, {
   browserStorage,
   createTheme: (storage) => createThemeStore(window, storage),
   createWallet,
+  createServices: createAppServices,
   createQueryClient,
   render: (root, app) =>
     createRoot(root).render(

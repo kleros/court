@@ -2,7 +2,7 @@ import { ApiController } from "@reown/appkit-controllers";
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
-import { createQueryClient } from "../data/index.ts";
+import { createAppServices, createQueryClient } from "../data/index.ts";
 import { createThemeStore } from "../shell/theme.ts";
 import { installOfflineAppKitEnvironment } from "../test/wallet/appKitEnvironment.ts";
 import { storeConnection } from "../test/wallet/appKitFixtures.ts";
@@ -33,6 +33,7 @@ describe("a returning visit to a browser wallet that still authorises the site, 
         theme={createThemeStore(window, storage)}
         wallet={wallet}
         storage={storage}
+        services={createAppServices(wallet, storage)}
         queryClient={createQueryClient()}
       />,
     );

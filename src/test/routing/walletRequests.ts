@@ -8,10 +8,11 @@ import { AppRoutes } from "../../AppRoutes.tsx";
 import { createQueryClient, QueryProvider } from "../../data/index.ts";
 import { captureEmailConfirmation, type AppRoutingProps } from "../../routing/index.ts";
 import { Frame } from "../../shell/Frame.tsx";
+import { reportEmbeddedWallet } from "../../shell/sentry.ts";
 import { createThemeStore } from "../../shell/theme.ts";
 import { ThemeProvider } from "../../shell/ThemeProvider.tsx";
 import { ToastHost } from "../../shell/ToastHost.tsx";
-import { createWallet, type Wallet } from "../../wallet/index.ts";
+import { ConnectProvider, createWallet, type Wallet } from "../../wallet/index.ts";
 import { installOfflineAppKitEnvironment } from "../wallet/appKitEnvironment.ts";
 import { createFakeInjectedWallet, type FakeInjectedWallet } from "../wallet/fakeInjectedWallet.ts";
 import { TEST_ACCOUNT } from "../wallet/testWallet.ts";
@@ -109,21 +110,25 @@ export async function openWithNothingStored(
       WagmiProvider,
       { config: wallet.config },
       createElement(
-        QueryProvider,
-        { client: createQueryClient() },
+        ConnectProvider,
+        { wallet, onEmbeddedWallet: reportEmbeddedWallet },
         createElement(
-          BrowserRouter,
-          null,
+          QueryProvider,
+          { client: createQueryClient() },
           createElement(
-            ThemeProvider,
-            { store: createThemeStore(window, storage) },
+            BrowserRouter,
+            null,
             createElement(
-              ToastHost,
-              null,
-              createElement(Frame, { wallet, storage, children: createElement(Routes, { wallet, storage }) }),
+              ThemeProvider,
+              { store: createThemeStore(window, storage) },
+              createElement(
+                ToastHost,
+                null,
+                createElement(Frame, { wallet, storage, children: createElement(Routes, { wallet, storage }) }),
+              ),
             ),
+            createElement(Probe),
           ),
-          createElement(Probe),
         ),
       ),
     ),

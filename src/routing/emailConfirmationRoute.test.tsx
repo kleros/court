@@ -17,7 +17,7 @@ type HelperModule = typeof import("../test/routing/renderRouting.tsx");
 interface Document {
   readonly routing: RoutingModule;
   readonly helper: HelperModule;
-  readonly AppRoutes: ComponentType<AppRoutingProps>;
+  readonly PlaceholderRoutes: ComponentType<AppRoutingProps>;
   readonly wallet:
     Awaited<ReturnType<typeof import("../test/wallet/testWallet.ts").createConnectedTestWallet>> | undefined;
   readonly config: import("wagmi").Config;
@@ -30,12 +30,12 @@ async function openDocument(url: string, walletChain?: number): Promise<Document
   const routing = await import("./index.ts");
   routing.captureEmailConfirmation(window);
   const helper = await import("../test/routing/renderRouting.tsx");
-  const { AppRoutes } = await import("../AppRoutes.tsx");
+  const { PlaceholderRoutes } = await import("../test/routing/placeholderRoutes.tsx");
   const wallets = await import("../test/wallet/testWallet.ts");
   const wallet =
     walletChain === undefined ? undefined : await wallets.createConnectedTestWallet({ chainId: walletChain });
   const config = wallet?.config ?? wallets.createTestWallet().config;
-  return { routing, helper, AppRoutes, wallet, config };
+  return { routing, helper, PlaceholderRoutes, wallet, config };
 }
 
 const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -72,6 +72,7 @@ function startingPage(
     Home: Plain,
     EmailConfirmation,
     Courts: Plain,
+    JoinCourt: Plain,
     Cases: Plain,
     Case: Plain,
     Tokens: Plain,
@@ -86,7 +87,7 @@ beforeAll(async () => {
   await Promise.all([
     import("./index.ts"),
     import("../test/routing/renderRouting.tsx"),
-    import("../AppRoutes.tsx"),
+    import("../test/routing/placeholderRoutes.tsx"),
     import("../test/wallet/testWallet.ts"),
     import("../test/wallet/appKitEnvironment.ts"),
   ]);
@@ -113,9 +114,9 @@ describe("an email confirmation link", () => {
     [`/${LINK}`, "/"],
   ] as const) {
     it(`opened as ${url.replace(ADDRESS, "A").replace(TOKEN, "T")} shows the confirmation page, its entry marked`, async () => {
-      const { helper, AppRoutes, config, routing } = await openDocument(url);
+      const { helper, PlaceholderRoutes, config, routing } = await openDocument(url);
       expect(here()).toBe(path);
-      const view = helper.renderRouting(AppRoutes, { config, entries: [path] });
+      const view = helper.renderRouting(PlaceholderRoutes, { config, entries: [path] });
       await settle();
       expect(heading()).toBe("Email confirmation");
       const { state, action, pathname } = view.current();
@@ -132,33 +133,36 @@ describe("an email confirmation link", () => {
   }
 
   it("on a page other than home shows that page, holding nothing", async () => {
-    const { helper, AppRoutes, config } = await openDocument(`/1/courts${LINK}`);
+    const { helper, PlaceholderRoutes, config } = await openDocument(`/1/courts${LINK}`);
     expect(here()).toBe("/1/courts");
-    const view = helper.renderRouting(AppRoutes, { config, entries: ["/1/courts"] });
+    const view = helper.renderRouting(PlaceholderRoutes, { config, entries: ["/1/courts"] });
     await settle();
     expect(heading()).toBe("Courts");
     expect(view.seen).toHaveLength(1);
   });
 
   it("keeps unrelated navigation state in the replace that marks its entry", async () => {
-    const { helper, AppRoutes, config } = await openDocument(`/${LINK}`);
-    const view = helper.renderRouting(AppRoutes, { config, entries: [{ pathname: "/", state: { from: "menu" } }] });
+    const { helper, PlaceholderRoutes, config } = await openDocument(`/${LINK}`);
+    const view = helper.renderRouting(PlaceholderRoutes, {
+      config,
+      entries: [{ pathname: "/", state: { from: "menu" } }],
+    });
     await settle();
     expect(view.current().state).toMatchObject({ from: "menu", emailConfirmation: expect.any(String) as unknown });
   });
 
   it("with the legacy parameter is marked by the replace that drops it", async () => {
-    const { helper, AppRoutes, config } = await openDocument(`/1/?requiredChainId=100${LINK}`);
+    const { helper, PlaceholderRoutes, config } = await openDocument(`/1/?requiredChainId=100${LINK}`);
     expect(here()).toBe("/1/?requiredChainId=100");
-    const view = helper.renderRouting(AppRoutes, { config, entries: ["/1/?requiredChainId=100"] });
+    const view = helper.renderRouting(PlaceholderRoutes, { config, entries: ["/1/?requiredChainId=100"] });
     await settle();
     expect(view.seen.map(helper.urlOf)).toEqual(["/1/?requiredChainId=100", "/1/"]);
     expect(heading()).toBe("Email confirmation");
   });
 
   it("keeps its entry through a follow of the wallet's chain", async () => {
-    const { helper, AppRoutes, wallet, config } = await openDocument(`/1/${LINK}`, 1);
-    const view = helper.renderRouting(AppRoutes, { config, entries: ["/1/"] });
+    const { helper, PlaceholderRoutes, wallet, config } = await openDocument(`/1/${LINK}`, 1);
+    const view = helper.renderRouting(PlaceholderRoutes, { config, entries: ["/1/"] });
     await settle();
     act(() => {
       wallet?.changeChain(100);
@@ -173,8 +177,8 @@ describe("an email confirmation link", () => {
     [`/1/?requiredChainId=100${LINK}`, "/1/?requiredChainId=100"],
   ] as const) {
     it(`opened as ${url.replace(ADDRESS, "A").replace(TOKEN, "T")} with the wallet on an unsupported network marks its entry, the URL kept`, async () => {
-      const { helper, AppRoutes, config } = await openDocument(url, 137);
-      const view = helper.renderRouting(AppRoutes, { config, entries: [path] });
+      const { helper, PlaceholderRoutes, config } = await openDocument(url, 137);
+      const view = helper.renderRouting(PlaceholderRoutes, { config, entries: [path] });
       await settle();
       expect(heading()).toBe("Unsupported network");
       expect(view.seen.map(helper.urlOf)).toEqual([path, path]);
@@ -186,8 +190,8 @@ describe("an email confirmation link", () => {
   }
 
   it("on another chain than the wallet's shows the confirmation without the switch dialog", async () => {
-    const { helper, AppRoutes, config } = await openDocument(`/100/${LINK}`, 1);
-    helper.renderRouting(AppRoutes, { config, entries: ["/100/"] });
+    const { helper, PlaceholderRoutes, config } = await openDocument(`/100/${LINK}`, 1);
+    helper.renderRouting(PlaceholderRoutes, { config, entries: ["/100/"] });
     await settle();
     expect(heading()).toBe("Email confirmation");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -224,8 +228,8 @@ describe("an email confirmation link", () => {
   });
 
   it("is not shown on another entry of the same path: a push to it shows Home", async () => {
-    const { helper, AppRoutes, config } = await openDocument(`/1/${LINK}`);
-    const view = helper.renderRouting(AppRoutes, { config, entries: ["/1/"] });
+    const { helper, PlaceholderRoutes, config } = await openDocument(`/1/${LINK}`);
+    const view = helper.renderRouting(PlaceholderRoutes, { config, entries: ["/1/"] });
     await settle();
     await act(async () => {
       await view.navigate()("/1/");
@@ -236,13 +240,13 @@ describe("an email confirmation link", () => {
   });
 
   it("is not shown on an entry the browser makes for a hash edited in the address bar", async () => {
-    const { AppRoutes, config, helper } = await openDocument(`/1/${LINK}`);
+    const { PlaceholderRoutes, config, helper } = await openDocument(`/1/${LINK}`);
     const { BrowserRouter } = await import("react-router");
     const { WagmiProvider } = await import("wagmi");
     render(
       <WagmiProvider config={config} reconnectOnMount={false}>
         <BrowserRouter>
-          <AppRoutes wallet={helper.walletOf(config)} storage={undefined} />
+          <PlaceholderRoutes wallet={helper.walletOf(config)} storage={undefined} />
         </BrowserRouter>
       </WagmiProvider>,
     );
@@ -265,12 +269,12 @@ describe("an email confirmation link", () => {
 
   it("after a reload of the cleaned page shows Home", async () => {
     const first = await openDocument(`/1/${LINK}`);
-    const view = first.helper.renderRouting(first.AppRoutes, { config: first.config, entries: ["/1/"] });
+    const view = first.helper.renderRouting(first.PlaceholderRoutes, { config: first.config, entries: ["/1/"] });
     await settle();
     const { state } = view.current();
     view.unmount();
     const reloaded = await openDocument("/1/");
-    reloaded.helper.renderRouting(reloaded.AppRoutes, {
+    reloaded.helper.renderRouting(reloaded.PlaceholderRoutes, {
       config: reloaded.config,
       entries: [{ pathname: "/1/", state }],
     });
@@ -279,8 +283,8 @@ describe("an email confirmation link", () => {
   });
 
   it("the confirmation page placeholder starts nothing and sends nothing", async () => {
-    const { helper, AppRoutes, config, routing } = await openDocument(`/1/${LINK}`);
-    const view = helper.renderRouting(AppRoutes, { config, entries: ["/1/"] });
+    const { helper, PlaceholderRoutes, config, routing } = await openDocument(`/1/${LINK}`);
+    const view = helper.renderRouting(PlaceholderRoutes, { config, entries: ["/1/"] });
     await settle();
     expect(heading()).toBe("Email confirmation");
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
@@ -293,8 +297,8 @@ describe("an email confirmation link", () => {
 
 describe("a confirmation link under StrictMode with the app's own placeholder", () => {
   it("renders the placeholder", async () => {
-    const { helper, AppRoutes, config } = await openDocument(`/1/${LINK}`);
-    helper.renderRouting(AppRoutes, { config, entries: ["/1/"], strict: true });
+    const { helper, PlaceholderRoutes, config } = await openDocument(`/1/${LINK}`);
+    helper.renderRouting(PlaceholderRoutes, { config, entries: ["/1/"], strict: true });
     await settle();
     expect(heading()).toBe("Email confirmation");
   });

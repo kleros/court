@@ -1,6 +1,6 @@
 import { act, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppRoutes } from "../AppRoutes.tsx";
+import { PlaceholderRoutes } from "../test/routing/placeholderRoutes.tsx";
 import { loadedByBackForward, renderRouting, settle, testStorage, urlOf } from "../test/routing/renderRouting.tsx";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import { createConnectedTestWallet, createReturningTestWallet, createTestWallet } from "../test/wallet/testWallet.ts";
@@ -17,7 +17,7 @@ afterEach(() => {
 const KEY = "@@kleros/court/fallback-chain-id";
 
 async function withoutWalletAt(path: string, storage: Storage | undefined) {
-  const view = renderRouting(AppRoutes, { config: createTestWallet().config, entries: [path], storage });
+  const view = renderRouting(PlaceholderRoutes, { config: createTestWallet().config, entries: [path], storage });
   await settle();
   return view;
 }
@@ -106,7 +106,7 @@ describe("the chain stored for visits without a wallet", () => {
     const wallet = createTestWallet();
     const held = wallet.holdNext("eth_requestAccounts");
     const connecting = wallet.connect().catch(() => undefined);
-    const view = renderRouting(AppRoutes, { config: wallet.config, entries: ["/100/courts"], storage });
+    const view = renderRouting(PlaceholderRoutes, { config: wallet.config, entries: ["/100/courts"], storage });
     await settle();
     await act(async () => {
       await view.navigate()("/1/courts");
@@ -122,7 +122,7 @@ describe("the chain stored for visits without a wallet", () => {
   it("is not written by a disconnect when the document opened with a wallet connected", async () => {
     const storage = testStorage();
     const wallet = await createConnectedTestWallet({ chainId: 100 });
-    renderRouting(AppRoutes, { config: wallet.config, entries: ["/100/courts"], storage });
+    renderRouting(PlaceholderRoutes, { config: wallet.config, entries: ["/100/courts"], storage });
     await settle();
     await act(() => wallet.disconnect());
     await settle();
@@ -133,7 +133,7 @@ describe("the chain stored for visits without a wallet", () => {
   it("is not written while a wallet is connected", async () => {
     const storage = testStorage();
     const wallet = await createConnectedTestWallet({ chainId: 1 });
-    renderRouting(AppRoutes, { config: wallet.config, entries: ["/100/courts"], storage });
+    renderRouting(PlaceholderRoutes, { config: wallet.config, entries: ["/100/courts"], storage });
     await settle();
     expect(storage.items.has(KEY)).toBe(false);
   });
@@ -141,7 +141,12 @@ describe("the chain stored for visits without a wallet", () => {
   it("is not written while a remembered wallet is restored, nor once it is", async () => {
     const storage = testStorage();
     const wallet = await createReturningTestWallet();
-    renderRouting(AppRoutes, { config: wallet.config, entries: ["/1/courts"], storage, reconnectOnMount: true });
+    renderRouting(PlaceholderRoutes, {
+      config: wallet.config,
+      entries: ["/1/courts"],
+      storage,
+      reconnectOnMount: true,
+    });
     await settle();
     expect(storage.items.has(KEY)).toBe(false);
     act(() => {
@@ -161,7 +166,7 @@ describe("the chain stored for visits without a wallet", () => {
     const wallet = createTestWallet();
     const held = wallet.holdNext("eth_requestAccounts");
     const connecting = wallet.connect().catch(() => undefined);
-    renderRouting(AppRoutes, { config: wallet.config, entries: ["/100/courts"], storage });
+    renderRouting(PlaceholderRoutes, { config: wallet.config, entries: ["/100/courts"], storage });
     await settle();
     expect(storage.items.has(KEY)).toBe(false);
     held.reject(Object.assign(new Error("User rejected the request."), { code: 4001 }));

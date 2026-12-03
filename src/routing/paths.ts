@@ -36,10 +36,55 @@ function caseSegment(caseId: bigint): string {
   return caseId.toString();
 }
 
-/** The app's pages, built from a court chain and a parsed case number only. */
+/** The largest court id a contract can hold: courts are uint96. */
+const MAX_COURT_ID = 2n ** 96n - 1n;
+
+/** Decimal digits without a leading zero; 29 digits is the length of 2^96 - 1. */
+const COURT_ID = /^(?:0|[1-9]\d{0,28})$/;
+
+/** The query parameter of Join a Court that names the picked court. */
+const COURT_PARAM = "court";
+
+/**
+ * The court a URL's `court` parameter names, or undefined: plain decimal digits without a leading zero, at most
+ * 2^96 - 1, so `023`, `-1` and `1e3` name none and no read is made for them.
+ */
+export function courtParam(search: string): bigint | undefined {
+  const value = new URLSearchParams(search).get(COURT_PARAM);
+  if (value === null || !COURT_ID.test(value)) return undefined;
+  const id = BigInt(value);
+  return id <= MAX_COURT_ID ? id : undefined;
+}
+
+/** `search` without the court parameter; byte for byte when it has none, else re-serialized. */
+export function withoutCourtParam(search: string): string {
+  const params = new URLSearchParams(search);
+  if (!params.has(COURT_PARAM)) return search;
+  params.delete(COURT_PARAM);
+  const rest = params.toString();
+  return rest === "" ? "" : `?${rest}`;
+}
+
+/** `search` with the court parameter naming `courtId`, in its place when it had one, else last; re-serialized. */
+export function withCourtParam(search: string, courtId: bigint): string {
+  const params = new URLSearchParams(search);
+  params.set(COURT_PARAM, courtSegment(courtId));
+  return `?${params.toString()}`;
+}
+
+function courtSegment(courtId: bigint): string {
+  if (typeof courtId !== "bigint" || courtId < 0n || courtId > MAX_COURT_ID)
+    throw new RangeError("A court path needs a court id between 0 and 2^96 - 1.");
+  return courtId.toString();
+}
+
+/** The app's pages, built from a court chain, a parsed case number and a parsed court id only. */
 export const paths = Object.freeze({
   home: (chainId: CourtChainId) => `/${chainSegment(chainId)}/`,
   courts: (chainId: CourtChainId) => `/${chainSegment(chainId)}/courts`,
+  /** Join a Court, on `courtId` when one is given. */
+  joinCourt: (chainId: CourtChainId, courtId?: bigint) =>
+    `/${chainSegment(chainId)}/courts/join${courtId === undefined ? "" : `?${COURT_PARAM}=${courtSegment(courtId)}`}`,
   cases: (chainId: CourtChainId) => `/${chainSegment(chainId)}/cases`,
   case: (chainId: CourtChainId, caseId: bigint) => `/${chainSegment(chainId)}/cases/${caseSegment(caseId)}`,
   tokens: (chainId: CourtChainId) => `/${chainSegment(chainId)}/tokens`,

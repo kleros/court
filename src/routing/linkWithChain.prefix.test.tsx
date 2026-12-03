@@ -10,7 +10,13 @@ describe("/1/courts opened with nothing stored and a browser wallet on Gnosis Ch
   });
 
   it("keeps Courts on Ethereum Mainnet, the chain the link names, under the switch dialog", () => {
-    expect(visit.shown).toEqual([{ url: "/1/courts", status: "connecting", main: "CourtsEthereum Mainnet" }]);
+    expect(visit.shown).toEqual([
+      {
+        url: "/1/courts",
+        status: "connecting",
+        main: "CourtsEthereum MainnetSelect courts and stake PNKBuy PNKJoin a Court",
+      },
+    ]);
     expect(screen.getByRole("dialog").textContent).toContain(
       "This page shows Ethereum Mainnet. Your wallet is on Gnosis Chain.",
     );

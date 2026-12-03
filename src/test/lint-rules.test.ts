@@ -25,9 +25,17 @@ function relativeSources(text: string): string[] {
   return [...text.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"(\.{1,2}\/[^"]+)"/g)].map((match) => match[1] ?? "");
 }
 
+/**
+ * A shipped file under no directory's import row, so a case there meets only the rule it is about (a file of src/pages
+ * meets the pages row too).
+ */
+const NO_ROW = "src/elsewhere/case/Votes.tsx";
+
 interface RuleCase {
   readonly name: string;
   readonly fixture: string;
+  /** The fixtures' extension: tsx for a rule about JSX. */
+  readonly extension?: "ts" | "tsx";
   /** The rule of each break in the failing fixture, in line order (import() is caught by no-restricted-syntax). */
   readonly reports: readonly string[];
   /** A shipped file the rule applies to. */
@@ -43,7 +51,7 @@ const CASES: readonly RuleCase[] = [
     name: "outside src/core, core is imported only through src/core/index.ts",
     fixture: "core-barrel",
     reports: ["no-restricted-imports", "no-restricted-syntax"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: ["src/core/dispute.ts"],
   },
   {
@@ -57,7 +65,7 @@ const CASES: readonly RuleCase[] = [
     name: "only src/wallet imports @reown packages",
     fixture: "reown",
     reports: ["no-restricted-imports", "no-restricted-syntax"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: ["src/wallet/setup.ts", "src/wallet/adapter.ts"],
   },
   {
@@ -71,7 +79,7 @@ const CASES: readonly RuleCase[] = [
     name: "shipped code uses no wagmi read hook or read action",
     fixture: "wagmi-reads",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: [],
   },
   {
@@ -85,14 +93,14 @@ const CASES: readonly RuleCase[] = [
     name: "outside src/wallet, the wallet layer is imported only through src/wallet/index.ts",
     fixture: "wallet-index",
     reports: ["no-restricted-imports", "no-restricted-syntax"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: [],
   },
   {
     name: "outside src/data, the data layer is imported only through src/data/index.ts",
     fixture: "data-index",
     reports: ["no-restricted-imports", "no-restricted-syntax"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: [],
   },
   {
@@ -100,14 +108,14 @@ const CASES: readonly RuleCase[] = [
     fixture: "wallet-imports",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
     at: "src/wallet/connect/Connect.ts",
-    allowedAt: ["src/pages/case/Votes.tsx"],
+    allowedAt: [NO_ROW],
   },
   {
     name: "src/data imports only core, the wallet layer, the runner, src/env.ts, React and TanStack Query",
     fixture: "data-imports",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
     at: "src/data/sends/stake.ts",
-    allowedAt: ["src/pages/case/Votes.tsx"],
+    allowedAt: [NO_ROW],
   },
   {
     name: "src/core uses no React, wagmi, Reown, TanStack, UI library, browser global or import.meta",
@@ -123,20 +131,20 @@ const CASES: readonly RuleCase[] = [
       "no-restricted-syntax",
     ],
     at: "src/core/rules/vote.ts",
-    allowedAt: ["src/pages/case/Votes.tsx"],
+    allowedAt: [NO_ROW],
   },
   {
     name: "only src/env.ts reads import.meta.env",
     fixture: "import-meta-env",
     reports: ["no-restricted-syntax"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: ["src/env.ts"],
   },
   {
     name: "shipped code runs no code from text",
     fixture: "eval",
     reports: ["no-eval", "no-new-func", "no-implied-eval"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: [],
   },
   {
@@ -144,7 +152,7 @@ const CASES: readonly RuleCase[] = [
     fixture: "routing-imports",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
     at: "src/routing/headers/appCsp.ts",
-    allowedAt: ["src/pages/case/Votes.tsx"],
+    allowedAt: [NO_ROW],
   },
   {
     name: "src/ui imports only core, safe-content, React, react-aria-components and the UI library",
@@ -159,7 +167,8 @@ const CASES: readonly RuleCase[] = [
       "no-restricted-imports",
     ],
     at: "src/ui/SwitchButtons/SwitchButtons.tsx",
-    allowedAt: ["src/pages/case/Votes.tsx"],
+    // A folder where react-router is allowed and no import row applies yet.
+    allowedAt: ["src/widgets/case/Votes.tsx"],
   },
   {
     name: "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas, widgets, src/env.ts, React and react-router",
@@ -172,13 +181,13 @@ const CASES: readonly RuleCase[] = [
       "no-restricted-imports",
     ],
     at: "src/shell/frame/Header.tsx",
-    allowedAt: ["src/pages/case/Votes.tsx"],
+    allowedAt: [NO_ROW],
   },
   {
     name: "only src/ui imports react-aria-components",
     fixture: "react-aria",
     reports: ["no-restricted-imports", "no-restricted-syntax"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: ["src/ui/HeaderPopover.tsx", "src/ui/HeaderPopover/HeaderPopover.tsx"],
   },
   {
@@ -204,28 +213,90 @@ const CASES: readonly RuleCase[] = [
     allowedAt: ["src/shell/RootErrorBoundary.tsx"],
   },
   {
+    name: "only src/safe-content imports react-markdown, unified, remark, rehype, hast utilities, URL attributes, unist utilities and vfile",
+    fixture: "markdown",
+    reports: [
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-syntax",
+    ],
+    at: NO_ROW,
+    allowedAt: ["src/safe-content/worker/parse.ts"],
+  },
+  {
+    name: "only src/safe-content draws a raw <a href> or an <iframe>",
+    fixture: "raw-anchor",
+    extension: "tsx",
+    reports: ["no-restricted-syntax", "no-restricted-syntax"],
+    at: "src/pages/courts/Courts.tsx",
+    allowedAt: ["src/safe-content/links/TextLink.tsx"],
+  },
+  {
+    name: "no shipped file writes HTML into the page as text, safe content included",
+    fixture: "inner-html",
+    reports: [
+      "no-restricted-syntax",
+      "no-restricted-syntax",
+      "no-restricted-syntax",
+      "no-restricted-syntax",
+      "no-restricted-syntax",
+    ],
+    at: "src/safe-content/worker/parse.ts",
+    allowedAt: [],
+  },
+  {
+    name: "src/safe-content imports only core, src/env.ts, React, the UI library, react-markdown and the Markdown parse packages",
+    fixture: "safe-content-imports",
+    // react-router is reported twice: by the safe-content row and by the rule that keeps react-router to its own folders.
+    reports: [
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-syntax",
+    ],
+    at: "src/safe-content/worker/parse.ts",
+    allowedAt: [],
+  },
+  {
+    name: "src/pages imports only core, ui, safe-content, data, the wallet layer, routing, widgets, src/env.ts, React and react-router",
+    fixture: "pages-imports",
+    reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
+    at: "src/pages/courts/Courts.tsx",
+    allowedAt: [NO_ROW],
+  },
+  {
     name: "no value is typed any",
     fixture: "explicit-any",
     reports: ["@typescript-eslint/no-explicit-any"],
-    at: "src/pages/case/Votes.tsx",
+    at: NO_ROW,
     allowedAt: [],
     alsoInTests: true,
   },
 ];
 
 describe("lint rules of the import table", () => {
-  for (const { name, fixture, reports, at, allowedAt, alsoInTests = false } of CASES) {
+  for (const { name, fixture, extension = "ts", reports, at, allowedAt, alsoInTests = false } of CASES) {
+    const fail = `${fixture}.fail.${extension}`;
+    const pass = `${fixture}.pass.${extension}`;
     describe(name, () => {
-      it(`reports each break in ${fixture}.fail.ts`, async () => {
-        expect(await reported(`${fixture}.fail.ts`, at)).toEqual(reports);
+      it(`reports each break in ${fail}`, async () => {
+        expect(await reported(fail, at)).toEqual(reports);
       });
 
-      it(`accepts ${fixture}.pass.ts`, async () => {
-        expect(await reported(`${fixture}.pass.ts`, at)).toEqual([]);
+      it(`accepts ${pass}`, async () => {
+        expect(await reported(pass, at)).toEqual([]);
       });
 
-      it(`resolves every relative import of ${fixture}.fail.ts and ${fixture}.pass.ts to a file under src from ${at}`, () => {
-        for (const file of [`${fixture}.fail.ts`, `${fixture}.pass.ts`]) {
+      it(`resolves every relative import of ${fail} and ${pass} to a file under src from ${at}`, () => {
+        for (const file of [fail, pass]) {
           for (const source of relativeSources(fixtureText(file))) {
             const target = path.resolve(ROOT, path.dirname(at), source);
             expect(`${source} -> ${path.relative(ROOT, target)}`).toMatch(/ -> src\//);
@@ -235,23 +306,23 @@ describe("lint rules of the import table", () => {
       });
 
       for (const allowed of allowedAt) {
-        it(`accepts ${fixture}.fail.ts in ${allowed}`, async () => {
-          expect(await reported(`${fixture}.fail.ts`, allowed)).toEqual([]);
+        it(`accepts ${fail} in ${allowed}`, async () => {
+          expect(await reported(fail, allowed)).toEqual([]);
         });
       }
 
-      it(`${alsoInTests ? "reports" : "accepts"} ${fixture}.fail.ts in a test file and in test support`, async () => {
+      it(`${alsoInTests ? "reports" : "accepts"} ${fail} in a test file and in test support`, async () => {
         const test = at.replace(/\.(tsx?)$/, ".test.$1");
         const expected = alsoInTests ? reports : [];
-        expect(await reported(`${fixture}.fail.ts`, test)).toEqual(expected);
-        expect(await reported(`${fixture}.fail.ts`, "src/test/wallet/doubles.ts")).toEqual(expected);
-        expect(await reported(`${fixture}.fail.ts`, "src/core/testing/vote-fixture.ts")).toEqual(expected);
+        expect(await reported(fail, test)).toEqual(expected);
+        expect(await reported(fail, `src/test/wallet/doubles.${extension}`)).toEqual(expected);
+        expect(await reported(fail, `src/core/testing/vote-fixture.${extension}`)).toEqual(expected);
       });
     });
   }
 
   it("judges core and test-support imports written from the project root as the relative ones", async () => {
-    const at = "src/pages/case/Votes.tsx";
+    const at = NO_ROW;
     expect(await reportedFor('export { words } from "/src/core/ipfs.ts";\n', at)).toEqual(["no-restricted-imports"]);
     expect(await reportedFor('export const load = () => import("/src/core/ipfs.ts");\n', at)).toEqual([
       "no-restricted-syntax",
@@ -444,8 +515,61 @@ describe("lint rules of the import table", () => {
       expect(await reportedFor(`${line}\n`, at), line).toContain("no-restricted-imports");
   });
 
+  it("reports a page importing another page, from any depth, and lets a page's files import each other", async () => {
+    expect(await reportedFor('export { Home } from "../home/Home.tsx";\n', "src/pages/courts/Courts.tsx")).toEqual([
+      "no-restricted-imports",
+    ]);
+    expect(
+      await reportedFor('export { Home } from "../../home/Home.tsx";\n', "src/pages/courts/join/Join.tsx"),
+    ).toEqual(["no-restricted-imports"]);
+    expect(
+      await reportedFor('export const load = () => import("../home/Home.tsx");\n', "src/pages/courts/Courts.tsx"),
+    ).toEqual(["no-restricted-syntax"]);
+    expect(await reportedFor('export { Courts } from "../Courts.tsx";\n', "src/pages/courts/join/Join.tsx")).toEqual(
+      [],
+    );
+    expect(await reportedFor('export { Join } from "./join/Join.tsx";\n', "src/pages/courts/Courts.tsx")).toEqual([]);
+    expect(
+      await reportedFor('export { Home } from "/src/pages/home/Home.tsx";\n', "src/pages/courts/Courts.tsx"),
+    ).toEqual(["no-restricted-imports"]);
+  });
+
+  it("reports rehype-raw and the library's FileViewer everywhere, safe content included", async () => {
+    for (const at of ["src/safe-content/SafeMarkdown.tsx", "src/ui/Viewer/Viewer.tsx", NO_ROW]) {
+      expect(await reportedFor('export { default } from "rehype-raw";\n', at), at).toContain("no-restricted-imports");
+      expect(await reportedFor('export { FileViewer } from "@kleros/ui-components-library";\n', at), at).toEqual([
+        "no-restricted-imports",
+      ]);
+    }
+  });
+
+  it("reports dangerouslySetInnerHTML as a JSX attribute", async () => {
+    expect(
+      await reportedFor(
+        'export const X = () => <div dangerouslySetInnerHTML={{ __html: "x" }} />;\n',
+        "src/pages/courts/X.tsx",
+      ),
+    ).toEqual(["no-restricted-syntax"]);
+  });
+
+  it("holds the build plugins to the same rule on writing HTML, but not their tests", async () => {
+    const fail = fixtureText("inner-html.fail.ts");
+    expect(await reportedFor(fail, "vite-plugins/headers.ts")).toEqual([
+      "no-restricted-syntax",
+      "no-restricted-syntax",
+      "no-restricted-syntax",
+      "no-restricted-syntax",
+      "no-restricted-syntax",
+    ]);
+    expect(await reportedFor(fixtureText("inner-html.pass.ts"), "vite-plugins/headers.ts")).toEqual([]);
+    expect(await reportedFor(fail, "vite-plugins/headers.test.ts")).toEqual([]);
+  });
+
   it("uses every fixture file", () => {
-    const named = CASES.flatMap(({ fixture }) => [`${fixture}.fail.ts`, `${fixture}.pass.ts`]).sort();
+    const named = CASES.flatMap(({ fixture, extension = "ts" }) => [
+      `${fixture}.fail.${extension}`,
+      `${fixture}.pass.${extension}`,
+    ]).sort();
     expect(readdirSync(FIXTURES).sort()).toEqual(named);
   });
 });

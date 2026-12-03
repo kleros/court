@@ -12,7 +12,11 @@ describe("/courts?requiredChainId=1 opened with nothing stored and a browser wal
   it("shows Courts on Ethereum Mainnet, the chain the parameter names, under the switch dialog", () => {
     expect(visit.shown).toEqual([
       { url: "/courts?requiredChainId=1", status: "connecting", main: null },
-      { url: "/1/courts", status: "connecting", main: "CourtsEthereum Mainnet" },
+      {
+        url: "/1/courts",
+        status: "connecting",
+        main: "CourtsEthereum MainnetSelect courts and stake PNKBuy PNKJoin a Court",
+      },
     ]);
     expect(screen.getByRole("dialog").textContent).toContain(
       "This page shows Ethereum Mainnet. Your wallet is on Gnosis Chain.",

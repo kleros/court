@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppRoutes } from "../AppRoutes.tsx";
+import { PlaceholderRoutes } from "../test/routing/placeholderRoutes.tsx";
 import {
   loadedByBackForward,
   renderRouting,
@@ -30,7 +30,7 @@ async function connectedAt(
   options: { switchChain?: "approve" | "decline" | Error } = {},
 ) {
   const wallet = await createConnectedTestWallet({ chainId, ...options });
-  const view = renderRouting(AppRoutes, { config: wallet.config, entries: [path] });
+  const view = renderRouting(PlaceholderRoutes, { config: wallet.config, entries: [path] });
   await settle();
   return { wallet, view };
 }
@@ -121,7 +121,7 @@ describe("the wallet changing chain", () => {
 
   it("keeps unrelated navigation state", async () => {
     const wallet = await createConnectedTestWallet({ chainId: 1 });
-    const view = renderRouting(AppRoutes, {
+    const view = renderRouting(PlaceholderRoutes, {
       config: wallet.config,
       entries: [{ pathname: "/1/courts", state: { from: "menu" } }],
     });
@@ -179,7 +179,10 @@ describe("a case's destination keeps the path as written and writes the number f
 
   it("on the removal of the legacy parameter", async () => {
     const wallet = createTestWallet();
-    const view = renderRouting(AppRoutes, { config: wallet.config, entries: ["/1/CASES/5/?requiredChainId=1#v"] });
+    const view = renderRouting(PlaceholderRoutes, {
+      config: wallet.config,
+      entries: ["/1/CASES/5/?requiredChainId=1#v"],
+    });
     await settle();
     expect(view.seen.map(urlOf)).toEqual(["/1/CASES/5/?requiredChainId=1#v", "/1/CASES/5/#v"]);
   });
@@ -443,7 +446,7 @@ describe("Back and Forward while a wallet is connected", () => {
 
   it("Back to a URL without a chain shows the page on the wallet's chain in one replace", async () => {
     const wallet = await createConnectedTestWallet({ chainId: 100 });
-    const view = renderRouting(AppRoutes, {
+    const view = renderRouting(PlaceholderRoutes, {
       config: wallet.config,
       entries: ["/courts?requiredChainId=1", "/100/cases"],
     });
@@ -460,7 +463,7 @@ describe("Back and Forward while a wallet is connected", () => {
 describe("the document's first page", () => {
   async function returningAt(path: string) {
     const wallet = await createReturningTestWallet();
-    const view = renderRouting(AppRoutes, { config: wallet.config, entries: [path], reconnectOnMount: true });
+    const view = renderRouting(PlaceholderRoutes, { config: wallet.config, entries: [path], reconnectOnMount: true });
     await settle();
     expect(view.seen.map(urlOf)).toEqual([path]);
     act(() => {
@@ -496,7 +499,11 @@ describe("the document's first page", () => {
 
   it("an unprefixed URL waits for the restored wallet, never showing Ethereum first", async () => {
     const wallet = await createReturningTestWallet();
-    const view = renderRouting(AppRoutes, { config: wallet.config, entries: ["/courts"], reconnectOnMount: true });
+    const view = renderRouting(PlaceholderRoutes, {
+      config: wallet.config,
+      entries: ["/courts"],
+      reconnectOnMount: true,
+    });
     await settle();
     expect(view.seen.map(urlOf)).toEqual(["/courts"]);
     expect(screen.queryByRole("main")).toBeNull();
@@ -517,7 +524,7 @@ describe("the document's first page", () => {
     const wallet = createTestWallet({ chainId: 100 });
     const held = wallet.holdNext("eth_requestAccounts");
     const connecting = wallet.connect();
-    const view = renderRouting(AppRoutes, { config: wallet.config, entries: ["/1/courts"] });
+    const view = renderRouting(PlaceholderRoutes, { config: wallet.config, entries: ["/1/courts"] });
     await settle();
     expect(urlOf(view.current())).toBe("/1/courts");
     held.release();
@@ -532,7 +539,7 @@ describe("the document's first page", () => {
   it("loaded by Back or Forward, a page shown with no wallet asks to switch when a wallet then connects on another chain", async () => {
     loadedByBackForward();
     const wallet = createTestWallet({ chainId: 100 });
-    const view = renderRouting(AppRoutes, { config: wallet.config, entries: ["/1/courts"] });
+    const view = renderRouting(PlaceholderRoutes, { config: wallet.config, entries: ["/1/courts"] });
     await settle();
     expect(heading()).toBe("Courts");
     await act(() => wallet.connect());
@@ -545,7 +552,7 @@ describe("the document's first page", () => {
     const wallet = createTestWallet({ chainId: 100 });
     const held = wallet.holdNext("eth_requestAccounts");
     const connecting = wallet.connect();
-    const view = renderRouting(AppRoutes, { config: wallet.config, entries: ["/courts?requiredChainId=137"] });
+    const view = renderRouting(PlaceholderRoutes, { config: wallet.config, entries: ["/courts?requiredChainId=137"] });
     await settle();
     expect(urlOf(view.current())).toBe("/1/courts");
     held.release();

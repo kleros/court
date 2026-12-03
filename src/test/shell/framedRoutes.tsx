@@ -4,14 +4,15 @@ import { AppRoutes } from "../../AppRoutes.tsx";
 import { createQueryClient, QueryProvider, type QueryClient } from "../../data/index.ts";
 import type { AppRoutingProps } from "../../routing/index.ts";
 import { Frame } from "../../shell/Frame.tsx";
+import { reportEmbeddedWallet } from "../../shell/sentry.ts";
 import { createThemeStore } from "../../shell/theme.ts";
 import { ThemeProvider } from "../../shell/ThemeProvider.tsx";
 import { ToastHost } from "../../shell/ToastHost.tsx";
+import { ConnectProvider } from "../../wallet/index.ts";
 
 /**
- * The app's routes inside the frame and the providers App.tsx puts between the router and the frame, for
- * renderRouting: what App renders, on a MemoryRouter and a test wallet. The QueryClient and the routes may be the
- * test's.
+ * The app's routes inside the frame and the providers App.tsx puts around the frame, for renderRouting: what App
+ * renders, on a MemoryRouter and a test wallet. The QueryClient and the routes may be the test's.
  */
 export function framedRoutes(
   queryClient: QueryClient = createQueryClient(),
@@ -20,15 +21,17 @@ export function framedRoutes(
   const theme = createThemeStore(window, undefined);
   return function FramedRoutes({ wallet, storage }: AppRoutingProps) {
     return (
-      <QueryProvider client={queryClient}>
-        <ThemeProvider store={theme}>
-          <ToastHost>
-            <Frame wallet={wallet} storage={storage}>
-              <Routes wallet={wallet} storage={storage} />
-            </Frame>
-          </ToastHost>
-        </ThemeProvider>
-      </QueryProvider>
+      <ConnectProvider wallet={wallet} onEmbeddedWallet={reportEmbeddedWallet}>
+        <QueryProvider client={queryClient}>
+          <ThemeProvider store={theme}>
+            <ToastHost>
+              <Frame wallet={wallet} storage={storage}>
+                <Routes wallet={wallet} storage={storage} />
+              </Frame>
+            </ToastHost>
+          </ThemeProvider>
+        </QueryProvider>
+      </ConnectProvider>
     );
   };
 }

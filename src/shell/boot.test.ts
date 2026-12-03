@@ -98,6 +98,10 @@ function factories(calls: string[] = []) {
       seenLocations.push(window.location.href);
       return { origin, themeMode, setThemeMode: vi.fn() };
     }),
+    createServices: vi.fn((wallet: unknown, givenStorage: Storage | undefined) => {
+      calls.push("services");
+      return { services: true, wallet, storage: givenStorage };
+    }),
     createQueryClient: vi.fn(() => {
       calls.push("query client");
       return { client: true };
@@ -115,6 +119,7 @@ function expectNothingStarted(made: ReturnType<typeof factories>, calls: readonl
   expect(made.browserStorage).not.toHaveBeenCalled();
   expect(made.createTheme).not.toHaveBeenCalled();
   expect(made.createWallet).not.toHaveBeenCalled();
+  expect(made.createServices).not.toHaveBeenCalled();
   expect(made.createQueryClient).not.toHaveBeenCalled();
   expect(made.render).not.toHaveBeenCalled();
 }
@@ -145,17 +150,29 @@ describe("boot step 1: a framed page", () => {
     });
   }
 
-  it("at the top level, runs Sentry, the worker step, storage, the theme, the wallet and the QueryClient once each, in order, and renders once", () => {
+  it("at the top level, runs Sentry, the worker step, storage, the theme, the wallet, core's sessions and the QueryClient once each, in order, and renders once", () => {
     const calls: string[] = [];
     const made = factories(calls);
     boot(testWindow(calls), made);
-    expect(calls).toEqual(["sentry", "service workers", "storage", "theme", "wallet", "query client", "render"]);
+    expect(calls).toEqual([
+      "sentry",
+      "service workers",
+      "storage",
+      "theme",
+      "wallet",
+      "services",
+      "query client",
+      "render",
+    ]);
     expect(made.createTheme).toHaveBeenCalledWith(made.storage);
     expect(made.createWallet).toHaveBeenCalledWith(window.location.origin, "dark");
+    const wallet = made.createWallet.mock.results[0]?.value;
+    expect(made.createServices).toHaveBeenCalledWith(wallet, made.storage);
     expect(made.render).toHaveBeenCalledWith(root(), {
       theme: made.theme,
       wallet: expect.objectContaining({ origin: window.location.origin }) as unknown,
       storage: made.storage,
+      services: { services: true, wallet, storage: made.storage },
       queryClient: { client: true },
     });
   });
@@ -170,7 +187,16 @@ describe("boot steps 4 to 6", () => {
       throw new Error("Sentry failed to start.");
     });
     boot(testWindow(calls), made);
-    expect(calls).toEqual(["sentry", "service workers", "storage", "theme", "wallet", "query client", "render"]);
+    expect(calls).toEqual([
+      "sentry",
+      "service workers",
+      "storage",
+      "theme",
+      "wallet",
+      "services",
+      "query client",
+      "render",
+    ]);
   });
 
   it("a browser that refuses the worker registrations leaves the rest of the boot running", async () => {
@@ -179,7 +205,16 @@ describe("boot steps 4 to 6", () => {
     // A refusal left unhandled fails the whole run: vitest reports every unhandled rejection as an error.
     boot(testWindow(calls, { registrations: () => Promise.reject(new Error("The browser refused.")) }), made);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(calls).toEqual(["sentry", "service workers", "storage", "theme", "wallet", "query client", "render"]);
+    expect(calls).toEqual([
+      "sentry",
+      "service workers",
+      "storage",
+      "theme",
+      "wallet",
+      "services",
+      "query client",
+      "render",
+    ]);
   });
 
   it("a browser without the worker API, or one whose API throws, starts the app all the same", () => {

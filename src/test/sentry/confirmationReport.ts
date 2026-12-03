@@ -23,6 +23,7 @@ export async function reportAfterBootAt(url: string): Promise<string> {
     browserStorage: () => undefined,
     createTheme: () => ({ get: () => "light" as const, subscribe: () => () => undefined }),
     createWallet: () => ({ setThemeMode: () => undefined }),
+    createServices: () => ({}),
     createQueryClient: () => ({}),
     render: () => undefined,
   });

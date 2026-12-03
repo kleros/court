@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { Link, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppRoutes } from "../AppRoutes.tsx";
+import { PlaceholderRoutes } from "../test/routing/placeholderRoutes.tsx";
 import { renderRouting, settle, testStorage, urlOf } from "../test/routing/renderRouting.tsx";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import { createConnectedTestWallet, createReturningTestWallet, createTestWallet } from "../test/wallet/testWallet.ts";
@@ -150,7 +150,7 @@ describe("a header link on a document opened without a chain, pushed before the 
           <Link to={paths.courts(headerChain)}>Courts</Link>
           <Link to={paths.case(headerChain, 5n)}>Case 5</Link>
         </nav>
-        <AppRoutes {...props} />
+        <PlaceholderRoutes {...props} />
       </>
     );
   }

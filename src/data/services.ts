@@ -20,7 +20,8 @@ import {
   type VoteSession,
   type VoteStorage,
 } from "../core/index.ts";
-import type { CoreWallet } from "../wallet/index.ts";
+import { courtConfig } from "../env.ts";
+import { createCoreWallet, type CoreWallet, type Wallet } from "../wallet/index.ts";
 
 /** Core's sessions for one document, with the config and wallet they work with. */
 export interface Services {
@@ -54,4 +55,12 @@ export function createServices(config: CourtConfig, storage: VoteStorage | undef
     appeal: createAppealSession(),
     evidenceReloads: createEvidenceReloads(),
   };
+}
+
+/**
+ * The boot's step 8: the document's sessions over the app's config (by identity) and core's wallet over the document's
+ * wagmi config, made once, after the wallet and before the QueryClient.
+ */
+export function createAppServices(wallet: Pick<Wallet, "config">, storage: VoteStorage | undefined): Services {
+  return createServices(courtConfig, storage, createCoreWallet(wallet.config));
 }

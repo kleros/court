@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { build } from "vite";
+import { build, defaultClientConditions } from "vite";
 import { afterAll, describe, expect, it } from "vitest";
+import config from "../vite.config.mts";
 import { moduleIds } from "../vite-plugins/moduleIds.ts";
 import {
   checkBundle,
@@ -17,8 +18,11 @@ import {
   MODULE_IDS_FILE,
   moduleListProblems,
   packageFingerprints,
+  packageFolder,
   packageTextProblems,
   stylesheetProblems,
+  workerConditionChanges,
+  workerConditionProblems,
 } from "./check-bundle.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check-bundle.mjs", import.meta.url));
@@ -152,10 +156,120 @@ describe("the module list", () => {
     expect(moduleListProblems(list)).toEqual([]);
   });
 
+  it("rejects a worker's chunk that bundles a module from src/test", () => {
+    const list = {
+      chunks: [
+        ...CLEAN_LIST.chunks,
+        { file: "assets/format.worker-abc.js", modules: ["src/test/double.ts"], worker: true },
+      ],
+    };
+    expect(moduleListProblems(list)).toEqual([
+      "dist/assets/format.worker-abc.js bundles the test module src/test/double.ts.",
+    ]);
+  });
+
+  it("rejects a worker inlined into a chunk, and accepts a worker loaded from its own file", () => {
+    const list = withChunkModules("assets/index-abc.js", ["src/format.worker.ts?worker&inline", "src/main.tsx"]);
+    expect(moduleListProblems(list)).toEqual([
+      "dist/assets/index-abc.js inlines the worker src/format.worker.ts?worker&inline, which would start as a blob: worker.",
+    ]);
+    expect(
+      moduleListProblems(withChunkModules("assets/index-abc.js", ["src/format.worker.ts?worker_file&type=module"])),
+    ).toEqual([]);
+  });
+
+  it("rejects a chunk whose worker mark is anything but true", () => {
+    const list = { chunks: [{ file: "assets/index-abc.js", modules: [], worker: "yes" }] };
+    expect(moduleListProblems(list)).toEqual([`${MODULE_IDS_FILE} is not a module list.`]);
+  });
+
   it("rejects something that is not a module list", () => {
     for (const list of [undefined, null, [], {}, { chunks: [{ file: "a.js" }] }, { chunks: [{ modules: [] }] }]) {
       expect(moduleListProblems(list)).toEqual([`${MODULE_IDS_FILE} is not a module list.`]);
     }
+  });
+});
+
+describe("packages with a worker entry", () => {
+  it("finds the package folder of a module, scoped and nested ones included", () => {
+    expect(packageFolder("node_modules/micromark/lib/index.js")).toBe("node_modules/micromark");
+    expect(packageFolder("node_modules/@scope/name/dist/x.js")).toBe("node_modules/@scope/name");
+    expect(packageFolder("node_modules/a/node_modules/b/index.js")).toBe("node_modules/a/node_modules/b");
+    expect(packageFolder("src/main.tsx")).toBeUndefined();
+    expect(packageFolder("node_modules/@scope")).toBeUndefined();
+  });
+
+  /** An exports map whose differing worker and browser entries are reached through a CommonJS require. */
+  const REQUIRED_DIFFERING = { require: { worker: "./worker.cjs", browser: "./page.cjs" }, import: "./shared.mjs" };
+
+  it("tells an exports map in which the worker condition picks another file, at any depth", () => {
+    expect(workerConditionChanges({ worker: "./index.js", browser: "./index.dom.js", default: "./index.js" })).toBe(
+      true,
+    );
+    expect(workerConditionChanges({ ".": { import: { worker: "./a.js", browser: "./b.js" } } })).toBe(true);
+    // The two conditions at different depths: the worker entry wins first, the page's would be the browser one.
+    expect(workerConditionChanges({ worker: "./w.js", import: { browser: "./b.js", default: "./d.js" } })).toBe(true);
+    expect(
+      workerConditionChanges({
+        "./server": { browser: "./s.js", default: "./n.js" },
+        ".": { worker: "./w.js", default: "./i.js" },
+      }),
+    ).toBe(true);
+    expect(workerConditionChanges({ "./server": { worker: "./s.js", browser: "./s.js", default: "./n.js" } })).toBe(
+      false,
+    );
+    // A browser entry before a different worker one counts too, whatever the order of its keys.
+    expect(workerConditionChanges({ browser: "./b.js", worker: "./w.js", default: "./a.js" })).toBe(true);
+    expect(workerConditionChanges({ browser: "./b.js", worker: "./b.js", default: "./a.js" })).toBe(false);
+    expect(workerConditionChanges({ browser: "./b.js", default: "./a.js" })).toBe(false);
+    // Differing entries reached through require: Vite gives a page's require the browser one, and the worker one with
+    // the worker condition.
+    expect(workerConditionChanges(REQUIRED_DIFFERING)).toBe(true);
+    expect(workerConditionChanges({ ".": REQUIRED_DIFFERING })).toBe(true);
+    // Under a condition the page never resolves with, still flagged: a pair that differs anywhere in the map counts.
+    expect(workerConditionChanges({ node: { worker: "./w.js", browser: "./b.js" }, default: "./d.js" })).toBe(true);
+    expect(workerConditionChanges(["./index.js"])).toBe(false);
+    expect(workerConditionChanges("./index.js")).toBe(false);
+    expect(workerConditionChanges(undefined)).toBe(false);
+  });
+
+  /** A made build whose project holds node_modules/<name>/package.json for each entry of `packages`. */
+  async function checkWithPackages(list, packages) {
+    const { dist, listFile } = await makeBuild({ list, files: list.chunks.map((chunk) => chunk.file) });
+    const root = path.dirname(dist);
+    for (const [name, exports] of Object.entries(packages)) {
+      await mkdir(path.join(root, "node_modules", name), { recursive: true });
+      await writeFile(path.join(root, "node_modules", name, "package.json"), JSON.stringify({ name, exports }));
+    }
+    await writeFile(path.join(root, "package.json"), PACKAGE_TEXT);
+    return checkBundle(dist, listFile, path.join(root, "package.json"));
+  }
+
+  const DIFFERING = { worker: "./index.js", browser: "./index.dom.js", default: "./index.js" };
+  const SAME = { worker: "./index.js", browser: "./index.js" };
+
+  it("rejects a page chunk with a module of a package whose worker condition picks another file", async () => {
+    const list = withChunkModules("assets/index-abc.js", ["node_modules/decoder/index.js", "src/main.tsx"]);
+    expect((await checkWithPackages(list, { decoder: DIFFERING })).problems).toEqual([
+      'The page bundles node_modules/decoder, whose exports give the "worker" condition another file: the page would load its worker file.',
+    ]);
+  });
+
+  it("rejects a page chunk with a module of a package whose differing entries are reached through require", async () => {
+    const list = withChunkModules("assets/index-abc.js", ["node_modules/required/page.cjs", "src/main.tsx"]);
+    expect((await checkWithPackages(list, { required: REQUIRED_DIFFERING })).problems).toEqual([
+      'The page bundles node_modules/required, whose exports give the "worker" condition another file: the page would load its worker file.',
+    ]);
+  });
+
+  it("accepts that package in a worker's chunk, and a package whose two entries are the same on the page", async () => {
+    const list = {
+      chunks: [
+        ...withChunkModules("assets/index-abc.js", ["node_modules/same/index.js", "src/main.tsx"]).chunks,
+        { file: "assets/format.worker-abc.js", modules: ["node_modules/decoder/index.js"], worker: true },
+      ],
+    };
+    expect((await checkWithPackages(list, { decoder: DIFFERING, same: SAME })).problems).toEqual([]);
   });
 });
 
@@ -622,7 +736,7 @@ describe("the command", () => {
 
 describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () => {
   /** Builds a small app whose entry imports `imports`, with the module id plugin; returns its root. */
-  async function buildApp(imports) {
+  async function buildApp(imports, extra = {}) {
     counter += 1;
     const root = path.join(scratch, `app-${String(counter)}`);
     const files = {
@@ -634,12 +748,21 @@ describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () 
       "src/test/doubles.js": 'export const double = "test double";\n',
       "src/core/testing/fixture.js": 'export const fixture = "core fixture";\n',
       "public/_headers": CLEAN_HEADERS,
+      ...extra,
     };
     for (const [name, content] of Object.entries(files)) {
       await mkdir(path.dirname(path.join(root, name)), { recursive: true });
       await writeFile(path.join(root, name), content);
     }
-    await build({ root, configFile: false, envDir: false, logLevel: "silent", plugins: [moduleIds()] });
+    const ids = moduleIds();
+    await build({
+      root,
+      configFile: false,
+      envDir: false,
+      logLevel: "silent",
+      plugins: [ids],
+      worker: { plugins: () => [ids.worker()] },
+    });
     return root;
   }
 
@@ -659,6 +782,39 @@ describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () 
     expect(problems.every((problem) => problem.endsWith("the list is another build's."))).toBe(true);
   });
 
+  const WORKER = 'new Worker(new URL("./format.worker.js", import.meta.url), { type: "module" });';
+
+  it("lists a worker's modules as a worker chunk, and passes", async () => {
+    const root = await buildApp(WORKER, {
+      "src/format.worker.js": 'self.onmessage = () => self.postMessage("done");\n',
+    });
+    const list = JSON.parse(await readFile(path.join(root, MODULE_IDS_FILE), "utf8"));
+    const workers = list.chunks.filter((chunk) => chunk.worker === true);
+    expect(workers).toEqual([
+      {
+        file: expect.stringMatching(/^assets\/format\.worker-[\w-]+\.js$/),
+        modules: ["src/format.worker.js"],
+        worker: true,
+      },
+    ]);
+    expect(list.chunks.filter((chunk) => chunk.worker === undefined).flatMap((chunk) => chunk.modules)).not.toContain(
+      "src/format.worker.js",
+    );
+    expect((await check(root)).problems).toEqual([]);
+  });
+
+  it("fails when a worker imports a module from src/test", async () => {
+    const root = await buildApp(WORKER, {
+      "src/format.worker.js":
+        'import { double } from "./test/doubles.js";\nself.onmessage = () => self.postMessage(double);\n',
+    });
+    expect((await check(root)).problems).toEqual([
+      expect.stringMatching(
+        /^dist\/assets\/format\.worker-[\w-]+\.js bundles the test module src\/test\/doubles\.js\.$/,
+      ),
+    ]);
+  });
+
   it("fails when the app imports a module from src/test or src/core/testing", async () => {
     const root = await buildApp(
       'import { double } from "./test/doubles.js";\nimport { fixture } from "./core/testing/fixture.js";\nconsole.log(double, fixture);',
@@ -671,5 +827,55 @@ describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () 
         expect.stringMatching(/^dist\/assets\/[\w-]+\.js bundles the test module src\/core\/testing\/fixture\.js\.$/),
       ]),
     );
+  });
+});
+
+describe("the app's Markdown formatter in a production build", { timeout: 120_000 }, () => {
+  /** The packages that parse Markdown: they belong in the worker, never on the page. */
+  const PARSE_PACKAGE =
+    /node_modules\/(?:unified|remark-[\w-]+|micromark[\w-]*|mdast-util-[\w-]+|vfile|decode-named-character-reference)\//;
+  const SAFE_CONTENT = path.join(PROJECT, "src", "safe-content", "index.ts");
+
+  it("uses the app's resolve conditions: the worker condition first, then Vite's own", () => {
+    expect(config.resolve?.conditions).toEqual(["worker", ...defaultClientConditions]);
+  });
+
+  it("parses in a worker of its own with the decoder's worker file, keeps the parser off the page, and passes", async () => {
+    counter += 1;
+    const root = path.join(scratch, `formatter-${String(counter)}`);
+    await mkdir(root, { recursive: true });
+    await writeFile(
+      path.join(root, "index.html"),
+      '<!doctype html><html><head><script type="module" src="/main.js"></script></head><body></body></html>',
+    );
+    await writeFile(
+      path.join(root, "main.js"),
+      `import { SafeMarkdown } from ${JSON.stringify(SAFE_CONTENT)};\nconsole.log(SafeMarkdown);\n`,
+    );
+    // The app's own module-id plugin and worker plugins, so the build lists the worker as the app's build does.
+    const ids = config.plugins?.flat().find((plugin) => plugin?.name === "court:module-ids");
+    expect(ids).toBeDefined();
+    await build({
+      root,
+      configFile: false,
+      envDir: false,
+      logLevel: "silent",
+      resolve: { conditions: config.resolve?.conditions },
+      plugins: [ids],
+      worker: config.worker,
+    });
+    const list = JSON.parse(await readFile(path.join(root, MODULE_IDS_FILE), "utf8"));
+    const workers = list.chunks.filter((chunk) => chunk.worker === true);
+    const workerModules = workers.flatMap((chunk) => chunk.modules);
+    const pageModules = list.chunks.filter((chunk) => chunk.worker !== true).flatMap((chunk) => chunk.modules);
+    expect(workers).toHaveLength(1);
+    expect(workerModules.some((id) => id.endsWith("src/safe-content/markdown.worker.ts"))).toBe(true);
+    expect(workerModules.some((id) => /node_modules\/remark-parse\//.test(id))).toBe(true);
+    expect(workerModules.filter((id) => id.includes("decode-named-character-reference/"))).toEqual([
+      expect.stringMatching(/decode-named-character-reference\/index\.js$/),
+    ]);
+    expect(pageModules.some((id) => id.endsWith("src/safe-content/SafeMarkdown.tsx"))).toBe(true);
+    expect(pageModules.filter((id) => PARSE_PACKAGE.test(id))).toEqual([]);
+    expect(await workerConditionProblems(list, root)).toEqual([]);
   });
 });

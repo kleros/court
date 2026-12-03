@@ -9,8 +9,8 @@ export interface AccountRowProps {
 }
 
 /**
- * One fact of the account, a list of its own so a failed read can take a row's place with no list around it: the label
- * left, the value right, or under the label when the two do not fit on one line.
+ * One fact of the account, a list of its own: the label left, the value right (an amount, or a failed read's "Not
+ * loaded" with its Retry), or under the label when the two do not fit on one line.
  */
 export function AccountRow({ label, children }: Readonly<AccountRowProps>) {
   return (
@@ -24,7 +24,7 @@ export function AccountRow({ label, children }: Readonly<AccountRowProps>) {
 export interface AccountPanelProps {
   /** The connected account. */
   address: string;
-  /** What follows the address, at the panel's full width: the balance rows, a failed read's block, or why none shows. */
+  /** What follows the address, at the panel's full width: the balance rows, or why none shows. */
   children?: ReactNode;
   onDisconnect: () => void;
   /** Extra classes, merged last. */

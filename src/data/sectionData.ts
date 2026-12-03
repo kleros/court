@@ -25,3 +25,6 @@ export function sectionData<T>(query: UseQueryResult<T>, errorTitle: string): Se
     errorTitle,
   };
 }
+
+/** Whether QueryState shows this read's failure: it failed with nothing loaded (a failed refetch keeps the loaded data). */
+export const showsFailure = (read: SectionData<unknown>) => read.isError && read.data === undefined;

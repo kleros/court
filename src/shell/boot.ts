@@ -10,16 +10,24 @@ interface ThemeSource {
 }
 
 /** What the document creates once boot's guards passed, and how it renders them. */
-interface BootFactories<T extends ThemeSource, W extends { setThemeMode(mode: Theme): void }, Q> {
+interface BootFactories<T extends ThemeSource, W extends { setThemeMode(mode: Theme): void }, S, Q> {
   readonly initSentry: () => void;
   readonly browserStorage: () => Storage | undefined;
   readonly createTheme: (storage: Storage | undefined) => T;
   /** The wallet, its AppKit window in the theme the page opened in. */
   readonly createWallet: (origin: string, themeMode: Theme) => W;
+  /** Core's sessions for the document, over the wallet and the boot's storage. */
+  readonly createServices: (wallet: W, storage: Storage | undefined) => S;
   readonly createQueryClient: () => Q;
   readonly render: (
     root: HTMLElement,
-    app: { readonly theme: T; readonly wallet: W; readonly storage: Storage | undefined; readonly queryClient: Q },
+    app: {
+      readonly theme: T;
+      readonly wallet: W;
+      readonly storage: Storage | undefined;
+      readonly services: S;
+      readonly queryClient: Q;
+    },
   ) => void;
 }
 
@@ -50,14 +58,15 @@ function plainChainSegment(win: Window): void {
 /**
  * The document's boot, in steps: (1) the framed guard, (2) the email confirmation capture, (3) the chain segment
  * rewrite, (4) Sentry, (5) the retirement of Court's old service workers, then the boot's storage object, (6) the theme
- * store over it, then the wallet, the QueryClient and the render, once each. A framed page shows only a link that opens
+ * store over it, (7) the wallet, (8) core's sessions over the wallet and the storage, then the QueryClient and the
+ * render, once each. A framed page shows only a link that opens
  * Court in a new tab; a confirmation link that cannot be taken out of the address bar shows a plain message. Either
  * stops the boot before Sentry, the wallet, any request or React starts. Steps 3 to 6 each fail alone: the app starts
  * without what failed.
  */
-export function boot<T extends ThemeSource, W extends { setThemeMode(mode: Theme): void }, Q>(
+export function boot<T extends ThemeSource, W extends { setThemeMode(mode: Theme): void }, S, Q>(
   win: Window,
-  factories: BootFactories<T, W, Q>,
+  factories: BootFactories<T, W, S, Q>,
 ): void {
   const root = win.document.getElementById("root");
   if (root === null) throw new Error("#root is missing from index.html");
@@ -107,6 +116,7 @@ export function boot<T extends ThemeSource, W extends { setThemeMode(mode: Theme
   theme.subscribe(() => {
     wallet.setThemeMode(theme.get());
   });
+  const services = factories.createServices(wallet, storage);
   const queryClient = factories.createQueryClient();
-  factories.render(root, { theme, wallet, storage, queryClient });
+  factories.render(root, { theme, wallet, storage, services, queryClient });
 }

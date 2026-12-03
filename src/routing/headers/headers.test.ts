@@ -10,6 +10,7 @@ import {
   SAMPLE_PATHS,
 } from "../../test/routing/netlifyHeaders.ts";
 import { DEFAULT_IPFS_GATEWAY, KLEROSBOARD_URLS } from "../../core/index.ts";
+import { KLEROS_FILE_SERVERS } from "../klerosHosts.ts";
 import {
   APP_CSP_PLACEHOLDER,
   applyAppCsp,
@@ -148,10 +149,26 @@ describe("the app's policy", () => {
     expect(new Set(sources).size).toBe(sources.length);
   });
 
-  it("without any setting holds core's IPFS gateway and klerosboard, and the wallet's origins", () => {
-    const core = [DEFAULT_IPFS_GATEWAY, ...Object.values(KLEROSBOARD_URLS)].map((url) => new URL(url).origin);
+  it("without any setting holds Kleros' file servers, klerosboard and the wallet's origins", () => {
+    const core = [...KLEROS_FILE_SERVERS, ...Object.values(KLEROSBOARD_URLS)].map((url) => new URL(url).origin);
     expect(connectSources({})).toEqual(
       [...new Set([...core, ...WALLET_CONNECT_ROLES])].sort((a, b) => a.localeCompare(b)),
+    );
+  });
+
+  it("lists every file server the link policy checks, core's file server among them, from the one shared list", () => {
+    // Two different servers, each an origin: core's first, then the older one policies link to.
+    expect(KLEROS_FILE_SERVERS).toHaveLength(2);
+    expect(KLEROS_FILE_SERVERS[0]).toBe(DEFAULT_IPFS_GATEWAY);
+    expect(new Set(KLEROS_FILE_SERVERS.map((server) => new URL(server).host)).size).toBe(2);
+    for (const server of KLEROS_FILE_SERVERS) expect(server).toBe(new URL(server).origin);
+    // connect-src's file-server entries are exactly that list: what is left once klerosboard's and the wallet's are out.
+    const others = new Set([
+      ...Object.values(KLEROSBOARD_URLS).map((url) => new URL(url).origin),
+      ...WALLET_CONNECT_SOURCES,
+    ]);
+    expect(connectSources({}).filter((source) => !others.has(source))).toEqual(
+      [...KLEROS_FILE_SERVERS].sort((a, b) => a.localeCompare(b)),
     );
   });
 

@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import {
   Navigate,
   Outlet,
@@ -11,14 +20,30 @@ import {
   type RouteObject,
   type To,
 } from "react-router";
-import { chainName, isCourtChainId, type CourtChainId } from "../core/index.ts";
+import { chainName, GENERAL_COURT, isCourtChainId, type CourtChainId } from "../core/index.ts";
 import { consumeConnectPress, hasConnectPress, networkSwitch, useWallet, type Wallet } from "../wallet/index.ts";
 import { chainDecision, type RouteKind } from "./chainDecision.ts";
 import { emailConfirmationEntry } from "./emailConfirmation.ts";
 import { writeBootFallbackChain } from "./fallbackChain.ts";
 import { createNavigationTracker, entryNavigation, isWalletChange, type EntryNavigation } from "./navigation.ts";
-import { onChain, plainState, samePageOn, stateValue, unprefixedChain, walletCourtChain } from "./pageChain.ts";
-import { courtChainOfSegment, hasLegacyChainParam, legacyChainParam, parseCaseId } from "./paths.ts";
+import {
+  onChain,
+  PageChainContext,
+  plainState,
+  samePageOn,
+  stateValue,
+  unprefixedChain,
+  walletCourtChain,
+} from "./pageChain.ts";
+import {
+  courtChainOfSegment,
+  courtParam,
+  hasLegacyChainParam,
+  legacyChainParam,
+  parseCaseId,
+  paths,
+  withCourtParam,
+} from "./paths.ts";
 import { matchPath, ROUTES, type AppRoute, type RouteId } from "./routes.ts";
 import { ChainGate, InvalidCase, NotFound, UnsupportedNetwork } from "./screens.tsx";
 
@@ -36,6 +61,13 @@ export interface CasePageProps extends PageProps {
   readonly followedFromLabel: string | undefined;
 }
 
+export interface JoinCourtPageProps extends PageProps {
+  /** The court the address names (`?court=`), or the General Court when it names none. */
+  readonly courtId: bigint;
+  /** Puts another court in the address, replacing the history entry, so Back still returns to where the visit began. */
+  readonly selectCourt: (courtId: bigint) => void;
+}
+
 export interface EmailConfirmationPageProps extends PageProps {
   /** The history entry that owns this document's confirmation, for startEmailConfirmation. */
   readonly entryId: string;
@@ -46,6 +78,7 @@ export interface AppPages {
   readonly Home: ComponentType<PageProps>;
   readonly EmailConfirmation: ComponentType<EmailConfirmationPageProps>;
   readonly Courts: ComponentType<PageProps>;
+  readonly JoinCourt: ComponentType<JoinCourtPageProps>;
   readonly Cases: ComponentType<PageProps>;
   readonly Case: ComponentType<CasePageProps>;
   readonly Tokens: ComponentType<PageProps>;
@@ -131,6 +164,27 @@ function routeElements(pages: AppPages): Record<RouteId, ReactNode> {
         : undefined;
     return <pages.Case chainLabel={chainName(chainId)} caseId={caseId} followedFromLabel={followedFromLabel} />;
   }
+  function JoinCourt() {
+    const chainId = useOutletContext<CourtChainId>();
+    const { search, hash } = useLocation();
+    const navigate = useNavigate();
+    const selectCourt = useCallback(
+      (courtId: bigint) => {
+        void navigate(
+          { pathname: paths.joinCourt(chainId), search: withCourtParam(search, courtId), hash },
+          { replace: true },
+        );
+      },
+      [chainId, search, hash, navigate],
+    );
+    return (
+      <pages.JoinCourt
+        chainLabel={chainName(chainId)}
+        courtId={courtParam(search) ?? GENERAL_COURT}
+        selectCourt={selectCourt}
+      />
+    );
+  }
   function ChainNotFound() {
     return <NotFound chainId={useOutletContext<CourtChainId>()} />;
   }
@@ -139,6 +193,7 @@ function routeElements(pages: AppPages): Record<RouteId, ReactNode> {
     chain: <ChainLayout />,
     home: <HomeOrConfirmation />,
     courts: <ChainPage page={pages.Courts} />,
+    join: <JoinCourt />,
     cases: <ChainPage page={pages.Cases} />,
     case: <CaseOrInvalid />,
     tokens: <ChainPage page={pages.Tokens} />,
@@ -222,7 +277,7 @@ export function createAppRoutes(pages: AppPages) {
     const carry = () => ({ ...plainState(location.state), ...mark });
     // The same page on another chain; leaving a case, the case page says the number names another case.
     const followTo = (chainId: CourtChainId) => {
-      const same = samePageOn(location, chainId);
+      const same = samePageOn(location, chainId, unprefixedOn);
       return { to: same.to, state: { ...same.state, ...mark } };
     };
 
@@ -243,8 +298,7 @@ export function createAppRoutes(pages: AppPages) {
           wallet: walletState,
           navigation: entry,
         });
-        const chainId = there.kind === "replace" ? there.chainId : unprefixedOn;
-        replacement = { to: onChain(location, match, chainId), state: carry() };
+        replacement = followTo(there.kind === "replace" ? there.chainId : unprefixedOn);
       }
     } else if (pageChain !== undefined && PAGE_KINDS.has(route) && (marksEntry || hasLegacyChainParam(location.search)))
       replacement = { to: onChain(location, match, pageChain), state: carry() };
@@ -314,6 +368,10 @@ export function createAppRoutes(pages: AppPages) {
         </>
       );
     }
-    return <UnprefixedContext.Provider value={inPlace}>{content}</UnprefixedContext.Provider>;
+    return (
+      <PageChainContext.Provider value={shownOn}>
+        <UnprefixedContext.Provider value={inPlace}>{content}</UnprefixedContext.Provider>
+      </PageChainContext.Provider>
+    );
   };
 }

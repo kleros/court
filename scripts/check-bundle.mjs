@@ -4,7 +4,14 @@
  * Exit code 0 when the build is clean, 1 with one line per problem otherwise.
  *
  * Fails when:
- * - any chunk bundles a module from src/test or src/core/testing (judged by module identity, not by text);
+ * - any chunk, a worker's included, bundles a module from src/test or src/core/testing (judged by module identity, not
+ *   by text);
+ * - a chunk bundles a worker inlined into the page (Vite's `?worker&inline`), which starts as a blob: worker that the
+ *   app's policy refuses;
+ * - a chunk of the page (not a worker's) bundles a module of a package whose exports map gives "worker" and "browser"
+ *   different files anywhere in it (reached by import, require or any other condition), or gives the "worker"
+ *   condition another file than the page's own conditions (its worker entries tried first, wherever they stand):
+ *   vite.config.mts puts "worker" first for every bundle, so such a package could load its worker file on the page;
  * - dist/index.html has an inline script, or a script, module preload, stylesheet or font from another origin, or does
  *   not load /theme-init.js as a classic script in <head> before its module scripts;
  * - dist/theme-init.js, dist/sw.js or dist/service-worker.js is missing or is no classic script (an import or export
@@ -43,6 +50,14 @@ const FONT_FILE = /\.(?:woff2?|ttf|otf|eot)$/i;
 
 const TEST_MODULE = /^src\/(?:test|core\/testing)\//;
 
+/** Whether a module id carries Vite's query for a worker inlined into its importer (`?worker&inline`). */
+function isInlineWorker(id) {
+  const query = id.indexOf("?");
+  if (query === -1) return false;
+  const flags = new URLSearchParams(id.slice(query + 1));
+  return flags.has("worker") && flags.has("inline");
+}
+
 /**
  * Any origin stands in for the page's own: a reference is from another origin when the browser's URL parser resolves it,
  * against the document's base URL (a <base href> included), elsewhere. That covers absolute and scheme-relative URLs,
@@ -62,7 +77,13 @@ function isOtherOrigin(reference, base) {
 function isModuleList(list) {
   const chunks = list?.chunks;
   return (
-    Array.isArray(chunks) && chunks.every((chunk) => typeof chunk?.file === "string" && Array.isArray(chunk.modules))
+    Array.isArray(chunks) &&
+    chunks.every(
+      (chunk) =>
+        typeof chunk?.file === "string" &&
+        Array.isArray(chunk.modules) &&
+        (chunk.worker === undefined || chunk.worker === true),
+    )
   );
 }
 
@@ -74,6 +95,107 @@ export function moduleListProblems(list) {
     for (const module of chunk.modules.filter((id) => TEST_MODULE.test(id))) {
       problems.push(`dist/${chunk.file} bundles the test module ${module}.`);
     }
+    for (const module of chunk.modules.filter(isInlineWorker)) {
+      problems.push(`dist/${chunk.file} inlines the worker ${module}, which would start as a blob: worker.`);
+    }
+  }
+  return problems;
+}
+
+/** The folder of the package a module id under node_modules belongs to (the innermost one), or undefined. */
+export function packageFolder(moduleId) {
+  const marker = "node_modules/";
+  const at = moduleId.lastIndexOf(marker);
+  if (at === -1) return undefined;
+  const parts = moduleId.slice(at + marker.length).split("/");
+  const length = parts[0]?.startsWith("@") ? 2 : 1;
+  if (parts.length <= length) return undefined;
+  return `${moduleId.slice(0, at)}${marker}${parts.slice(0, length).join("/")}`;
+}
+
+/** The conditions the page's bundle resolves a package with, without the "worker" that vite.config.mts puts first. */
+const PAGE_CONDITIONS = new Set(["import", "module", "browser", "production", "default"]);
+
+/**
+ * The file an exports value resolves to for the page: an object's keys in their order, the first matching condition
+ * that resolves; an array's first entry that resolves. With `workerFirst`, an object's "worker" key is tried before all
+ * its others, wherever it stands, so the comparison also flags a map whose "worker" entry comes after its "browser" one.
+ * Undefined when nothing resolves.
+ */
+function exportTarget(value, workerFirst) {
+  if (typeof value === "string" || value === null) return value;
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const target = exportTarget(entry, workerFirst);
+      if (target !== undefined) return target;
+    }
+    return undefined;
+  }
+  if (typeof value !== "object") return undefined;
+  const keys = Object.keys(value).filter((key) => PAGE_CONDITIONS.has(key));
+  if (workerFirst && Object.hasOwn(value, "worker")) keys.unshift("worker");
+  for (const key of keys) {
+    const target = exportTarget(value[key], workerFirst);
+    if (target !== undefined) return target;
+  }
+  return undefined;
+}
+
+/** Whether an object anywhere in an exports value gives "worker" and "browser" different entries. */
+function differingPair(value) {
+  if (typeof value !== "object" || value === null) return false;
+  if (
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "worker") &&
+    Object.hasOwn(value, "browser") &&
+    JSON.stringify(value.worker) !== JSON.stringify(value.browser)
+  )
+    return true;
+  return Object.values(value).some(differingPair);
+}
+
+/**
+ * Whether the "worker" condition can change the file the page gets from an exports map. Either flags it: an object
+ * anywhere in the map whose "worker" and "browser" entries differ, whichever condition leads to it (a page's require
+ * gets the browser one, and the worker one with the worker condition); or an entry (each subpath, keys starting with
+ * ".", or the whole map when its keys are conditions) that resolves to another file with the worker entries first than
+ * without them, which covers the two conditions at different depths.
+ */
+export function workerConditionChanges(exports) {
+  if (typeof exports !== "object" || exports === null) return false;
+  if (differingPair(exports)) return true;
+  const subpaths =
+    !Array.isArray(exports) && Object.keys(exports).some((key) => key.startsWith("."))
+      ? Object.values(exports)
+      : [exports];
+  return subpaths.some((entry) => exportTarget(entry, true) !== exportTarget(entry, false));
+}
+
+/**
+ * Problems with the page's chunks: each package one of their modules comes from whose exports map the "worker"
+ * condition resolves to another file (workerConditionChanges), read from its package.json under `projectRoot`. Worker
+ * chunks are not judged: the condition is there for them.
+ */
+export async function workerConditionProblems(list, projectRoot) {
+  const folders = new Set(
+    list.chunks
+      .filter((chunk) => chunk.worker !== true)
+      .flatMap((chunk) => chunk.modules.map((id) => packageFolder(id.split("?")[0])))
+      .filter((folder) => folder !== undefined),
+  );
+  const problems = [];
+  for (const folder of [...folders].sort()) {
+    const text = await readText(path.join(projectRoot, folder, "package.json"));
+    let manifest;
+    try {
+      manifest = text === undefined ? undefined : JSON.parse(text);
+    } catch {
+      manifest = undefined;
+    }
+    if (workerConditionChanges(manifest?.exports))
+      problems.push(
+        `The page bundles ${folder}, whose exports give the "worker" condition another file: the page would load its worker file.`,
+      );
   }
   return problems;
 }
@@ -283,6 +405,10 @@ async function distFiles(distDirectory) {
     .map((entry) => path.relative(distDirectory, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
 }
 
+/**
+ * The build's problems. `packageFile` is the project's package.json; the packages its modules come from are read from
+ * node_modules beside it.
+ */
 export async function checkBundle(distDirectory, moduleIdsFile, packageFile = DEFAULT_PACKAGE) {
   const isDirectory = await stat(distDirectory).then(
     (info) => info.isDirectory(),
@@ -309,6 +435,7 @@ export async function checkBundle(distDirectory, moduleIdsFile, packageFile = DE
       chunks = list.chunks.length;
       modules = new Set(list.chunks.flatMap((chunk) => chunk.modules)).size;
       problems.push(...(await staleListProblems(list, distDirectory, html)));
+      problems.push(...(await workerConditionProblems(list, path.dirname(packageFile))));
     }
   }
 
@@ -359,7 +486,7 @@ async function main() {
     return 1;
   }
   console.info(
-    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inline script, no script, module preload, stylesheet or font from another origin, no font file, the theme script and both workers classic, no worker fetch handler, no package.json text but the version, every response gets the app's policy and DENY.`,
+    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inlined worker, no page module of a package whose worker condition picks another file, no inline script, no script, module preload, stylesheet or font from another origin, no font file, the theme script and both workers classic, no worker fetch handler, no package.json text but the version, every response gets the app's policy and DENY.`,
   );
   return 0;
 }

@@ -12,10 +12,22 @@ describe("/courts opened with nothing stored and a browser wallet on Gnosis Chai
   it("shows Courts on Ethereum Mainnet while wagmi checks the wallet, then on the wallet's chain", () => {
     expect(visit.shown).toEqual([
       { url: "/courts", status: "connecting", main: null },
-      { url: "/1/courts", status: "connecting", main: "CourtsEthereum Mainnet" },
-      { url: "/100/courts", status: "connected", main: "CourtsGnosis Chain" },
+      {
+        url: "/1/courts",
+        status: "connecting",
+        main: "CourtsEthereum MainnetSelect courts and stake PNKBuy PNKJoin a Court",
+      },
+      {
+        url: "/100/courts",
+        status: "connected",
+        main: "CourtsGnosis ChainSelect courts and stake PNKBuy PNKJoin a Court",
+      },
     ]);
-    expect(screen.getByRole("main").textContent).toBe("CourtsGnosis Chain");
+    expect(
+      screen
+        .getByRole("main")
+        .textContent?.startsWith("CourtsGnosis ChainSelect courts and stake PNKBuy PNKJoin a Court"),
+    ).toBe(true);
   });
 
   it("never adds the switch dialog", () => {

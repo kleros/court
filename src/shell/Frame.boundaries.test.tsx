@@ -66,6 +66,7 @@ const Routes = createAppRoutes({
   Home: PlainPage,
   EmailConfirmation: PlainPage,
   Courts: CourtsWithAButton,
+  JoinCourt: PlainPage,
   Cases: PlainPage,
   Case: PlainPage,
   Tokens: PlainPage,

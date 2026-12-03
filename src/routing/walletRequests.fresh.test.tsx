@@ -17,7 +17,9 @@ describe("a first visit with a browser wallet installed on Ethereum Mainnet: the
   });
 
   it("shows Courts on Gnosis Chain", () => {
-    expect(page).toBe("CourtsGnosis Chain");
+    expect(page).toBe(
+      "CourtsGnosis ChainSelect courts and stake PNKBuy PNKJoin a CourtConnect your walletConnect Wallet",
+    );
     expect(window.location.pathname).toBe("/100/courts");
   });
 });

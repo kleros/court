@@ -1,5 +1,15 @@
 /** The kinds of read the app caches; each page adds the kinds it reads. */
-export type QueryKind = "native-balance" | "pnk-balance" | "contract-wallet";
+export type QueryKind =
+  | "native-balance"
+  | "pnk-balance"
+  | "contract-wallet"
+  | "juror"
+  | "court-stake"
+  | "court-params"
+  | "policy-uri"
+  | "court-tree"
+  | "court-tree-levels"
+  | "policy";
 
 /** A key part: chain ids and indices as numbers, case numbers and amounts as decimal strings. */
 type KeyPart = string | number;

@@ -4,7 +4,7 @@ import { courtChainOfSegment, parseCaseId } from "./paths.ts";
 
 /** A route of the table, by the id it carries. */
 export type RouteId =
-  "root" | "chain" | "home" | "courts" | "cases" | "case" | "tokens" | "convert" | "not-found" | "outside";
+  "root" | "chain" | "home" | "courts" | "join" | "cases" | "case" | "tokens" | "convert" | "not-found" | "outside";
 
 /** A route of the table without its element; AppRouting adds the elements. */
 export interface AppRoute {
@@ -27,6 +27,7 @@ export const ROUTES: readonly AppRoute[] = [
     children: [
       { id: "home", index: true },
       { id: "courts", path: "courts" },
+      { id: "join", path: "courts/join" },
       { id: "cases", path: "cases" },
       { id: "case", path: "cases/:id" },
       { id: "tokens", path: "tokens" },
@@ -37,7 +38,7 @@ export const ROUTES: readonly AppRoute[] = [
   { id: "outside", path: "*" },
 ];
 
-/** The kind of page a URL shows, as the chain decision reads it. */
+/** The kind of page a URL shows, as the chain decision reads it: Join a Court is a Courts page. */
 export type PageKind = "home" | "courts" | "cases" | "case" | "invalid-case" | "tokens" | "convert" | "not-found";
 
 export type RouteMatch =
@@ -61,5 +62,5 @@ export function matchPath(pathname: string): RouteMatch {
     const caseId = parseCaseId(last.params.id ?? "");
     return caseId === undefined ? { kind: "invalid-case", pageChain } : { kind: "case", pageChain, caseId };
   }
-  return { kind: id as PageKind, pageChain };
+  return { kind: id === "join" ? "courts" : (id as PageKind), pageChain };
 }

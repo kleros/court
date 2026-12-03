@@ -1,7 +1,7 @@
 import { act, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reconnect } from "wagmi/actions";
-import { AppRoutes } from "../AppRoutes.tsx";
+import { PlaceholderRoutes } from "../test/routing/placeholderRoutes.tsx";
 import { rejection } from "../core/testing/vote-fixture.ts";
 import { renderRouting, settle, urlOf, type RoutingRender } from "../test/routing/renderRouting.tsx";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
@@ -44,7 +44,7 @@ function connectWindow(wallet: TestWallet, outcome: () => WindowOutcome): Wallet
 async function openAt(entries: readonly string[], options: { chainId?: number; outcome?: () => WindowOutcome } = {}) {
   const wallet = createTestWallet({ chainId: options.chainId ?? 100 });
   const connect = connectWindow(wallet, options.outcome ?? (() => "connects"));
-  const view = renderRouting(AppRoutes, { config: wallet.config, entries, wallet: { connect } });
+  const view = renderRouting(PlaceholderRoutes, { config: wallet.config, entries, wallet: { connect } });
   await settle();
   return { wallet, view, connect };
 }
@@ -191,7 +191,11 @@ describe("a Connect press that brings no connection", () => {
 describe("a connection wagmi restored without a press", () => {
   it("on a plain load of Courts meets the dialog", async () => {
     const wallet = await createReturningTestWallet();
-    const view = renderRouting(AppRoutes, { config: wallet.config, entries: ["/1/courts"], reconnectOnMount: true });
+    const view = renderRouting(PlaceholderRoutes, {
+      config: wallet.config,
+      entries: ["/1/courts"],
+      reconnectOnMount: true,
+    });
     await settle();
     act(() => {
       wallet.authorizeRemembered();

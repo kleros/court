@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { CourtChainId } from "../core/index.ts";
-import { courtChainOfSegment, legacyChainParam, parseCaseId, paths, withoutLegacyChainParam } from "./paths.ts";
+import {
+  courtChainOfSegment,
+  courtParam,
+  legacyChainParam,
+  parseCaseId,
+  paths,
+  withoutCourtParam,
+  withoutLegacyChainParam,
+} from "./paths.ts";
 
 const MAX = 2n ** 256n - 1n;
 
@@ -73,6 +81,48 @@ describe("paths", () => {
   it("throws for a case number outside 0 to 2^256 - 1", () => {
     for (const caseId of [-1n, MAX + 1n]) expect(() => paths.case(1, caseId)).toThrow(RangeError);
     expect(() => paths.case(1, 5 as unknown as bigint)).toThrow(RangeError);
+  });
+});
+
+describe("Join a Court's court", () => {
+  const MAX_COURT = 2n ** 96n - 1n;
+
+  it("builds the page's path with and without a court", () => {
+    expect(paths.joinCourt(1)).toBe("/1/courts/join");
+    expect(paths.joinCourt(100, 3n)).toBe("/100/courts/join?court=3");
+    expect(paths.joinCourt(1, MAX_COURT)).toBe(`/1/courts/join?court=${MAX_COURT.toString()}`);
+  });
+
+  it("throws for a court id outside 0 to 2^96 - 1", () => {
+    for (const courtId of [-1n, MAX_COURT + 1n]) expect(() => paths.joinCourt(1, courtId)).toThrow(RangeError);
+    expect(() => paths.joinCourt(1, 3 as unknown as bigint)).toThrow(RangeError);
+  });
+
+  it("reads plain decimal digits without a leading zero, up to 2^96 - 1", () => {
+    expect(courtParam("?court=0")).toBe(0n);
+    expect(courtParam("?x=1&court=24")).toBe(24n);
+    expect(courtParam(`?court=${MAX_COURT.toString()}`)).toBe(MAX_COURT);
+    for (const value of [
+      "023",
+      "-1",
+      "1e3",
+      "abc",
+      "",
+      "0x1",
+      "+1",
+      "1.0",
+      " 1",
+      (MAX_COURT + 1n).toString(),
+      "1".repeat(30),
+    ])
+      expect(courtParam(`?court=${encodeURIComponent(value)}`), value).toBeUndefined();
+    expect(courtParam("")).toBeUndefined();
+  });
+
+  it("is dropped from a search, which is kept byte for byte without one", () => {
+    expect(withoutCourtParam("?court=3&x=1")).toBe("?x=1");
+    expect(withoutCourtParam("?court=3")).toBe("");
+    expect(withoutCourtParam("?x=%20a")).toBe("?x=%20a");
   });
 });
 

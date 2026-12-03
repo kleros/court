@@ -1,35 +1,35 @@
-import { useState } from "react";
 import { isCourtChainId, stakeTokenId, type CourtChainId } from "../core/index.ts";
-import { useNativeBalance, usePnkBalance, type SectionData } from "../data/index.ts";
+import { showsFailure, useNativeBalance, usePnkBalance, type SectionData } from "../data/index.ts";
 import { writeFallbackChain, type FrameChains } from "../routing/index.ts";
 import {
   AccountPanel,
   AccountRow,
   AmountText,
-  Button,
+  ConnectButton,
+  FailedFigure,
   HeaderPopover,
   LiveNotice,
+  nativeUnit,
   QueryState,
   type LiveNoticeProps,
   SectionBoundary,
   shortenAddress,
   Skeleton,
 } from "../ui/index.ts";
-import { disconnectWallet, useWallet, type Wallet } from "../wallet/index.ts";
-import { reportEmbeddedWallet, reportRenderError } from "./sentry.ts";
-import { useWalletWaits } from "./walletWaits.ts";
-
-/** The native currency's symbol and the fraction digits an amount in it is shown with. */
-const NATIVE: Record<CourtChainId, { readonly symbol: string; readonly digits: number }> = {
-  1: { symbol: "ETH", digits: 4 },
-  100: { symbol: "xDAI", digits: 2 },
-  10200: { symbol: "xDAI", digits: 2 },
-  11155111: { symbol: "sETH", digits: 4 },
-};
+import {
+  disconnectWallet,
+  useConnect,
+  useWallet,
+  type ConnectRefusal,
+  type ConnectUnavailable,
+  type Wallet,
+} from "../wallet/index.ts";
+import { reportRenderError } from "./sentry.ts";
 
 /**
- * One balance read: its row while it loads and once it answers. A failure takes the row's place at the popover's full
- * width, as the read's own title and Retry, so the other rows stay as they are.
+ * One balance read: its row while it loads, once it answers, and when it failed with nothing loaded, where the row keeps
+ * its label and shows "Not loaded" with the read's Retry. QueryState has no compact error form, so the failed state is
+ * drawn here instead of its failure block.
  */
 function BalanceRow({
   label,
@@ -42,6 +42,17 @@ function BalanceRow({
   readonly symbol: string;
   readonly digits: number;
 }) {
+  if (showsFailure(read))
+    return (
+      <AccountRow label={label}>
+        <FailedFigure
+          text="Not loaded"
+          title={read.errorTitle}
+          retryLabel={`Retry ${symbol} balance`}
+          onRetry={read.onRetry}
+        />
+      </AccountRow>
+    );
   return (
     <QueryState
       // A read with no answer yet is loading: TanStack's pending, which holds no data.
@@ -68,47 +79,38 @@ function BalanceRow({
   );
 }
 
-/** Whether QueryState shows this read's failure: it failed with no balance loaded (a failed refetch keeps the
- * loaded one on screen). */
-const showsFailure = (read: SectionData<bigint>) => read.isError && read.data === undefined;
-
 /**
  * The balances on the wallet's court chain, read while the popover is open: it is mounted only then. When both reads
- * failed, one block at the popover's full width stands for both, with one title and one Retry that reads both again.
+ * failed, one row labelled Balances stands for both, "Not loaded" with one Retry that reads both again.
  */
 function Balances({ chainId, account }: { readonly chainId: CourtChainId; readonly account: `0x${string}` }) {
   const token = stakeTokenId(chainId);
-  const native = useNativeBalance(chainId, account, "Balance not loaded");
+  const unit = nativeUnit(chainId);
+  const native = useNativeBalance(chainId, account, `${unit.symbol} balance not loaded`);
   const staked = usePnkBalance(chainId, account, `${token} balance not loaded`);
   if (showsFailure(native) && showsFailure(staked))
     return (
-      <QueryState
-        isLoading={false}
-        isError
-        data={undefined}
-        errorTitle="Balances not loaded"
-        onRetry={() => {
-          native.onRetry();
-          staked.onRetry();
-        }}
-      >
-        {() => null}
-      </QueryState>
+      <AccountRow label="Balances">
+        <FailedFigure
+          text="Not loaded"
+          title={[native.errorTitle, staked.errorTitle]}
+          retryLabel="Retry both balances"
+          onRetry={() => {
+            native.onRetry();
+            staked.onRetry();
+          }}
+        />
+      </AccountRow>
     );
   return (
     <>
-      <BalanceRow label="Balance" read={native} symbol={NATIVE[chainId].symbol} digits={NATIVE[chainId].digits} />
+      <BalanceRow label="Balance" read={native} symbol={unit.symbol} digits={unit.balanceDigits} />
       <BalanceRow label={`${token} Balance`} read={staked} symbol={token} digits={0} />
     </>
   );
 }
 
-/** Once per document: a dashboard setting that keeps Connect off is reported the first time it shows. */
-let embeddedWalletReported = false;
-
-type Refusal = "embedded-wallet" | "failed";
-
-const REFUSAL_NOTICE: Record<Refusal | "not-configured", LiveNoticeProps> = {
+const REFUSAL_NOTICE: Record<ConnectUnavailable | ConnectRefusal, LiveNoticeProps> = {
   "not-configured": {
     variant: "info",
     title: "Connecting a wallet is not available",
@@ -127,17 +129,14 @@ const REFUSAL_NOTICE: Record<Refusal | "not-configured", LiveNoticeProps> = {
 };
 
 /**
- * The account control: Connect Wallet without a wallet, else the account plate and its popover. Connect opens AppKit's
- * window on the page's chain, only through the wallet's connect, and is busy (not pressable) while the header's wallet
- * controls wait (useWalletWaits) and while its own open is pending. A connection the user started stays open in wagmi
- * after AppKit's window closes (a pairing waits until it expires), so it does not make Connect busy: a press opens the
- * window again. The notice it may need (Connect unavailable, or the window failed) goes to the frame's banner region.
+ * The account control: Connect Wallet without a wallet, else the account plate and its popover. Connect is the
+ * document's one Connect (useConnect), opened on the page's chain, so it shows the same state as a page's Connect
+ * Wallet; the notice it may need (Connect unavailable, or the window failed, after a press here or on a page) goes to
+ * the frame's banner region.
  */
 export function useAccountControl(wallet: Wallet, storage: Storage | undefined, chains: FrameChains) {
   const state = useWallet();
-  const waits = useWalletWaits(wallet.config);
-  const [opening, setOpening] = useState(false);
-  const [refusal, setRefusal] = useState<Refusal | undefined>();
+  const connect = useConnect();
 
   if (state.kind === "connected") {
     const walletChain = state.chainId !== undefined && isCourtChainId(state.chainId) ? state.chainId : undefined;
@@ -174,38 +173,17 @@ export function useAccountControl(wallet: Wallet, storage: Storage | undefined, 
     return { control, notice: undefined };
   }
 
-  const busy = waits || opening;
-  const unavailable = !wallet.canConnect
-    ? "not-configured"
-    : refusal === "embedded-wallet"
-      ? "embedded-wallet"
-      : undefined;
-  const press = async () => {
-    setOpening(true);
-    setRefusal(undefined);
-    const result = await wallet.connect.open(chains.pageChain);
-    setOpening(false);
-    if (result.ok) return;
-    if (result.reason === "embedded-wallet") {
-      if (!embeddedWalletReported) reportEmbeddedWallet();
-      embeddedWalletReported = true;
-      setRefusal("embedded-wallet");
-    } else if (result.reason === "failed") setRefusal("failed");
-  };
   const control = (
-    <Button
-      text={busy ? "Connecting" : "Connect Wallet"}
+    <ConnectButton
+      busy={connect.busy}
+      isDisabled={connect.disabled}
+      onPress={() => connect.press(chains.pageChain)}
       small
-      isLoading={busy}
-      isDisabled={busy || unavailable !== undefined}
-      onPress={() => void press()}
       className="max-sm:px-0"
-    >
-      {/* The library names a Button with children by its `text`, so the name says "Connecting" while busy; the label
-      stays as children, which the busy mark hides, so the button keeps its width when the wallet settles. */}
-      <span>Connect Wallet</span>
-    </Button>
+    />
   );
-  const shown = unavailable ?? refusal;
-  return { control, notice: shown === undefined ? undefined : <LiveNotice {...REFUSAL_NOTICE[shown]} /> };
+  return {
+    control,
+    notice: connect.notice === undefined ? undefined : <LiveNotice {...REFUSAL_NOTICE[connect.notice]} />,
+  };
 }

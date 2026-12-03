@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppRoutes } from "../AppRoutes.tsx";
+import { PlaceholderRoutes } from "../test/routing/placeholderRoutes.tsx";
 import { renderRouting, testStorage, urlOf } from "../test/routing/renderRouting.tsx";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import { createTestWallet } from "../test/wallet/testWallet.ts";
@@ -17,7 +17,7 @@ afterEach(() => {
 
 /** Renders the app's routes at `path` with no wallet, after the router settles. */
 async function at(path: string, storage?: Storage) {
-  const view = renderRouting(AppRoutes, { config: createTestWallet().config, entries: [path], storage });
+  const view = renderRouting(PlaceholderRoutes, { config: createTestWallet().config, entries: [path], storage });
   await screen.findByRole("main");
   return view;
 }
@@ -130,6 +130,7 @@ describe("a case route", () => {
       Home: Plain,
       EmailConfirmation: Plain,
       Courts: Plain,
+      JoinCourt: Plain,
       Cases: Plain,
       Case,
       Tokens: Plain,

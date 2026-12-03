@@ -1,4 +1,5 @@
-import { DEFAULT_IPFS_GATEWAY, KLEROSBOARD_URLS } from "../../core/index.ts";
+import { KLEROSBOARD_URLS } from "../../core/index.ts";
+import { KLEROS_FILE_SERVERS } from "../klerosHosts.ts";
 
 /** What `public/_headers` carries in place of the app's policy until the build fills it in. */
 export const APP_CSP_PLACEHOLDER = "__APP_CSP__";
@@ -86,14 +87,18 @@ function endpointOrigin({ name, url }: Endpoint): string {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** The configured endpoints: each approved setting that is set, and core's fixed IPFS gateway and klerosboard. */
+/**
+ * The configured endpoints: each approved setting that is set, Kleros' file servers (the one core downloads files
+ * from, and the older server that links in policy text are checked on) and klerosboard.
+ */
 function endpoints(env: Env): Endpoint[] {
   const configured: Endpoint[] = [];
   for (const name of ENDPOINT_SETTINGS) {
     const url = env[name]?.trim() ?? "";
     if (url !== "") configured.push({ name, url });
   }
-  configured.push({ name: "DEFAULT_IPFS_GATEWAY", url: DEFAULT_IPFS_GATEWAY });
+  for (const [index, url] of KLEROS_FILE_SERVERS.entries())
+    configured.push({ name: `KLEROS_FILE_SERVERS[${String(index)}]`, url });
   for (const [chainId, url] of Object.entries(KLEROSBOARD_URLS))
     configured.push({ name: `KLEROSBOARD_URLS[${chainId}]`, url });
   return configured;

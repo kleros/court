@@ -44,6 +44,17 @@ const CORE_GLOBALS = [
   "frames",
 ];
 
+/** Writing HTML into the page as text, which would run creator HTML: nowhere in shipped code or in the build plugins. */
+const INNER_HTML_MESSAGE = "HTML is never written into the page as text; React draws every element.";
+const INNER_HTML = [
+  'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+  'Property[key.name="dangerouslySetInnerHTML"]',
+  "MemberExpression[property.name=/^(?:innerHTML|outerHTML|insertAdjacentHTML)$/]",
+  "MemberExpression[property.value=/^(?:innerHTML|outerHTML|insertAdjacentHTML)$/]",
+  'MemberExpression[object.name="document"][property.name=/^write(?:ln)?$/]',
+  'MemberExpression[object.property.name="document"][property.name=/^write(?:ln)?$/]',
+].map((selector) => ({ selector, message: INNER_HTML_MESSAGE }));
+
 /** A directory's imports from outside it: only its index. */
 function indexOnly(directory) {
   return {
@@ -183,6 +194,48 @@ const RESTRICTIONS = {
       },
     ],
   },
+  // Creator text is formatted in one place, which shows raw HTML as text and judges every link and picture.
+  markdown: {
+    patterns: [
+      {
+        regex: String.raw`^(?:react-markdown|unified|remark-[^/]+|rehype-[^/]+|hast-util-[^/]+|html-url-attributes|unist-util-[^/]+|vfile)(?:/|$)`,
+        caseSensitive: true,
+        message: "Only src/safe-content formats Markdown; other code shows creator text through its SafeMarkdown.",
+      },
+    ],
+  },
+  // An HTML renderer and the library's file viewer would draw creator HTML: nowhere, safe content included.
+  rawHtmlRenderers: {
+    patterns: [
+      {
+        regex: "^rehype-raw(?:/|$)",
+        caseSensitive: true,
+        message: "rehype-raw draws creator HTML; the app shows it as text.",
+      },
+    ],
+    paths: [
+      {
+        name: "@kleros/ui-components-library",
+        importNames: ["FileViewer"],
+        message: "FileViewer draws a creator file in the page; the app links to files instead.",
+      },
+    ],
+  },
+  // A link or frame written as raw JSX: links and frames of creator content are drawn only in src/safe-content.
+  rawAnchor: {
+    syntax: [
+      {
+        selector: 'JSXOpeningElement[name.name="a"] > JSXAttribute[name.name="href"]',
+        message:
+          "Only src/safe-content draws a raw <a href>; app links are the router's Link, creator links safe content's.",
+      },
+      {
+        selector: 'JSXOpeningElement[name.name="iframe"]',
+        message: "Only src/safe-content draws an <iframe>.",
+      },
+    ],
+  },
+  innerHtml: { syntax: INNER_HTML },
 };
 
 /** The file of the root error boundary, whose fallback holds the app's one Reload button. */
@@ -241,6 +294,15 @@ const uiRow = (depth) =>
     depth,
   );
 
+const safeContentRow = (depth) =>
+  importRow(
+    "safe-content",
+    String.raw`(?:react|react/jsx-runtime|react-markdown|unified|remark-parse|remark-rehype|vfile|hast|hast-util-to-jsx-runtime|html-url-attributes|unist-util-visit)$|@kleros/ui-components-library(?:/|$)`,
+    String.raw`(?:core/index|env)(?:\.ts)?$`,
+    "src/safe-content imports only core (through its index), src/env.ts, React, the UI library, react-markdown and the Markdown parse packages.",
+    depth,
+  );
+
 const shellRow = (depth) =>
   importRow(
     "shell",
@@ -249,6 +311,31 @@ const shellRow = (depth) =>
     "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas and widgets (each through its index), src/env.ts, React and react-router; the UI library comes through src/ui.",
     depth,
   );
+
+/** The folders of src a page may import, each through its index. */
+const PAGE_MODULES = String.raw`(?:(?:core|ui|safe-content|data|wallet|routing|widgets)/index|env)(?:\.ts)?$`;
+const PAGES_MESSAGE =
+  "src/pages imports only core, ui, safe-content, data, the wallet layer, routing and widgets (each through its index), src/env.ts, React and react-router; never another page or the shell.";
+
+/**
+ * The import row of a page's files `depth` folders below its own folder (src/pages/<page>/): as importRow, one level
+ * deeper, so a path that climbs into src/pages and down again is another page's and always reported.
+ */
+function pagesRow(depth) {
+  return {
+    patterns: [
+      { regex: String.raw`^(?![./])(?!(?:react|react-router)$)`, caseSensitive: true, message: PAGES_MESSAGE },
+      { regex: String.raw`^(?:\./)?(?:\.\./){${depth + 1}}(?!\.\./)`, caseSensitive: true, message: PAGES_MESSAGE },
+      {
+        regex: String.raw`^(?:\./)?(?:\.\./){${depth + 2}}(?!\.\./)(?!${PAGE_MODULES})`,
+        caseSensitive: true,
+        message: PAGES_MESSAGE,
+      },
+      { regex: String.raw`^(?:\./)?(?:\.\./){${depth + 3},}`, caseSensitive: true, message: PAGES_MESSAGE },
+      { regex: String.raw`^/src/(?!${PAGE_MODULES})`, caseSensitive: true, message: PAGES_MESSAGE },
+    ],
+  };
+}
 
 /**
  * What a file directly in src may import: the packages `packages` matches and the modules of src `modules` matches
@@ -319,13 +406,20 @@ const SCOPES = [
   ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
   ...directoryScopes("shell", ["reactRouter"], shellRow),
   ...directoryScopes("ui", ["reactAria"], uiRow),
+  ...directoryScopes("safe-content", ["markdown", "rawAnchor"], safeContentRow),
   { files: ["src/env.ts"], lifts: ["importMetaEnv"] },
   { files: ["src/shell/sentry.ts"], lifts: ["sentry", "reactRouter"], adds: [shellRow(0)] },
   { files: [ROOT_FALLBACK], lifts: ["reload", "reactRouter"], adds: [shellRow(0)] },
   { files: ["src/AppRoutes.tsx"], lifts: ["reactRouter"], adds: [APP_ROUTES_ROW] },
   { files: ["src/App.tsx"], lifts: ["reactRouter"], adds: [APP_ROW] },
   { files: ["src/main.tsx"], lifts: [], adds: [MAIN_ROW] },
-  ...["atlas", "widgets", "pages"].map((directory) => ({ files: [`src/${directory}/**`], lifts: ["reactRouter"] })),
+  ...["atlas", "widgets"].map((directory) => ({ files: [`src/${directory}/**`], lifts: ["reactRouter"] })),
+  // A page's files: its own folder's row for every file, then the row of each depth below the folder (directoryScopes).
+  ...Array.from({ length: NESTING + 1 }, (_, depth) => ({
+    files: [depth === 0 ? "src/pages/**" : `src/pages/*/${"*/".repeat(depth)}*`],
+    lifts: ["reactRouter"],
+    adds: [pagesRow(depth)],
+  })),
 ];
 
 const importTable = SCOPES.map(({ files, lifts, adds = [] }) => {
@@ -385,6 +479,11 @@ const app = tseslint.config(
   {
     files: ["scripts/**/*.mjs", "vite-plugins/**/*.ts", "vite.config.mts"],
     languageOptions: { globals: globals.node },
+  },
+  {
+    files: ["vite-plugins/**/*.ts"],
+    ignores: ["vite-plugins/**/*.test.ts"],
+    rules: { "no-restricted-syntax": ["error", ...INNER_HTML] },
   },
 );
 
