@@ -6,7 +6,7 @@ import InputNumber from "rc-input-number";
 import BigNumber from "bignumber.js";
 import { drizzleReactHooks } from "@drizzle/react-plugin";
 import { answerToBytes32, maxNumber, padToBytes32 } from "../helpers/reality-answer-format";
-import ReactMarkdown from "react-markdown";
+import Markdown from "./markdown";
 import createPersistedState from "use-persisted-state";
 import Web3 from "web3";
 import { ReactComponent as Document } from "../assets/images/document.svg";
@@ -751,7 +751,7 @@ export default function CaseDetailsCard({ ID }) {
                   {/* ReactMarkdown 4 escapes HTML by default. Changing this or bumping the major
                       version without sanitizing the output could expose us to XSS attacks. */}
                   <RealityQuestionNotice realityQuestion={metaEvidence.realityQuestion} />
-                  <ReactMarkdown source={metaEvidence.description} />
+                  <Markdown source={metaEvidence.description} />
                   {evidenceDisplayInterfaceURL && (
                     <StyledIframeContainer>
                       <iframe

@@ -2,7 +2,7 @@ import { Col, Drawer, Row, Skeleton, Spin } from "antd";
 import React, { useCallback, useState } from "react";
 import Breadcrumbs from "./breadcrumbs";
 import PropTypes from "prop-types";
-import ReactMarkdown from "react-markdown";
+import Markdown from "./markdown";
 import styled from "styled-components/macro";
 import { triangle } from "polished";
 import { useDataloader } from "../bootstrap/dataloader";
@@ -137,11 +137,11 @@ const CourtDrawer = ({ ID, onClose }) => {
           <Row gutter={16}>
             <Col md={12}>
               <StyledDiv>Description</StyledDiv>
-              <ReactMarkdown source={subcourts[activeIndex].description} />
+              <Markdown source={subcourts[activeIndex].description} />
             </Col>
             <Col md={12}>
               <StyledDiv>Summary</StyledDiv>
-              <ReactMarkdown source={subcourts[activeIndex].summary} />
+              <Markdown source={subcourts[activeIndex].summary} />
             </Col>
           </Row>
         )}
