@@ -7,13 +7,35 @@ import { checkDataImage, loadCheckedImage, toGatewayUrl } from "../utils/image-g
 import { isSafeNavigationUrl } from "../utils/urlValidation";
 
 const revokeBlob = (src) => {
-  if (src && src.startsWith("blob:")) URL.revokeObjectURL(src);
+  if (src?.startsWith("blob:")) URL.revokeObjectURL(src);
+};
+
+//One check per url, shared by every image showing it. The last user to release it aborts the check and revokes its blob.
+const sharedChecks = new Map();
+
+const acquireCheck = (url) => {
+  let check = sharedChecks.get(url);
+  if (!check) {
+    const controller = new AbortController();
+    check = { result: loadCheckedImage(url, { signal: controller.signal }), controller, users: 0 };
+    sharedChecks.set(url, check);
+  }
+  check.users++;
+  return check.result;
+};
+
+const releaseCheck = (url) => {
+  const check = sharedChecks.get(url);
+  if (!check || --check.users > 0) return;
+  sharedChecks.delete(url);
+  check.controller.abort();
+  check.result.then(revokeBlob, () => {});
 };
 
 //Shows `url` after loadCheckedImage passes it, and `fallback` once it fails. Loading starts when the image is near the viewport.
 const CheckedImage = ({ url, alt, title, fallback }) => {
   const [near, setNear] = useState(false);
-  const [result, setResult] = useState({ src: null, failed: false });
+  const [result, setResult] = useState({ url: null, src: null, failed: false });
   const marker = useRef(null);
 
   useEffect(() => {
@@ -31,22 +53,33 @@ const CheckedImage = ({ url, alt, title, fallback }) => {
 
   useEffect(() => {
     if (!near) return undefined;
-    const controller = new AbortController();
-    let shown = null;
-    setResult({ src: null, failed: false });
-    loadCheckedImage(url, { signal: controller.signal }).then((src) => {
-      if (controller.signal.aborted) return revokeBlob(src);
-      shown = src;
-      setResult({ src, failed: !src });
-    });
+    let active = true;
+    acquireCheck(url)
+      .then((src) => {
+        if (active) setResult({ url, src, failed: !src });
+      })
+      .catch(() => {
+        if (active) setResult({ url, src: null, failed: true });
+      });
     return () => {
-      controller.abort();
-      revokeBlob(shown);
+      active = false;
+      releaseCheck(url);
+      setResult({ url: null, src: null, failed: false });
     };
   }, [url, near]);
 
-  if (result.src) return <StyledImage src={result.src} alt={alt} title={title} />;
-  return result.failed ? fallback : <span ref={marker} />;
+  //A result stored for another url may hold a blob that the cleanup already revoked.
+  const current = result.url === url ? result : {};
+  if (current.src)
+    return (
+      <StyledImage
+        src={current.src}
+        alt={alt}
+        title={title}
+        onError={() => setResult({ url, src: null, failed: true })}
+      />
+    );
+  return current.failed ? fallback : <span ref={marker} />;
 };
 
 CheckedImage.propTypes = {
@@ -54,6 +87,18 @@ CheckedImage.propTypes = {
   alt: PropTypes.string,
   title: PropTypes.string,
   fallback: PropTypes.node.isRequired,
+};
+
+const DataImage = ({ url, alt, title }) => {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <StyledNotice>Image could not be shown.</StyledNotice>;
+  return <StyledImage src={url} alt={alt} title={title} onError={() => setFailed(true)} />;
+};
+
+DataImage.propTypes = {
+  url: PropTypes.string.isRequired,
+  alt: PropTypes.string,
+  title: PropTypes.string,
 };
 
 const GatewayFallback = ({ url }) => (
@@ -100,7 +145,7 @@ ExternalImage.propTypes = {
 //Renders `image` and `imageReference` nodes. Only https and base64 data: images are shown, and only after a size check.
 export const MarkdownImage = ({ src, alt, title }) => {
   const dataUrl = checkDataImage(src);
-  if (dataUrl) return <StyledImage src={dataUrl} alt={alt} title={title} />;
+  if (dataUrl) return <DataImage key={dataUrl} url={dataUrl} alt={alt} title={title} />;
   const gatewayUrl = toGatewayUrl(src);
   if (gatewayUrl)
     return <CheckedImage url={gatewayUrl} alt={alt} title={title} fallback={<GatewayFallback url={gatewayUrl} />} />;

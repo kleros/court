@@ -62,6 +62,23 @@ describe("Markdown images on the IPFS gateway", () => {
     expect(container.querySelector("a").getAttribute("rel")).toContain("noopener");
   });
 
+  it("shows the notice when the check rejects", async () => {
+    loadCheckedImage.mockRejectedValue(new Error("x"));
+    await render(`![logo](/ipfs/${CID}/a.png)`);
+    expect(imageSources()).toEqual([]);
+    expect(container.textContent).toContain("Image could not be shown");
+  });
+
+  it("shows the notice when the checked image fails to load", async () => {
+    loadCheckedImage.mockResolvedValue(GATEWAY_URL);
+    await render(`![logo](/ipfs/${CID}/a.png)`);
+    await act(async () => {
+      container.querySelector("img").dispatchEvent(new Event("error"));
+    });
+    expect(imageSources()).toEqual([]);
+    expect(container.textContent).toContain("Image could not be shown");
+  });
+
   it("checks reference-style images the same way", async () => {
     loadCheckedImage.mockResolvedValue(GATEWAY_URL);
     await render(`![logo][ref]\n\n[ref]: /ipfs/${CID}/a.png`);
@@ -85,7 +102,7 @@ describe("Markdown images on other https servers", () => {
     await render(`![x](${OUTSIDE_URL})`);
     expect(loadCheckedImage).toHaveBeenCalledWith(OUTSIDE_URL, expect.anything());
     expect(imageSources()).toEqual(["blob:checked"]);
-    act(() => {
+    await act(async () => {
       ReactDOM.unmountComponentAtNode(container);
     });
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:checked");
@@ -94,6 +111,16 @@ describe("Markdown images on other https servers", () => {
   it("shows a placeholder and no image when the check fails", async () => {
     loadCheckedImage.mockResolvedValue(null);
     await render(`![x](${OUTSIDE_URL})`);
+    expect(imageSources()).toEqual([]);
+    expect(container.textContent).toContain("Image from evil.example");
+  });
+
+  it("shows the placeholder when the checked blob fails to load", async () => {
+    loadCheckedImage.mockResolvedValue("blob:x");
+    await render(`![logo](${OUTSIDE_URL})`);
+    await act(async () => {
+      container.querySelector("img").dispatchEvent(new Event("error"));
+    });
     expect(imageSources()).toEqual([]);
     expect(container.textContent).toContain("Image from evil.example");
   });
@@ -120,6 +147,19 @@ describe("Markdown images on other https servers", () => {
     expect(open).toHaveBeenCalledWith(OUTSIDE_URL, "_blank", "noopener,noreferrer");
   });
 
+  it("does not show a revoked blob when the source changes and comes back", async () => {
+    loadCheckedImage.mockResolvedValueOnce("blob:a");
+    await render(`![x](${OUTSIDE_URL})`);
+    expect(imageSources()).toEqual(["blob:a"]);
+    loadCheckedImage.mockReturnValue(new Promise(() => {}));
+    await render("![x](https://other.example/b.png)");
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:a");
+    expect(imageSources()).toEqual([]);
+    await render(`![x](${OUTSIDE_URL})`);
+    expect(imageSources()).toEqual([]);
+    expect(loadCheckedImage).toHaveBeenCalledTimes(3);
+  });
+
   it("revokes a blob URL that arrives after unmount", async () => {
     let pass;
     loadCheckedImage.mockReturnValue(new Promise((resolve) => (pass = resolve)));
@@ -132,6 +172,26 @@ describe("Markdown images on other https servers", () => {
   });
 });
 
+describe("Shared checks", () => {
+  it("checks a repeated image once and revokes its blob only after the last user", async () => {
+    loadCheckedImage.mockResolvedValue("blob:shared");
+    await render(`![a](${OUTSIDE_URL}) ![b](${OUTSIDE_URL})`);
+    expect(loadCheckedImage).toHaveBeenCalledTimes(1);
+    expect(imageSources()).toEqual(["blob:shared", "blob:shared"]);
+    const { signal } = loadCheckedImage.mock.calls[0][1];
+    await render(`![a](${OUTSIDE_URL})`);
+    expect(imageSources()).toEqual(["blob:shared"]);
+    expect(signal.aborted).toBe(false);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await act(async () => {
+      ReactDOM.unmountComponentAtNode(container);
+    });
+    expect(signal.aborted).toBe(true);
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:shared");
+  });
+});
+
 describe("Lazy start", () => {
   let observers;
 
@@ -141,7 +201,7 @@ describe("Lazy start", () => {
       this.options = options;
       this.observe = jest.fn();
       this.disconnect = jest.fn();
-      this.enter = () => act(() => callback([{ isIntersecting: true }]));
+      this.enter = () => callback([{ isIntersecting: true }]);
       observers.push(this);
     });
   });
@@ -176,36 +236,46 @@ describe("Lazy start", () => {
 });
 
 describe("Markdown data: images", () => {
+  const png = Buffer.from([
+    0x89,
+    0x50,
+    0x4e,
+    0x47,
+    0x0d,
+    0x0a,
+    0x1a,
+    0x0a,
+    0,
+    0,
+    0,
+    13,
+    0x49,
+    0x48,
+    0x44,
+    0x52,
+    0,
+    0,
+    0,
+    64,
+    0,
+    0,
+    0,
+    64,
+  ]).toString("base64");
+
   it("shows a base64 image that passes the size check", async () => {
-    const png = Buffer.from([
-      0x89,
-      0x50,
-      0x4e,
-      0x47,
-      0x0d,
-      0x0a,
-      0x1a,
-      0x0a,
-      0,
-      0,
-      0,
-      13,
-      0x49,
-      0x48,
-      0x44,
-      0x52,
-      0,
-      0,
-      0,
-      64,
-      0,
-      0,
-      0,
-      64,
-    ]).toString("base64");
     await render(`![x](data:image/png;base64,${png})`);
     expect(imageSources()).toEqual([`data:image/png;base64,${png}`]);
     expect(loadCheckedImage).not.toHaveBeenCalled();
+  });
+
+  it("shows a notice when the base64 image fails to decode", async () => {
+    await render(`![x](data:image/png;base64,${png})`);
+    await act(async () => {
+      container.querySelector("img").dispatchEvent(new Event("error"));
+    });
+    expect(imageSources()).toEqual([]);
+    expect(container.textContent).toContain("Image could not be shown");
   });
 
   it("does not show a base64 image that declares an oversized canvas", async () => {
@@ -236,6 +306,15 @@ describe("Markdown data: images", () => {
       0x60,
     ]).toString("base64");
     await render(`![x](data:image/png;base64,${png})`);
+    expect(imageSources()).toEqual([]);
+    expect(container.textContent).toContain("Image not shown");
+  });
+});
+
+describe("Markdown data: SVG", () => {
+  it("is not shown", async () => {
+    const svg = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>").toString("base64");
+    await render(`![x](data:image/svg+xml;base64,${svg})`);
     expect(imageSources()).toEqual([]);
     expect(container.textContent).toContain("Image not shown");
   });
