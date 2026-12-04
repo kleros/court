@@ -17,12 +17,12 @@ export interface PolicySectionProps extends Pick<SafeMarkdownProps, "onNavigate"
   className?: string;
 }
 
-/** The reading text: 18/28 from 640 px (16/24 below) in a 576 px column. */
-const READING = "max-w-xl text-base sm:text-lg";
+/** The reading text: 18/28 from 640 px (16/24 below), across the card's width. */
+const READING = "text-base sm:text-lg";
 
 /**
  * A section of creator text inside a card: a hairline, the section bar, then the texts through SafeMarkdown in the
- * reading size and column, starting 88 px in from 1280 px (64 + the 24 px padding), the tab's width plus 8.
+ * reading size across the card, starting 88 px in from 1280 px (64 + the 24 px padding), the tab's width plus 8.
  */
 export function PolicySection({
   icon,
