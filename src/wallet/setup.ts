@@ -54,11 +54,14 @@ export interface Wallet {
 }
 
 /**
- * The UI library's sans-serif stack (its --font-sans), which the page uses: AppKit's window takes the same. Naming a
- * family also stops AppKit preloading its own fonts from another origin.
+ * The page's own font token, so AppKit's window resolves the family the page renders: AppKit writes the value into its
+ * CSS, where the variable resolves on the root element. A copied list drifts (the library and the Tailwind the app
+ * compiles name different stacks) and picks another font on some systems. Naming a family also stops AppKit loading
+ * its own fonts from another origin, its monospace one included, which has no setting: the labels AppKit draws in it
+ * (its buttons' default, such as "Copy link") fall back to the browser's default font (reown-com/appkit#5681). They
+ * are left as AppKit draws them.
  */
-const FONT_FAMILY =
-  'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"';
+const FONT_FAMILY = "var(--font-sans)";
 
 function transport(url: string | undefined): Transport {
   if (url !== undefined) return http(url);

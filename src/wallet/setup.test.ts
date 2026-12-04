@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chainName, explorerBaseUrl } from "../core/index.ts";
 import { stubTestEnv, TEST_ENV } from "../test/env.ts";
@@ -108,15 +107,10 @@ describe("createWallet with a Reown project id", () => {
     expect(options?.allowUnsupportedChain).toBe(true);
   });
 
-  it("gives the modal the UI library's sans-serif stack, the page's font, and no default network", () => {
+  it("gives the modal the page's own font token and no default network", () => {
     createWallet("https://court.invalid", "light");
     const [options] = appKit.state.options;
-    const libraryCss = readFileSync("node_modules/@kleros/ui-components-library/dist/assets/index.css", "utf8");
-    const librarySans = /--font-sans:([^;}]+)/.exec(libraryCss)?.[1];
-    expect(librarySans).toBeDefined();
-    const stack = (value: string | undefined) => value?.split(",").map((family) => family.trim());
-    expect(stack((options?.themeVariables as Record<string, string>)["--w3m-font-family"])).toEqual(stack(librarySans));
-    expect(Object.keys(options?.themeVariables ?? {})).toEqual(["--w3m-font-family"]);
+    expect(options?.themeVariables).toEqual({ "--w3m-font-family": "var(--font-sans)" });
     expect(options).not.toHaveProperty("defaultNetwork");
   });
 
