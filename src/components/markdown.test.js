@@ -147,6 +147,22 @@ describe("Markdown images on other https servers", () => {
     expect(open).toHaveBeenCalledWith(OUTSIDE_URL, "_blank", "noopener,noreferrer");
   });
 
+  it("asks for confirmation before opening a gateway file that failed the check", async () => {
+    loadCheckedImage.mockResolvedValue(null);
+    const confirm = jest.spyOn(Modal, "confirm").mockImplementation(() => {});
+    const open = jest.spyOn(window, "open").mockImplementation(() => null);
+    await render(`![x](${GATEWAY_URL})`);
+    act(() => {
+      container.querySelector("a").click();
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    confirm.mock.calls[0][0].onOk();
+    expect(open).toHaveBeenCalledWith(GATEWAY_URL, "_blank", "noopener,noreferrer");
+    confirm.mockRestore();
+    open.mockRestore();
+  });
+
   it("does not show a revoked blob when the source changes and comes back", async () => {
     loadCheckedImage.mockResolvedValueOnce("blob:a");
     await render(`![x](${OUTSIDE_URL})`);

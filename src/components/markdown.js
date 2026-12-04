@@ -101,35 +101,46 @@ DataImage.propTypes = {
   title: PropTypes.string,
 };
 
-const GatewayFallback = ({ url }) => (
-  <StyledNotice>
-    Image could not be shown.{" "}
-    <a href={url} target="_blank" rel="noopener noreferrer">
-      Open the file
-    </a>
-  </StyledNotice>
-);
-
-GatewayFallback.propTypes = {
-  url: PropTypes.string.isRequired,
-};
-
-const confirmOpen = (url, host) =>
+const confirmOpen = (url, title, content) =>
   Modal.confirm({
-    title: "Open an image from an outside server?",
-    content: `This image is hosted on ${host}, outside Kleros. Opening it sends a request to that server.`,
-    okText: "Open image",
+    title,
+    content,
+    okText: "Open",
     onOk: () => {
       window.open(url, "_blank", "noopener,noreferrer");
     },
   });
+
+const GatewayFallback = ({ url }) => {
+  const onClick = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    confirmOpen(url, "Open the file in a new tab?", "This file did not pass the image check, so it is not shown here.");
+  };
+  return (
+    <StyledNotice>
+      Image could not be shown.{" "}
+      <a href={url} target="_blank" rel="noopener noreferrer" onClick={onClick}>
+        Open the file
+      </a>
+    </StyledNotice>
+  );
+};
+
+GatewayFallback.propTypes = {
+  url: PropTypes.string.isRequired,
+};
 
 const ExternalImage = ({ url }) => {
   const host = new URL(url).host;
   const onClick = (event) => {
     event.preventDefault();
     event.stopPropagation();
-    confirmOpen(url, host);
+    confirmOpen(
+      url,
+      "Open an image from an outside server?",
+      `This image is hosted on ${host}, outside Kleros. Opening it sends a request to that server.`
+    );
   };
   return (
     <StyledPlaceholder type="button" onClick={onClick}>
