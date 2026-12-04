@@ -184,7 +184,7 @@ export async function workerConditionProblems(list, projectRoot) {
       .filter((folder) => folder !== undefined),
   );
   const problems = [];
-  for (const folder of [...folders].sort()) {
+  for (const folder of [...folders].sort((a, b) => Number(a > b) - Number(a < b))) {
     const text = await readText(path.join(projectRoot, folder, "package.json"));
     let manifest;
     try {

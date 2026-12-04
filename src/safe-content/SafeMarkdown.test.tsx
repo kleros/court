@@ -366,7 +366,7 @@ describe("SafeMarkdown plain text", () => {
     const text = `${PLAIN_TEXT}${" ".repeat(MAX_FORMAT_LENGTH)}`;
     const { container } = show(text);
     expectPlainWithLinks(container, text);
-    expect(markdownWorkers().flatMap((worker) => worker.texts).length).toBe(sent);
+    expect(markdownWorkers().flatMap((worker) => worker.texts)).toHaveLength(sent);
   });
 
   // Each destination as a Markdown link: balanced parentheses and a closing underscore or dot belong to the address.
@@ -507,7 +507,7 @@ describe("SafeMarkdown addresses written as plain words", () => {
     "https://аpp.kleros.invalid/x",
     new URL("https://аpp.kleros.invalid/x").href,
     ...LISTED_HOSTS_OVER_HTTP,
-    "https://site.invalid/‮fdp.exe",
+    "https://site.invalid/\u202Efdp.exe",
     "&#104;ttps://site.invalid/x",
   ];
 
@@ -527,7 +527,7 @@ describe("SafeMarkdown addresses written as plain words", () => {
     "java&#115;cript:alert(1)",
     "javascript&colon;alert(1)",
     "data&colon;text/html,x",
-    "‮javascript:alert(1)",
+    "\u202Ejavascript:alert(1)",
   ];
 
   for (const address of REFUSED_BARE)

@@ -264,11 +264,11 @@ describe("the Courts page with a juror", () => {
       expect(within(band()).queryByRole("button", { name: "Retry" })).toBeNull();
       expect(figure.textContent).not.toMatch(/\b0\b/);
       expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
-      const before = [read.mock.calls.length, other.mock.calls.length];
+      const before = { read: read.mock.calls.length, other: other.mock.calls.length };
       fireEvent.click(within(figure).getByRole("button", { name: retry }));
       await settle();
-      expect(read.mock.calls.length).toBe((before[0] ?? 0) + 1);
-      expect(other.mock.calls.length).toBe(before[1]);
+      expect(read.mock.calls).toHaveLength(before.read + 1);
+      expect(other.mock.calls).toHaveLength(before.other);
     },
   );
 
@@ -300,11 +300,11 @@ describe("the Courts page with a juror", () => {
       expect(within(band()).queryAllByRole("heading")).toEqual([]);
       expect(band().textContent).not.toMatch(/\b0\b/);
       expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
-      const before = [core.readPnkBalance.mock.calls.length, core.getBalance.mock.calls.length];
+      const before = { pnk: core.readPnkBalance.mock.calls.length, native: core.getBalance.mock.calls.length };
       fireEvent.click(within(figure).getByRole("button", { name: "Retry both balances" }));
       await settle();
-      expect(core.readPnkBalance.mock.calls.length).toBe((before[0] ?? 0) + 1);
-      expect(core.getBalance.mock.calls.length).toBe((before[1] ?? 0) + 1);
+      expect(core.readPnkBalance.mock.calls).toHaveLength(before.pnk + 1);
+      expect(core.getBalance.mock.calls).toHaveLength(before.native + 1);
       // Both reads failed again: their errors' text still shows nowhere.
       expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
     },
@@ -321,7 +321,7 @@ describe("the Courts page with a juror", () => {
     const before = core.readPnkBalance.mock.calls.length;
     await user.keyboard("{Enter}");
     await settle();
-    expect(core.readPnkBalance.mock.calls.length).toBe(before + 1);
+    expect(core.readPnkBalance.mock.calls).toHaveLength(before + 1);
   });
 
   /** The breakpoint from which the band stands its faces side by side, from its one flex-nowrap class. */

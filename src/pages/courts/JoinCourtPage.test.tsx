@@ -336,7 +336,7 @@ describe("Join a Court's texts", () => {
     fireEvent.click(page().getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(fieldText()).toContain("Token Listing"));
     expect(await page().findByText("Token rules.")).toBeTruthy();
-    expect(mocks.readSubcourt.mock.calls.length).toBe(reads);
+    expect(mocks.readSubcourt.mock.calls).toHaveLength(reads);
   });
 
   it("names a broken policy file Invalid Court Data with no text section", async () => {

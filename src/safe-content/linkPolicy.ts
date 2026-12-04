@@ -52,10 +52,9 @@ export function addressParts(href: string): {
     return { before: url.protocol, where: href.slice(url.protocol.length, stop), after: href.slice(stop) };
   }
   // A web address serializes as scheme://[user[:password]@]host[:port]path...: the host starts after the user part.
-  const user =
-    url.username === "" && url.password === ""
-      ? ""
-      : `${url.username}${url.password === "" ? "" : `:${url.password}`}@`;
+  const password = url.password === "" ? "" : `:${url.password}`;
+  const userInfo = `${url.username}${password}`;
+  const user = userInfo === "" ? "" : `${userInfo}@`;
   const start = url.protocol.length + 2 + user.length;
   const stop = start + url.host.length;
   return { before: href.slice(0, start), where: href.slice(start, stop), after: href.slice(stop) };

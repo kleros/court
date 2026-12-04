@@ -33,7 +33,7 @@ describe("formatMarkdown (the worker's formatting)", () => {
   it("keeps raw HTML as raw nodes, never as elements", () => {
     const root = tree('<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n<!-- note -->');
     expect(elements(root).map((element) => element.tagName)).not.toEqual(expect.arrayContaining(["script", "img"]));
-    expect(root.children.filter((child) => child.type === "raw").length).toBe(3);
+    expect(root.children.filter((child) => child.type === "raw")).toHaveLength(3);
   });
 
   for (const [name, text] of [

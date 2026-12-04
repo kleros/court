@@ -93,6 +93,7 @@ export function describeConnect(name: string, options: ConnectSuiteOptions): voi
       expect(open).toHaveBeenCalledTimes(1);
       await act(async () => {
         pending.resolve({ ok: true });
+        await pending.promise;
       });
       expect(control().textContent).toBe("Connect Wallet");
     });

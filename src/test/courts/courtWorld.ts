@@ -167,6 +167,27 @@ export function standardWorld(): CourtWorld {
   };
 }
 
+/** The chain's courts from the general court down, level by level, each once: the order the court tree lists them. */
+function levelOrder(chain: WorldChain): { id: bigint; court: WorldCourt }[] {
+  const order: { id: bigint; court: WorldCourt }[] = [];
+  const seen = new Set([0n]);
+  for (let level = [0n]; level.length > 0;) {
+    const next: bigint[] = [];
+    for (const id of level) {
+      const court = chain.courts.get(id);
+      if (court === undefined) continue;
+      order.push({ id, court });
+      for (const child of court.children) {
+        if (seen.has(child)) continue;
+        seen.add(child);
+        next.push(child);
+      }
+    }
+    level = next;
+  }
+  return order;
+}
+
 /**
  * A QueryClient that already holds every chain's court tree, every court's parameters and every policy of the world, so
  * Join a Court draws its Stake place on its first render (the Connect suite looks for it right after the render).
@@ -175,26 +196,16 @@ export function warmedJoinClient(world: CourtWorld): QueryClient {
   const client = createQueryClient();
   for (const [chainKey, chain] of Object.entries(world.chains)) {
     const chainId = Number(chainKey);
-    const courts: { id: bigint; children: readonly bigint[]; policyUri: string }[] = [];
-    const seen = new Set([0n]);
-    for (let level = [0n]; level.length > 0;) {
-      const next: bigint[] = [];
-      for (const id of level) {
-        const court = chain.courts.get(id);
-        if (court === undefined) continue;
-        courts.push({ id, children: court.children, policyUri: court.uri });
-        for (const child of court.children.filter((child) => !seen.has(child))) {
-          seen.add(child);
-          next.push(child);
-        }
-        client.setQueryData(queryKey("court-params", chainId, undefined, id), court.params);
-        const policy = world.policies.get(court.uri)?.policy as Record<string, string> | undefined;
-        if (policy !== undefined)
-          client.setQueryData(queryKey("policy", chainId, undefined, court.uri), { kind: "loaded", ...policy });
-      }
-      level = next;
+    const courts = levelOrder(chain);
+    for (const { id, court } of courts) {
+      client.setQueryData(queryKey("court-params", chainId, undefined, id), court.params);
+      const policy = world.policies.get(court.uri)?.policy as Record<string, string> | undefined;
+      if (policy !== undefined)
+        client.setQueryData(queryKey("policy", chainId, undefined, court.uri), { kind: "loaded", ...policy });
     }
-    client.setQueryData(queryKey("court-tree", chainId, undefined), { courts });
+    client.setQueryData(queryKey("court-tree", chainId, undefined), {
+      courts: courts.map(({ id, court }) => ({ id, children: court.children, policyUri: court.uri })),
+    });
   }
   return client;
 }

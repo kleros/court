@@ -84,7 +84,7 @@ export const paths = Object.freeze({
   courts: (chainId: CourtChainId) => `/${chainSegment(chainId)}/courts`,
   /** Join a Court, on `courtId` when one is given. */
   joinCourt: (chainId: CourtChainId, courtId?: bigint) =>
-    `/${chainSegment(chainId)}/courts/join${courtId === undefined ? "" : `?${COURT_PARAM}=${courtSegment(courtId)}`}`,
+    `/${chainSegment(chainId)}/courts/join${courtId === undefined ? "" : withCourtParam("", courtId)}`,
   cases: (chainId: CourtChainId) => `/${chainSegment(chainId)}/cases`,
   case: (chainId: CourtChainId, caseId: bigint) => `/${chainSegment(chainId)}/cases/${caseSegment(caseId)}`,
   tokens: (chainId: CourtChainId) => `/${chainSegment(chainId)}/tokens`,

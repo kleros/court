@@ -17,7 +17,7 @@ export const REFUSED_LINKS: readonly string[] = [
   "vbscript:msgbox(1)",
   "blob:https://court.invalid/0f3a",
   "file:///etc/hosts",
-  "ftp://files.invalid/x",
+  "ftp://files.invalid/x", // NOSONAR: an ftp address the test proves is never a link
   "chrome://settings",
   "https://",
   // Paths of the court's origin that start with two slashes: as an address they would name another host.

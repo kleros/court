@@ -8,7 +8,7 @@ export interface LeavingLinkProps {
   /** The link's words, or a picture it wraps. */
   readonly children: ReactNode;
   /** The title the text gives the link, shown when it is hovered. */
-  readonly title?: string | undefined;
+  readonly title?: string;
   /** The look every link in creator text has, whatever its press does. */
   readonly className: string;
 }
@@ -43,7 +43,7 @@ export function TextLink({
   children,
 }: {
   readonly href: unknown;
-  readonly title?: string | undefined;
+  readonly title?: string;
   readonly children: ReactNode;
 }) {
   const links = useContext(TextLinksContext);

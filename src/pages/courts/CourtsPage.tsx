@@ -199,7 +199,8 @@ function JurorCourt({ subject, courtId }: { readonly subject: ReadSubject; reado
   const params = useCourtParams(subject, courtId, "Reward not loaded");
   // A read that failed with nothing loaded; a failed refetch keeps the name it loaded.
   const failedName = [uri, policy].find(showsFailure);
-  const name = failedName === undefined ? courtName(courtId, policy) : `Court #${courtId.toString()}`;
+  const numberedName = `Court #${courtId.toString()}`;
+  const name = failedName === undefined ? courtName(courtId, policy) : numberedName;
   const unit = nativeUnit(subject.chainId);
   return (
     <CourtCard
@@ -210,7 +211,7 @@ function JurorCourt({ subject, courtId }: { readonly subject: ReadSubject; reado
           to={paths.joinCourt(subject.chainId, courtId)}
           linkAs={RouterLink}
           variant="card"
-          aria-label={`Court Details: ${name ?? `Court #${courtId.toString()}`}`}
+          aria-label={`Court Details: ${name ?? numberedName}`}
         >
           Court Details
         </PageLink>
