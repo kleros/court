@@ -26,6 +26,11 @@ function HelpMark({ label, lines }: { readonly label: string; readonly lines: re
   const text = lines.join(" ");
   return (
     <Tooltip
+      // Until the library measures its tooltip's whole box: it measures the scroll size, which leaves out the border and
+      // counts the arrow only while drawn above. Where the room above is within 2 px of the tooltip's height, the max
+      // height it writes shrinks the tooltip, the next measure moves it below, and it alternates every frame. With no
+      // max height it stops alternating; where neither side has room, part of it runs past the window edge.
+      className="max-h-none!"
       text={text}
       content={
         <span className="grid gap-1">
