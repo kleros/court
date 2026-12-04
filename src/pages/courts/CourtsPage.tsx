@@ -26,6 +26,7 @@ import {
   ErrorState,
   FailedFigure,
   formatAmountText,
+  formatAmountUpTo,
   nativeUnit,
   PageHead,
   PageLink,
@@ -173,7 +174,7 @@ function JurorBand({
       wallet={<WalletBalances chainId={chainId} account={account} />}
       staked={<AmountText value={staked} symbol={token} fractionDigits={0} className="text-2xl" />}
       locked={<AmountText value={locked} symbol={token} fractionDigits={0} />}
-      stakedHelp={[`${formatAmountText(staked, 10)} ${token}`, STAKED_HELP]}
+      stakedHelp={[`${formatAmountUpTo(staked, 10)} ${token}`, STAKED_HELP]}
       lockedHelp={[`${formatAmountText(locked, 0)} ${token}`, ...LOCKED_HELP]}
     />
   );

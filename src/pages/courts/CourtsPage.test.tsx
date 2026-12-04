@@ -148,14 +148,23 @@ describe("the Courts page with a juror", () => {
     expect(page().getByRole("button", { name: "Join a Court" })).toBeTruthy();
   });
 
-  it("puts the exact staked amount and the locked amount with both sentences in the band's help marks", async () => {
+  it("puts the staked amount to 10 decimals and the locked amount with both sentences in the band's help marks", async () => {
     await openConnected("/1/courts");
     const staked = await screen.findByRole("button", { name: "About Staked" });
     expect(staked.getAttribute("aria-description")).toBe(
-      "205,356.1234567890 PNK The more you stake, the higher your chances of being drawn as a juror.",
+      "205,356.123456789 PNK The more you stake, the higher your chances of being drawn as a juror.",
     );
     expect(screen.getByRole("button", { name: "About Locked" }).getAttribute("aria-description")).toBe(
       "4,000 PNK These PNK are locked in active disputes for potential redistribution. PNK is locked when you are drawn in a case and unlocked once the case is executed after its final ruling.",
+    );
+  });
+
+  it("shows a whole staked amount in the Staked help mark with no decimals", async () => {
+    world.chains[1]?.jurors.set(ME, { courtIds: [3n, 2n], stakedTokens: amount("460275"), lockedTokens: 0n });
+    await openConnected("/1/courts");
+    const staked = await screen.findByRole("button", { name: "About Staked" });
+    expect(staked.getAttribute("aria-description")).toBe(
+      "460,275 PNK The more you stake, the higher your chances of being drawn as a juror.",
     );
   });
 

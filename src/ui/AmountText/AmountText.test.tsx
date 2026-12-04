@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AmountText, formatAmountText } from "./AmountText.tsx";
+import { AmountText, formatAmountText, formatAmountUpTo } from "./AmountText.tsx";
 
 const ETH = 10n ** 18n;
 const RealNumberFormat = Intl.NumberFormat;
@@ -40,6 +40,17 @@ describe("amount text", () => {
   it("keep every digit of an amount past a floating-point number's precision", () => {
     expect(formatAmountText(123_456_789_012_345_678_901_234_567n, 0)).toBe("123,456,789");
     expect(formatAmountText(9_007_199_254_740_993n * ETH, 0)).toBe("9,007,199,254,740,993");
+  });
+
+  it("show an amount up to its digits, truncated, with no trailing zeros", () => {
+    expect(formatAmountUpTo(460_275n * ETH, 10)).toBe("460,275");
+    expect(formatAmountUpTo(205_356_123_456_789_012_345_678n, 10)).toBe("205,356.123456789");
+    expect(formatAmountUpTo(1_500_000_000_000_000_000n, 10)).toBe("1.5");
+    // Truncated, never rounded up: the whole part stays the whole amount shown beside it.
+    expect(formatAmountUpTo(460_275n * ETH - 1n, 10)).toBe("460,274.9999999999");
+    expect(formatAmountUpTo(1n, 10)).toBe("0");
+    browserLocale("de-DE");
+    expect(formatAmountUpTo(205_356_123_456_789_012_345_678n, 10)).toBe("205.356,123456789");
   });
 
   it("render the amount and its unit", () => {

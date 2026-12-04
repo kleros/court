@@ -1,17 +1,38 @@
 import { cn } from "@kleros/ui-components-library/kit";
 
 /**
+ * An 18-decimal amount as text, grouped, in the browser's locale. Intl reads the amount as the exact decimal
+ * `<value>E-18`, so no digit is lost to a floating-point number.
+ */
+function formatDecimal(value: bigint, options: Intl.NumberFormatOptions): string {
+  return new Intl.NumberFormat([], { useGrouping: true, ...options }).format(
+    `${value.toString()}E-18` as Intl.StringNumericLiteral,
+  );
+}
+
+/**
  * An 18-decimal amount as text: with `fractionDigits` digits, rounded half away from zero, or whole and truncated when
- * `fractionDigits` is 0; grouped, in the browser's locale. Intl reads the amount as the exact decimal `<value>E-18`, so
- * no digit is lost to a floating-point number.
+ * `fractionDigits` is 0; grouped, in the browser's locale.
  */
 export function formatAmountText(value: bigint, fractionDigits: number): string {
-  return new Intl.NumberFormat([], {
-    useGrouping: true,
+  return formatDecimal(value, {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
     roundingMode: fractionDigits === 0 ? "trunc" : "halfExpand",
-  }).format(`${value.toString()}E-18` as Intl.StringNumericLiteral);
+  });
+}
+
+/**
+ * An 18-decimal amount as text with at most `maxFractionDigits` digits, truncated, and no trailing zeros (460,275 or
+ * 205,356.123456789); grouped, in the browser's locale. Truncated, so its whole part is the whole amount
+ * formatAmountText(value, 0) shows.
+ */
+export function formatAmountUpTo(value: bigint, maxFractionDigits: number): string {
+  return formatDecimal(value, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxFractionDigits,
+    roundingMode: "trunc",
+  });
 }
 
 export interface AmountTextProps {

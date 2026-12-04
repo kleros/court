@@ -10,7 +10,13 @@ export {
   Stack,
 } from "@kleros/ui-components-library/kit";
 export { AccountPanel, AccountRow, type AccountPanelProps, type AccountRowProps } from "./AccountPanel/index.ts";
-export { AmountText, formatAmountText, nativeUnit, type AmountTextProps } from "./AmountText/index.ts";
+export {
+  AmountText,
+  formatAmountText,
+  formatAmountUpTo,
+  nativeUnit,
+  type AmountTextProps,
+} from "./AmountText/index.ts";
 export { BalanceBand, type BalanceBandProps } from "./BalanceBand/index.ts";
 export { ChainMenu, type ChainMenuItem, type ChainMenuProps } from "./ChainMenu/index.ts";
 export { ConnectButton, type ConnectButtonProps } from "./ConnectButton/index.ts";
