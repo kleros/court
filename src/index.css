@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@kleros/ui-components-library/theme.css";
+@import "./theme.css";
+@source "../node_modules/@kleros/ui-components-library";
+@custom-variant dark (&:where(.dark, .dark *));

@@ -1,0 +1,104 @@
+import type { ReactNode } from "react";
+import { Link, useLocation } from "react-router";
+import type { CourtChainId } from "../core/index.ts";
+import { paths, selectedMenuItem, useFrameChains, type FrameChains, type MenuItem } from "../routing/index.ts";
+import {
+  CourtLogo,
+  FrameLayout,
+  MenuLinks,
+  PhoneMenu,
+  SectionBoundary,
+  SiteFooter,
+  SiteHeader,
+  ThemeButton,
+  type MenuLink,
+  type MenuLinkComponentProps,
+} from "../ui/index.ts";
+import type { Wallet } from "../wallet/index.ts";
+import { useAccountControl } from "./AccountControl.tsx";
+import { ChainControl } from "./ChainControl.tsx";
+import { ContractWalletWarning } from "./ContractWalletWarning.tsx";
+import { reportRenderError } from "./sentry.ts";
+import { useTheme } from "./ThemeProvider.tsx";
+
+const MENU: readonly {
+  readonly item: MenuItem;
+  readonly label: string;
+  readonly path: (chainId: CourtChainId) => string;
+}[] = [
+  { item: "home", label: "Home", path: paths.home },
+  { item: "courts", label: "Courts", path: paths.courts },
+  { item: "cases", label: "My Cases", path: paths.cases },
+];
+
+/** The router's Link as the menu and the logo take it. */
+function RouterLink(props: MenuLinkComponentProps) {
+  return <Link {...props} />;
+}
+
+interface FrameProps {
+  readonly wallet: Wallet;
+  readonly storage: Storage | undefined;
+  /** The routed screen. */
+  readonly children: ReactNode;
+}
+
+interface HeaderProps extends Omit<FrameProps, "children"> {
+  readonly chains: FrameChains;
+  /** Connect Wallet or the account plate. */
+  readonly account: ReactNode;
+}
+
+function Header({ wallet, storage, chains, account }: HeaderProps) {
+  const { pathname } = useLocation();
+  const { theme, toggle } = useTheme();
+  const selected = selectedMenuItem(pathname);
+  // Every link names the header's chain, the one the plate shows, never the address's raw segment.
+  const links: MenuLink[] = MENU.map(({ item, label, path }) => ({
+    key: item,
+    label,
+    to: path(chains.headerChain),
+    current: selected === item,
+  }));
+  return (
+    <SiteHeader
+      logo={<CourtLogo home={{ to: paths.home(chains.headerChain), linkAs: RouterLink }} />}
+      nav={<MenuLinks links={links} linkAs={RouterLink} variant="bar" />}
+      chain={<ChainControl wallet={wallet} storage={storage} chains={chains} />}
+      account={account}
+      theme={<ThemeButton theme={theme} onToggle={toggle} />}
+      menu={<PhoneMenu links={links} linkAs={RouterLink} />}
+    />
+  );
+}
+
+/**
+ * The frame around every screen: the ground, the header with its controls, the banner region, the screen, the footer.
+ * The header, the banner and the footer each fail alone, so a crash there never takes the screen with it.
+ */
+export function Frame({ wallet, storage, children }: FrameProps) {
+  const chains = useFrameChains(storage);
+  const account = useAccountControl(wallet, storage, chains);
+  return (
+    <FrameLayout
+      header={
+        <SectionBoundary failure="The header could not be shown." onError={reportRenderError} className="p-4">
+          <Header wallet={wallet} storage={storage} chains={chains} account={account.control} />
+        </SectionBoundary>
+      }
+      banner={
+        <SectionBoundary failure="A notice could not be shown." onError={reportRenderError}>
+          {account.notice}
+          <ContractWalletWarning storage={storage} />
+        </SectionBoundary>
+      }
+      footer={
+        <SectionBoundary failure="The footer could not be shown." onError={reportRenderError} className="p-4">
+          <SiteFooter />
+        </SectionBoundary>
+      }
+    >
+      {children}
+    </FrameLayout>
+  );
+}

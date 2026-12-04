@@ -1,0 +1,559 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  amount,
+  installCourtWorld,
+  loaded,
+  openConnected,
+  openWithoutWallet,
+  policyUri,
+  resetCourtTest,
+  SENTINEL,
+  standardWorld,
+  type CourtReadMocks,
+  type CourtWorld,
+} from "../../test/courts/courtWorld.ts";
+import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
+import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
+import { describeConnect } from "../../test/shell/connectSuite.tsx";
+import { stubOfflineFetch } from "../../test/wallet/appKitEnvironment.ts";
+import { TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
+
+const core = vi.hoisted(() => ({
+  readJuror: vi.fn(),
+  readCourtStake: vi.fn(),
+  readCourtParams: vi.fn(),
+  readSubcourt: vi.fn(),
+  readPolicyUri: vi.fn(),
+  loadPolicy: vi.fn(),
+  readPnkBalance: vi.fn(),
+  getBalance: vi.fn(),
+}));
+const reports = vi.hoisted(() => ({ render: vi.fn(), embedded: vi.fn() }));
+
+vi.mock("../../core/index.ts", async (importOriginal) =>
+  (await import("../../test/courts/coreMocks.ts")).mockedCore(
+    await importOriginal<object>(),
+    core as unknown as CourtReadMocks,
+  ),
+);
+
+vi.mock("../../shell/sentry.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../shell/sentry.ts")>()),
+  reportRenderError: reports.render,
+  reportEmbeddedWallet: reports.embedded,
+}));
+
+const mocks = core as unknown as CourtReadMocks;
+let world: CourtWorld;
+
+beforeEach(() => {
+  stubOfflineFetch();
+  world = standardWorld();
+  installCourtWorld(mocks, () => world);
+});
+
+afterEach(() => {
+  resetCourtTest([...Object.values(core), ...Object.values(reports)]);
+});
+
+const page = () => within(screen.getByRole("main"));
+const band = () => page().getByRole("group", { name: "Your PNK" });
+/** The failure titles a card or the list can show, which the library's AlertMessage draws as h2 too. */
+const FAILURE_TITLES = new Set([
+  "The court could not be shown.",
+  "The court policy could not load.",
+  "Your courts could not load.",
+]);
+/** The court cards' names, in order: every h2 of the page but the failure titles. */
+const cards = () =>
+  page()
+    .queryAllByRole("heading", { level: 2 })
+    .filter((heading) => !FAILURE_TITLES.has(heading.textContent ?? ""));
+const ME = TEST_ACCOUNT.toLowerCase();
+
+const personalReads = () =>
+  [core.readJuror, core.readCourtStake, core.readPnkBalance, core.getBalance].reduce(
+    (count, read) => count + read.mock.calls.length,
+    0,
+  );
+
+describeConnect("Connect Wallet on the Courts page's prompt", {
+  control: () => page().getByRole("button", { name: /^Connect/ }),
+  queryControl: () =>
+    within(screen.getByRole("main", { hidden: true })).queryByRole("button", { name: /^Connect/, hidden: true }),
+  path: "/1/courts",
+  movedTo: "/100/courts",
+  drawnWhileWaiting: false,
+  reportEmbedded: reports.embedded,
+});
+
+describe("the Courts page without a wallet", () => {
+  it("shows one prompt to connect in place of the band and the list, and reads nothing personal", async () => {
+    openWithoutWallet("/1/courts");
+    await settle();
+    expect(page().getByText("Connect your wallet")).toBeTruthy();
+    expect(page().getByRole("button", { name: "Connect Wallet" })).toBeTruthy();
+    expect(page().queryByRole("group", { name: "Your PNK" })).toBeNull();
+    expect(cards()).toEqual([]);
+    expect(page().queryByText("You have not joined any courts yet")).toBeNull();
+    expect(personalReads()).toBe(0);
+  });
+
+  it("names its chain in the head", async () => {
+    openWithoutWallet("/100/courts");
+    await settle();
+    expect(page().getByRole("heading", { level: 1, name: "Courts" })).toBeTruthy();
+    expect(page().getByText("Gnosis Chain")).toBeTruthy();
+    expect(page().getByText("Select courts and stake PNK")).toBeTruthy();
+  });
+});
+
+describe("the Courts page with a juror", () => {
+  it("shows the band's figures and the juror's courts in slot order, in Mainnet's units and digits", async () => {
+    await openConnected("/1/courts");
+    await waitFor(() => expect(within(band()).getByText("287,936")).toBeTruthy());
+    expect(band().textContent).toContain("1.2346ETH");
+    expect(band().textContent).toContain("205,356PNK");
+    expect(band().textContent).toContain("4,000PNK");
+    await waitFor(() =>
+      expect(cards().map((card) => card.textContent)).toEqual(["Token Listing", "Corte General en Español"]),
+    );
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("66,719PNK"));
+    const text = screen.getByRole("main").textContent;
+    expect(text).toContain("71,000PNK");
+    expect(text).toContain("0.005ETH");
+    expect(text).toContain("0.026ETH");
+  });
+
+  it("shows stPNK and xDAI with two decimals on Gnosis", async () => {
+    await openConnected("/100/courts", 100);
+    await waitFor(() => expect(cards().map((card) => card.textContent)).toEqual(["Gnosis Curation", "Gnosis General"]));
+    const text = screen.getByRole("main").textContent;
+    expect(band().textContent).toContain("1,000stPNK");
+    expect(band().textContent).toContain("1.23xDAI");
+    expect(page().getByRole("button", { name: "Buy PNK" })).toBeTruthy();
+    expect(text).toContain("0.00xDAI");
+    expect(text).toContain("0.01xDAI");
+  });
+
+  it.each([
+    [10200, "xDAI"],
+    [11155111, "sETH"],
+  ])("names the native currency on chain %i %s, with no Buy PNK", async (chainId, symbol) => {
+    await openConnected(`/${String(chainId)}/courts`, chainId);
+    await waitFor(() => expect(band().textContent).toContain(symbol));
+    expect(page().queryByRole("button", { name: "Buy PNK" })).toBeNull();
+    expect(page().getByRole("button", { name: "Join a Court" })).toBeTruthy();
+  });
+
+  it("puts the staked amount to 10 decimals and the locked amount with both sentences in the band's help marks", async () => {
+    await openConnected("/1/courts");
+    const staked = await screen.findByRole("button", { name: "About Staked" });
+    expect(staked.getAttribute("aria-description")).toBe(
+      "205,356.123456789 PNK The more you stake, the higher your chances of being drawn as a juror.",
+    );
+    expect(screen.getByRole("button", { name: "About Locked" }).getAttribute("aria-description")).toBe(
+      "4,000 PNK These PNK are locked in active disputes for potential redistribution. PNK is locked when you are drawn in a case and unlocked once the case is executed after its final ruling.",
+    );
+  });
+
+  it("shows a whole staked amount in the Staked help mark with no decimals", async () => {
+    world.chains[1]?.jurors.set(ME, { courtIds: [3n, 2n], stakedTokens: amount("460275"), lockedTokens: 0n });
+    await openConnected("/1/courts");
+    const staked = await screen.findByRole("button", { name: "About Staked" });
+    expect(staked.getAttribute("aria-description")).toBe(
+      "460,275 PNK The more you stake, the higher your chances of being drawn as a juror.",
+    );
+  });
+
+  it("says a juror with no court has joined none yet, with no band", async () => {
+    world.chains[1]?.jurors.set(ME, { courtIds: [], stakedTokens: 0n, lockedTokens: 0n });
+    await openConnected("/1/courts");
+    expect(await page().findByText("You have not joined any courts yet")).toBeTruthy();
+    expect(
+      page().getByText("Click “Join a Court” above to stake PNK and start earning rewards as a juror."),
+    ).toBeTruthy();
+    expect(page().queryByRole("group", { name: "Your PNK" })).toBeNull();
+  });
+
+  it("shows skeletons, never the empty words, while the juror read is out", async () => {
+    core.readJuror.mockImplementation(() => new Promise(() => undefined));
+    await openConnected("/1/courts");
+    expect(page().queryByText("You have not joined any courts yet")).toBeNull();
+    expect(page().queryByText("Connect your wallet")).toBeNull();
+    expect(screen.getByRole("main").querySelectorAll('[aria-hidden="true"].animate-pulse').length).toBeGreaterThan(0);
+  });
+
+  it("shows one failure block with Retry in place of the band and the list when the juror read fails", async () => {
+    core.readJuror.mockRejectedValueOnce(new Error(SENTINEL));
+    await openConnected("/1/courts");
+    expect(await page().findByText("Your courts could not load.")).toBeTruthy();
+    expect(page().queryByRole("group", { name: "Your PNK" })).toBeNull();
+    expect(page().queryByText("You have not joined any courts yet")).toBeNull();
+    expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
+    expect(screen.getByRole("main").textContent).not.toMatch(/\b0\s?PNK/);
+    fireEvent.click(page().getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+  });
+
+  /** The wallet face's figure slots: the staked token's balance, then the native balance. */
+  const slots = () => [...(band().children[0]?.children[1]?.children ?? [])] as HTMLElement[];
+  /** The band's failure titles, one per alert. */
+  const alerts = () =>
+    within(band())
+      .queryAllByRole("alert")
+      .map((alert) => alert.textContent);
+  /** The band's Retry buttons, each named by the read it reads again. */
+  const retries = () => within(band()).queryAllByRole("button", { name: /^Retry/ });
+
+  it.each([
+    {
+      failed: "the native balance on Mainnet",
+      path: "/1/courts",
+      chainId: 1,
+      read: core.getBalance,
+      other: core.readPnkBalance,
+      slot: 1,
+      words: "ETH not loaded",
+      title: "ETH balance not loaded",
+      retry: "Retry ETH balance",
+      kept: "287,936PNK",
+    },
+    {
+      failed: "the PNK balance on Mainnet",
+      path: "/1/courts",
+      chainId: 1,
+      read: core.readPnkBalance,
+      other: core.getBalance,
+      slot: 0,
+      words: "PNK not loaded",
+      title: "PNK balance not loaded",
+      retry: "Retry PNK balance",
+      kept: "1.2346ETH",
+    },
+    {
+      failed: "the native balance on Gnosis",
+      path: "/100/courts",
+      chainId: 100,
+      read: core.getBalance,
+      other: core.readPnkBalance,
+      slot: 1,
+      words: "xDAI not loaded",
+      title: "xDAI balance not loaded",
+      retry: "Retry xDAI balance",
+      kept: "1,000stPNK",
+    },
+    {
+      failed: "the stPNK balance on Gnosis",
+      path: "/100/courts",
+      chainId: 100,
+      read: core.readPnkBalance,
+      other: core.getBalance,
+      slot: 0,
+      words: "stPNK not loaded",
+      title: "stPNK balance not loaded",
+      retry: "Retry stPNK balance",
+      kept: "1.23xDAI",
+    },
+  ])(
+    "shows $failed failed in its figure's slot: its words, one alert with its title and a Retry that reads it alone again",
+    async ({ path, chainId, read, other, slot, words, title, retry, kept }) => {
+      read.mockRejectedValue(new Error(SENTINEL));
+      await openConnected(path, chainId);
+      await waitFor(() => expect(alerts()).toEqual([title]));
+      const figure = slots()[slot] as HTMLElement;
+      expect(within(figure).getByRole("alert").textContent).toBe(title);
+      expect(within(figure).getByText(words)).toBeTruthy();
+      expect(retries()).toEqual([within(figure).getByRole("button", { name: retry })]);
+      expect(band().textContent).toContain(kept);
+      // No failure block: the library's block draws its title as a heading and a Retry named only Retry.
+      expect(within(band()).queryAllByRole("heading")).toEqual([]);
+      expect(within(band()).queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(figure.textContent).not.toMatch(/\b0\b/);
+      expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
+      const before = { read: read.mock.calls.length, other: other.mock.calls.length };
+      fireEvent.click(within(figure).getByRole("button", { name: retry }));
+      await settle();
+      expect(read.mock.calls).toHaveLength(before.read + 1);
+      expect(other.mock.calls).toHaveLength(before.other);
+    },
+  );
+
+  it.each([
+    { chain: "Mainnet", path: "/1/courts", chainId: 1, titles: ["PNK balance not loaded", "ETH balance not loaded"] },
+    {
+      chain: "Gnosis",
+      path: "/100/courts",
+      chainId: 100,
+      titles: ["stPNK balance not loaded", "xDAI balance not loaded"],
+    },
+  ])(
+    "shows both balances failed on $chain as one Not loaded and one Retry that reads both again, each read's title in its own alert",
+    async ({ path, chainId, titles }) => {
+      core.readPnkBalance.mockRejectedValue(new Error(SENTINEL));
+      core.getBalance.mockRejectedValue(new Error(SENTINEL));
+      await openConnected(path, chainId);
+      await waitFor(() => expect(alerts()).toEqual(titles));
+      expect(slots()).toHaveLength(1);
+      const figure = slots()[0] as HTMLElement;
+      expect(
+        within(figure)
+          .getAllByRole("alert")
+          .map((alert) => [alert.textContent, alert.classList.contains("sr-only")]),
+      ).toEqual(titles.map((title) => [title, true]));
+      expect(band().textContent).not.toContain("Balances not loaded");
+      expect(within(figure).getByText("Not loaded")).toBeTruthy();
+      expect(retries()).toEqual([within(figure).getByRole("button", { name: "Retry both balances" })]);
+      expect(within(band()).queryAllByRole("heading")).toEqual([]);
+      expect(band().textContent).not.toMatch(/\b0\b/);
+      expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
+      const before = { pnk: core.readPnkBalance.mock.calls.length, native: core.getBalance.mock.calls.length };
+      fireEvent.click(within(figure).getByRole("button", { name: "Retry both balances" }));
+      await settle();
+      expect(core.readPnkBalance.mock.calls).toHaveLength(before.pnk + 1);
+      expect(core.getBalance.mock.calls).toHaveLength(before.native + 1);
+      // Both reads failed again: their errors' text still shows nowhere.
+      expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
+    },
+  );
+
+  it("reaches a failed balance's Retry with Tab and reads it again with Enter", async () => {
+    core.readPnkBalance.mockRejectedValue(new Error(SENTINEL));
+    await openConnected("/1/courts");
+    await waitFor(() => expect(retries()).toHaveLength(1));
+    const retry = within(band()).getByRole("button", { name: "Retry PNK balance" });
+    const user = userEvent.setup();
+    for (let step = 0; step < 40 && document.activeElement !== retry; step += 1) await user.tab();
+    expect(document.activeElement).toBe(retry);
+    const before = core.readPnkBalance.mock.calls.length;
+    await user.keyboard("{Enter}");
+    await settle();
+    expect(core.readPnkBalance.mock.calls).toHaveLength(before + 1);
+  });
+
+  /** The breakpoint from which the band stands its faces side by side, from its one flex-nowrap class. */
+  const sideBySideFrom = () =>
+    band()
+      .className.split(/\s+/)
+      .filter((name) => name.endsWith(":flex-nowrap"));
+
+  it.each([
+    { failed: "the native balance", reads: [core.getBalance] },
+    { failed: "the PNK balance", reads: [core.readPnkBalance] },
+    { failed: "both balances", reads: [core.readPnkBalance, core.getBalance] },
+  ])("stands the band's faces side by side from 900 px when $failed failed", async ({ reads }) => {
+    for (const read of reads) read.mockRejectedValue(new Error(SENTINEL));
+    await openConnected("/1/courts");
+    await waitFor(() => expect(band().textContent).toMatch(/not loaded/i));
+    expect(sideBySideFrom()).toEqual(["lg:flex-nowrap"]);
+  });
+
+  it("stands the band's faces side by side from 900 px when both balances load", async () => {
+    await openConnected("/1/courts");
+    await waitFor(() => expect(within(band()).getByText("287,936")).toBeTruthy());
+    expect(sideBySideFrom()).toEqual(["lg:flex-nowrap"]);
+  });
+
+  it("names a court whose policy could not be downloaded Court #<id>, with Retry", async () => {
+    core.loadPolicy.mockImplementation((_config: unknown, uri: string) =>
+      uri === world.chains[1]?.courts.get(3n)?.uri
+        ? Promise.resolve({ policy: {}, problems: [], error: SENTINEL })
+        : Promise.resolve(world.policies.get(uri)),
+    );
+    await openConnected("/1/courts");
+    await waitFor(() =>
+      expect(cards().map((card) => card.textContent)).toEqual(["Court #3", "Corte General en Español"]),
+    );
+    expect(page().getByText("The court policy could not load.")).toBeTruthy();
+    expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
+  });
+
+  it("names a court whose policy address could not be read Court #<id>, with Retry that reads it again", async () => {
+    mocks.readPolicyUri.mockImplementation((_config, chainId, courtId) =>
+      courtId === 3n
+        ? Promise.reject(new Error(SENTINEL))
+        : Promise.resolve(world.chains[chainId]?.courts.get(courtId)?.uri ?? ""),
+    );
+    await openConnected("/1/courts");
+    await waitFor(() =>
+      expect(cards().map((card) => card.textContent)).toEqual(["Court #3", "Corte General en Español"]),
+    );
+    expect(page().getByText("The court policy could not load.")).toBeTruthy();
+    expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
+    installCourtWorld(mocks, () => world);
+    fireEvent.click(page().getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(cards().map((card) => card.textContent)).toEqual(["Token Listing", "Corte General en Español"]),
+    );
+    expect(page().queryByText("The court policy could not load.")).toBeNull();
+  });
+
+  it("keeps a court's loaded name when the read of its policy address fails on a refetch", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openConnected("/1/courts");
+    await waitFor(() =>
+      expect(cards().map((card) => card.textContent)).toEqual(["Token Listing", "Corte General en Español"]),
+    );
+    mocks.readPolicyUri.mockRejectedValue(new Error(SENTINEL));
+    const reads = mocks.readPolicyUri.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await settle();
+    expect(mocks.readPolicyUri.mock.calls.length).toBeGreaterThan(reads);
+    expect(cards().map((card) => card.textContent)).toEqual(["Token Listing", "Corte General en Español"]);
+    expect(page().queryByText("The court policy could not load.")).toBeNull();
+  });
+
+  it("names a court with a broken policy file Invalid Court Data, and one with none Court #<id>", async () => {
+    world.policies.set(world.chains[1]?.courts.get(3n)?.uri ?? "", {
+      policy: "not an object",
+      problems: [{ problem: "not an object" }],
+    });
+    const spanish = world.chains[1]?.courts.get(2n);
+    if (spanish !== undefined) world.chains[1]?.courts.set(2n, { ...spanish, uri: "" });
+    await openConnected("/1/courts");
+    await waitFor(() => expect(cards().map((card) => card.textContent)).toEqual(["Invalid Court Data", "Court #2"]));
+  });
+
+  it("draws no Stake or Unstake All control", async () => {
+    await openConnected("/1/courts");
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    expect(page().queryByRole("button", { name: /^(?:Stake|Unstake All)$/ })).toBeNull();
+  });
+
+  it("shows another account's stake change within 60 s while the page is visible", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openConnected("/1/courts");
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("66,719PNK"));
+    world.chains[1]?.stakes.set(`${ME} 3`, amount("70000"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("70,000PNK"));
+  });
+});
+
+describe("the Courts page's actions", () => {
+  it("goes to Buy PNK and to Join a Court on the page's chain, each a new history entry", async () => {
+    const view = openWithoutWallet("/1/courts");
+    await settle();
+    fireEvent.click(page().getByRole("button", { name: "Buy PNK" }));
+    await settle();
+    expect(view.current()).toMatchObject({ pathname: "/1/tokens", action: "PUSH" });
+    act(() => {
+      void view.navigate()(-1);
+    });
+    await settle();
+    fireEvent.click(page().getByRole("button", { name: "Join a Court" }));
+    await settle();
+    expect(view.current()).toMatchObject({ pathname: "/1/courts/join", action: "PUSH" });
+  });
+
+  for (const [chainId, card, courtId, name, policyText, term] of [
+    [1, 1, 2, "Corte General en Español", "Casos en español.", "VotesHidden"],
+    [100, 0, 1, "Gnosis Curation", "Curation on Gnosis.", "stPNK"],
+  ] as const)
+    it(`opens Join a Court on card ${String(card + 1)}'s own court and chain (${String(chainId)}), its terms and its policy`, async () => {
+      installMarkdownWorker();
+      world.policies.set(
+        policyUri("m2"),
+        loaded({ name: "Corte General en Español", description: "Casos en español." }),
+      );
+      const { view } = await openConnected(`/${String(chainId)}/courts`, chainId);
+      await waitFor(() => expect(cards()).toHaveLength(2));
+      await userEvent.setup().click(page().getAllByRole("link", { name: /^Court Details: / })[card] as HTMLElement);
+      await settle();
+      expect(urlOf(view.current())).toBe(`/${String(chainId)}/courts/join?court=${String(courtId)}`);
+      await waitFor(() => expect(page().getByRole("button", { name: new RegExp(name) })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("main").querySelector("dl")?.textContent).toContain(term));
+      expect(await page().findByText(policyText)).toBeTruthy();
+    });
+
+  it("names each card's Court Details link by its court, so a list of the page's links tells them apart", async () => {
+    await openConnected("/1/courts");
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    await waitFor(() =>
+      expect(page().getByRole("link", { name: "Court Details: Token Listing" }).getAttribute("href")).toBe(
+        "/1/courts/join?court=3",
+      ),
+    );
+    expect(page().getByRole("link", { name: "Court Details: Corte General en Español" }).getAttribute("href")).toBe(
+      "/1/courts/join?court=2",
+    );
+  });
+
+  it("opens Join a Court on a card's court from its Court Details link, and Back returns to Courts", async () => {
+    installMarkdownWorker();
+    const { view } = await openConnected("/1/courts");
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    const [details] = page().getAllByRole("link", { name: /^Court Details: / });
+    expect(details?.getAttribute("href")).toBe("/1/courts/join?court=3");
+    await userEvent.setup().click(details as HTMLElement);
+    await settle();
+    expect(view.current()).toMatchObject({ pathname: "/1/courts/join", search: "?court=3", action: "PUSH" });
+    expect(await page().findByRole("heading", { level: 1, name: "Join a Court" })).toBeTruthy();
+    await waitFor(() => expect(page().getByRole("button", { name: /Token Listing/ })).toBeTruthy());
+    act(() => {
+      void view.navigate()(-1);
+    });
+    await settle();
+    expect(urlOf(view.current())).toBe("/1/courts");
+    expect(page().getByRole("heading", { level: 1, name: "Courts" })).toBeTruthy();
+  });
+});
+
+describe("the Courts page's sections", () => {
+  it("shows a card that fails to draw as its own failure, keeps the head and the other cards, and reports once", async () => {
+    core.readCourtStake.mockImplementation((_config: unknown, _chainId: number, _account: string, courtId: bigint) =>
+      courtId === 3n
+        ? Promise.resolve({
+            toString() {
+              throw new Error(SENTINEL);
+            },
+          })
+        : Promise.resolve(amount("71000")),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await openConnected("/1/courts");
+    expect(await page().findByText("The court could not be shown.")).toBeTruthy();
+    await waitFor(() => expect(cards().map((card) => card.textContent)).toEqual(["Corte General en Español"]));
+    expect(page().getByRole("heading", { level: 1, name: "Courts" })).toBeTruthy();
+    expect(reports.render).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the Courts page under the switch dialog", () => {
+  it("keeps the page's chain's courts after Switch, the wallet then on it", async () => {
+    const { view } = await openConnected("/1/courts", 100);
+    fireEvent.click(screen.getByRole("button", { name: "Switch wallet to Ethereum Mainnet" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(urlOf(view.current())).toBe("/1/courts");
+    await waitFor(() =>
+      expect(cards().map((card) => card.textContent)).toEqual(["Token Listing", "Corte General en Español"]),
+    );
+    expect(band().textContent).toContain("ETH");
+  });
+
+  it("shows the page's chain's courts and figures, then the wallet's chain's after Close", async () => {
+    const { view } = await openConnected("/1/courts", 100);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("main", { hidden: true }))
+          .queryAllByRole("heading", { level: 2, hidden: true })
+          .map((card) => card.textContent)
+          .filter((name) => !FAILURE_TITLES.has(name ?? "")),
+      ).toEqual(["Token Listing", "Corte General en Español"]),
+    );
+    expect(screen.getByRole("main", { hidden: true }).textContent).toContain("Ethereum Mainnet");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await settle();
+    expect(urlOf(view.current())).toBe("/100/courts");
+    await waitFor(() => expect(cards().map((card) => card.textContent)).toEqual(["Gnosis Curation", "Gnosis General"]));
+    expect(band().textContent).toContain("stPNK");
+    expect(page().getByText("Gnosis Chain")).toBeTruthy();
+  });
+});
