@@ -1,7 +1,7 @@
 import { Button, Cascader, Col, Icon, Modal, Row, Skeleton, Tooltip, Typography } from "antd";
 import React, { useCallback, useState } from "react";
 import PropTypes from "prop-types";
-import ReactMarkdown from "react-markdown";
+import Markdown from "./markdown";
 import styled from "styled-components/macro";
 import { ReactComponent as Hexagon } from "../assets/images/hexagon.svg";
 import skillsImg from "../assets/images/skills.png";
@@ -170,8 +170,8 @@ const CourtCascaderModal = ({ onClick }) => {
                       )}
                     </StyledMinStakeDisplay>
                   </Typography.Title>
-                  <ReactMarkdown source={option.description} />
-                  <ReactMarkdown source={option.summary} />
+                  <Markdown source={option.description} />
+                  <Markdown source={option.summary} />
                 </Col>
                 <Col md={12} style={{ marginTop: "62px" }}>
                   {option.requiredSkills ? (
@@ -184,7 +184,7 @@ const CourtCascaderModal = ({ onClick }) => {
                       </Col>
                       <Col span={20}>
                         <Typography.Title level={2}>Required Skills</Typography.Title>
-                        <ReactMarkdown source={option.requiredSkills} />
+                        <Markdown source={option.requiredSkills} />
                         <br />
                       </Col>
                     </Row>
