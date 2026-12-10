@@ -37,13 +37,16 @@ const DisabledAttachment = styled.span`
   opacity: 0.5;
 `;
 
+const PREVIEW_CHARS = 120;
+const clip = (text) => (text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}…` : text);
+
 const isPDF = (extension) => extension.toLowerCase() === ".pdf";
 
 const Attachment = ({ URI, description, extension: _extension, previewURI, title }) => {
+  if (typeof URI !== "string" || URI.trim() === "") return null;
   let extension;
-  if (!_extension && URI) extension = `.${URI.split(".").pop()}`;
+  if (!_extension) extension = `.${URI.split(".").pop()}`;
   else extension = `.${_extension}`;
-  if (!URI) return null;
   let Component;
   if (isPDF(extension)) Component = PDF;
   else if (isTextPath(extension)) Component = Document;
@@ -60,7 +63,7 @@ const Attachment = ({ URI, description, extension: _extension, previewURI, title
     return (
       <Tooltip
         overlayStyle={{ wordBreak: "break-all" }}
-        title={`This attachment link was flagged as unsafe and has been disabled: "${href}"`}
+        title={`This attachment link was flagged as unsafe and has been disabled: "${clip(href)}"`}
       >
         <DisabledAttachment>{Component}</DisabledAttachment>
       </Tooltip>
