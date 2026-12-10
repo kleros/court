@@ -619,6 +619,20 @@ describe("JPEG second images", () => {
     expect(check(shortened)).toBeNull();
   });
 
+  const mpfSegment = [0xff, 0xe2, 0x00, 0x06, 0x4d, 0x50, 0x46, 0x00];
+
+  it("refuses an image with two MPF segments, first or extra", () => {
+    const twoMpf = jpegFile([mpfSegment, mpfSegment, sof(16, 16), sos]);
+    expect(check(twoMpf)).toBeNull();
+    expect(check(join(image(16, 16), twoMpf))).toBeNull();
+  });
+
+  it("refuses an image with many repeated MPF segments, first or extra", () => {
+    const manyMpf = jpegFile([...new Array(100000).fill(mpfSegment), sof(16, 16), sos]);
+    expect(check(manyMpf)).toBeNull();
+    expect(check(join(image(16, 16), manyMpf))).toBeNull();
+  });
+
   it("refuses a second MPF entry tag", () => {
     const small = image(16, 16);
     expect(check(mpf(small, [small], { tags: 2 }))).toBeNull();
@@ -905,10 +919,12 @@ describe("loadCheckedImage", () => {
     const controllers = controllersFor(5);
     try {
       const results = controllers.map((c, n) => loadCheckedImage(other(`q${n}`), { signal: c.signal }));
-      await fetchCalls(4);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(fakeFetch).toHaveBeenCalledTimes(4);
       expect(timeouts()).toBe(4);
       controllers[0].abort();
-      await fetchCalls(5);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(fakeFetch).toHaveBeenCalledTimes(5);
       expect(timeouts()).toBe(5);
       controllers.forEach((c) => c.abort());
       await Promise.all(results);
