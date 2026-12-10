@@ -378,3 +378,10 @@ describe("Markdown source that is not a string", () => {
     expect(container.textContent).toBe("");
   });
 });
+
+describe("Markdown source that is missing", () => {
+  it.each([[undefined], [null]])("renders %p as nothing", async (source) => {
+    await render(source);
+    expect(container.innerHTML).toBe("");
+  });
+});

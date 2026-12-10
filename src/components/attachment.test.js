@@ -28,10 +28,13 @@ describe("Attachment", () => {
     expect(container.querySelector("a").getAttribute("href")).toBe(`https://cdn.kleros.link/ipfs/${CID}/a.pdf`);
   });
 
-  it.each([[42], [{ uri: "x" }], [["x"]], [true]])("renders a stored URI of %p as empty without throwing", (URI) => {
-    render({ URI });
-    expect(container.innerHTML).toBe("");
-  });
+  it.each([[42], [{ uri: "x" }], [["x"]], [true], ["   "]])(
+    "renders a stored URI of %p as empty without throwing",
+    (URI) => {
+      render({ URI });
+      expect(container.innerHTML).toBe("");
+    }
+  );
 
   it("shows only the first 120 characters of a refused URI and puts it in no attribute", () => {
     jest.useFakeTimers();

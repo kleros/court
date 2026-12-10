@@ -72,7 +72,8 @@ function png(b) {
 const isJpegFrameHeader = (m) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
 
 // Calls visit(marker, offset) per marker until it returns false or EOI. Skips other bytes up to the next marker, as
-// libjpeg does. SOI, TEM and RSTn have no length. Returns -1 on a reserved marker or a segment length below 2.
+// libjpeg does. SOI, TEM and RSTn have no length. Returns where the walk stopped, or -1 on a reserved marker or a
+// segment length below 2.
 function walkJpeg(b, visit, start = 0) {
   for (let i = start + 2; i + 3 < b.length; ) {
     if (b[i] !== 0xff || b[i + 1] === 0x00 || b[i + 1] === 0xff) {

@@ -609,6 +609,16 @@ describe("JPEG second images", () => {
     expect(check(mpf(small, [small], { offsets: [20] }))).toBeNull();
   });
 
+  it("refuses an MPF index that ends before its tables", () => {
+    const small = image(16, 16);
+    const file = mpf(small, [small]);
+    const shortened = Uint8Array.from(file);
+    shortened[4] = 0;
+    shortened[5] = 20;
+    expect(check(file)).not.toBeNull();
+    expect(check(shortened)).toBeNull();
+  });
+
   it("refuses a second MPF entry tag", () => {
     const small = image(16, 16);
     expect(check(mpf(small, [small], { tags: 2 }))).toBeNull();
