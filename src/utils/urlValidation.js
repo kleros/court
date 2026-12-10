@@ -9,5 +9,6 @@ function parseUrl(url) {
 
 // Only https is allowed, rejects javascript:, data:, vbscript:, file:, etc.
 export function isSafeNavigationUrl(url) {
-  return parseUrl(url)?.protocol === "https:";
+  const parsed = parseUrl(url);
+  return parsed?.protocol === "https:" && !parsed.username && !parsed.password;
 }
