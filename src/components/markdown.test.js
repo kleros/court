@@ -345,3 +345,36 @@ describe("Markdown images that are not https", () => {
     expect(container.textContent).toContain("Image not shown");
   });
 });
+
+describe("Markdown images with a username or password", () => {
+  it("shows no image and fetches nothing", async () => {
+    await render("![x](https://user:secret@evil.example/a.png) ![y](https://cdn.kleros.link@evil.example/a.png)");
+    expect(imageSources()).toEqual([]);
+    expect(container.querySelector("button")).toBeNull();
+    expect(loadCheckedImage).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Image not shown");
+  });
+});
+
+describe("Markdown image size", () => {
+  it.each([
+    ["a gateway image", `![logo](/ipfs/${CID}/a.png)`, GATEWAY_URL],
+    ["an image from another server", `![logo](${OUTSIDE_URL})`, "blob:checked"],
+  ])("bounds %s whatever its metadata says", async (_name, source, src) => {
+    loadCheckedImage.mockResolvedValue(src);
+    await render(source);
+    const img = container.querySelector("img");
+    expect(img).not.toBeNull();
+    const style = getComputedStyle(img);
+    expect(style.maxWidth).toBe("100%");
+    expect(style.objectFit).toBe("contain");
+    expect(style.maxHeight).toMatch(/^\d*\.?\d+(px|rem|em|ch|vh|vw|vmin|vmax|svh|lvh|dvh)$/);
+  });
+});
+
+describe("Markdown source that is not a string", () => {
+  it.each([[42], [{ text: "x" }], [["x"]], [true]])("renders %p as empty without throwing", async (source) => {
+    await render(source);
+    expect(container.textContent).toBe("");
+  });
+});
