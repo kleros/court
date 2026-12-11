@@ -9,7 +9,9 @@ import {
   sendStake,
   sendUnstakeAll,
   stakeInFlight,
+  watchStakeReceipt,
   type StakePlan,
+  type StakeWatch,
 } from "./staking-send.ts";
 import type { StakingRead } from "./staking.ts";
 import { addresses, calldata, fixtureConfig, words } from "./testing/rpc-fixture.ts";
@@ -19,6 +21,7 @@ import {
   OTHER,
   setStakeData,
   stakeSetLog,
+  stakingAnswers,
   stakingChain,
   stakingSpec,
   type StakingSpec,
@@ -42,12 +45,18 @@ function setup(spec: StakingSpec) {
   const chain = stakingChain(spec);
   const receipts = new Map<string, Receipt>();
   const receiptRequests: string[] = [];
-  const flags = { failReads: false, failReadsAfterReceipt: false };
+  const receiptChains: number[] = [];
+  /** eth_blockNumber's answers in order; the last one stays. */
+  const flags = { failReads: false, failReadsAfterReceipt: false, blocks: [0x100n] };
   const { config, calls } = fixtureConfig(chain.answers, {
-    handle: ({ method, params }) => {
+    get blockNumber() {
+      return flags.blocks.length > 1 ? flags.blocks.shift() : flags.blocks[0];
+    },
+    handle: ({ chainId, method, params }) => {
       if (method !== "eth_getTransactionReceipt") return undefined;
       const requested = String(params[0]);
       receiptRequests.push(requested);
+      receiptChains.push(chainId);
       const receipt = receipts.get(requested) ?? null;
       if (receipt !== null && flags.failReadsAfterReceipt) flags.failReads = true;
       return receipt;
@@ -56,7 +65,7 @@ function setup(spec: StakingSpec) {
   });
   const clock = fakeClock();
   const session = createStakeSession({ clock, timing: { confirmTimeoutMs: 20_000, pollIntervalMs: 1_000 } });
-  return { chain, config, calls, receipts, receiptRequests, flags, session, clock };
+  return { chain, config, calls, receipts, receiptRequests, receiptChains, flags, session, clock };
 }
 
 const mined = (logs: ReturnType<typeof stakeSetLog>[] = [], status = "0x1"): Receipt => ({
@@ -65,10 +74,15 @@ const mined = (logs: ReturnType<typeof stakeSetLog>[] = [], status = "0x1"): Rec
   logs,
 });
 
-async function plan(setupValue: ReturnType<typeof setup>, court: bigint, value: bigint): Promise<StakePlan> {
-  const read = await readStaking(setupValue.config, 1, JUROR, court);
+async function plan(
+  setupValue: ReturnType<typeof setup>,
+  court: bigint,
+  value: bigint,
+  options: { base?: boolean } = {},
+): Promise<StakePlan> {
+  const read = await readStaking(setupValue.config, setupValue.chain.spec.chainId, JUROR, court);
   if (!read.ok) throw new Error("read failed");
-  const planned = planStake(read.read, court, value);
+  const planned = planStake(read.read, court, value, options);
   if (!planned.ok) throw new Error(`blocked: ${planned.check.blockedBy}`);
   return planned.plan;
 }
@@ -184,6 +198,16 @@ describe("sendStake: one setStake with the absolute value, its outcome as a valu
     const result = await sendStake(t.session, t.config, wallet, planned);
     expect(result).toMatchObject({ ok: false, error: "reverted", hash: hash(5) });
     expect(!result.ok && result.state?.ok).toBe(true);
+  });
+
+  it("returns reverted with the receipt's block, also when the read after it answers from an older block", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    const planned = await plan(t, 7n, MIN);
+    t.receipts.set(hash(5), mined([], "0x0"));
+    const { wallet } = recordingWallet(JUROR, { send: async () => hash(5) });
+    const result = await sendStake(t.session, t.config, wallet, planned);
+    expect(result).toMatchObject({ ok: false, error: "reverted", blockNumber: RECEIPT_BLOCK });
+    expect(!result.ok && result.state?.ok && result.state.read.blockNumber).toBe(0x100n);
   });
 
   it("returns pending after confirmTimeoutMs with no receipt, and releases the lock", async () => {
@@ -311,7 +335,7 @@ describe("sendStake: checks before any wallet request", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
     t.clock.fireLong();
-    expect(await sending).toEqual({ ok: false, error: "wallet-timeout" });
+    expect(await sending).toEqual({ ok: false, error: "wallet-timeout", queueEnd: 1090n });
     expect(stakeInFlight(t.session, 1, JUROR)).toBeUndefined();
   });
 
@@ -626,6 +650,410 @@ describe("Unstake All: setStake(court, 0) for every listed court, each its own o
     expect(await sendUnstakeAll(t.session, t.config, wallet, planned.plan)).toEqual({
       ok: false,
       error: "wrong-account",
+    });
+    expect(log).toEqual([]);
+  });
+});
+
+/** Lets pending promise work run until `done` holds (at most 200 macrotasks). */
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** An unrelated request queued for another account and court: the queue end moves, the juror's check does not. */
+function queueOther(t: ReturnType<typeof setup>): void {
+  t.chain.spec.last += 1n;
+  t.chain.spec.queue = [...t.chain.spec.queue, [t.chain.spec.last, OTHER, 3n, MIN]];
+  t.chain.refresh();
+}
+
+/** The court's stake moved to `stake` (applied and ExtraViews alike, totals kept in step). */
+function moveStake(t: ReturnType<typeof setup>, court: bigint, stake: bigint): void {
+  const set = (list: [bigint, bigint][]) =>
+    list.map(([id, value]): [bigint, bigint] => [id, id === court ? stake : value]);
+  t.chain.spec.applied = set(t.chain.spec.applied);
+  t.chain.spec.viewStakes = set(t.chain.spec.viewStakes);
+  t.chain.spec.viewStaked = t.chain.spec.viewStakes.reduce((sum, [, value]) => sum + value, 0n);
+  t.chain.refresh();
+}
+
+const sends = (log: { method: string }[]) => log.filter((entry) => entry.method === "sendTransaction");
+
+describe("sendStake: the queue end on the results a late outcome is read from (the press's fresh read)", () => {
+  it("carries the fresh read's queue end on the wallet-timeout of a transaction request, not the plan's", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    const planned = await plan(t, 7n, MIN);
+    queueOther(t);
+    const { wallet, log } = recordingWallet(JUROR, { send: () => new Promise(() => {}) });
+    const sending = sendStake(t.session, t.config, wallet, planned);
+    await until(() => sends(log).length === 1);
+    t.clock.fireLong();
+    expect(await sending).toEqual({ ok: false, error: "wallet-timeout", queueEnd: 1091n });
+  });
+
+  it("carries no queue end when the wallet left the chain read unanswered: no transaction was asked for", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    const planned = await plan(t, 7n, MIN);
+    const { wallet, log } = recordingWallet(JUROR, { chainId: () => new Promise(() => {}) });
+    const sending = sendStake(t.session, t.config, wallet, planned);
+    await until(() => log.length === 1);
+    t.clock.fireLong();
+    expect(await sending).toEqual({ ok: false, error: "wallet-timeout" });
+    expect(sends(log)).toEqual([]);
+  });
+
+  it("carries the fresh read's queue end on a pending with a hash, and none on a pending without one", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    const planned = await plan(t, 7n, MIN);
+    queueOther(t);
+    const { wallet } = recordingWallet(JUROR, { send: async () => hash(41) });
+    expect(await sendStake(t.session, t.config, wallet, planned)).toMatchObject({
+      ok: false,
+      error: "pending",
+      hash: hash(41),
+      queueEnd: 1091n,
+      state: { ok: true },
+    });
+    const hashless = recordingWallet(JUROR, { send: async () => "a-wallet-id" });
+    const result = await sendStake(t.session, t.config, hashless.wallet, planned);
+    expect(result).toMatchObject({ ok: false, error: "pending" });
+    expect(!result.ok && result.queueEnd).toBeUndefined();
+  });
+});
+
+describe("watchStakeReceipt: a stake send's outcome after the send returned, without the lock", () => {
+  const watchOf = (overrides: Partial<StakeWatch> = {}): StakeWatch => ({
+    chainId: 1,
+    hash: hash(50),
+    account: JUROR,
+    court: 7n,
+    value: MIN,
+    queueEnd: 1090n,
+    after: "wallet-timeout",
+    ...overrides,
+  });
+
+  it("reads the outcome as the send does: applied, queued past the queue end, unknown with the receipt, reverted", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    t.receipts.set(hash(51), mined([stakeSetLog(KL, JUROR, 7n, MIN, 4n * MIN)]));
+    t.receipts.set(hash(52), mined());
+    t.receipts.set(hash(53), mined());
+    t.receipts.set(hash(54), mined([], "0x0"));
+    t.chain.add(
+      {
+        chainId: 1,
+        to: KL,
+        data: calldata("stakeOf(address,uint96)", JUROR, 7n),
+        result: words(MIN),
+        block: RECEIPT_BLOCK,
+      },
+      { chainId: 1, to: KL, data: calldata("lastDelayedSetStake()"), result: words(1092n), block: RECEIPT_BLOCK },
+      {
+        chainId: 1,
+        to: KL,
+        data: calldata("delayedSetStakes(uint256)", 1091n),
+        result: words(JUROR, 7n, MIN),
+        block: RECEIPT_BLOCK,
+      },
+      {
+        chainId: 1,
+        to: KL,
+        data: calldata("delayedSetStakes(uint256)", 1092n),
+        result: words(OTHER, 7n, MIN),
+        block: RECEIPT_BLOCK,
+      },
+    );
+    expect(await watchStakeReceipt(t.session, t.config, watchOf({ hash: hash(51) }))).toEqual({
+      ok: true,
+      outcome: "applied",
+      blockNumber: RECEIPT_BLOCK,
+    });
+    expect(await watchStakeReceipt(t.session, t.config, watchOf({ hash: hash(52) }))).toEqual({
+      ok: true,
+      outcome: "queued",
+      blockNumber: RECEIPT_BLOCK,
+      queuedIndex: 1091n,
+    });
+    // The juror's own item at 1091 is at the queue end this time: an earlier request, not this one.
+    expect(await watchStakeReceipt(t.session, t.config, watchOf({ hash: hash(53), queueEnd: 1091n }))).toMatchObject({
+      ok: true,
+      outcome: "unknown",
+      receipt: { blockNumber: RECEIPT_BLOCK },
+    });
+    expect(await watchStakeReceipt(t.session, t.config, watchOf({ hash: hash(54) }))).toEqual({
+      ok: false,
+      error: "reverted",
+      blockNumber: RECEIPT_BLOCK,
+    });
+  });
+
+  it("after a wallet-timeout, polls as the send does and ends pending after confirmTimeoutMs", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    expect(await watchStakeReceipt(t.session, t.config, watchOf({ hash: hash(55) }))).toEqual({
+      ok: false,
+      error: "pending",
+    });
+    expect(t.clock.elapsed()).toBe(20_000);
+  });
+
+  it("reads the receipt on the send's chain only, after a wallet-timeout and after a pending", async () => {
+    const t = setup(stakingSpec(100, threeCourts, { courts: [7n] }));
+    const kl100 = addresses[100].klerosLiquid;
+    t.receipts.set(hash(56), mined([stakeSetLog(kl100, JUROR, 7n, MIN, 4n * MIN)]));
+    t.chain.add({
+      chainId: 100,
+      to: kl100,
+      data: calldata("stakeOf(address,uint96)", JUROR, 7n),
+      result: words(MIN),
+      block: RECEIPT_BLOCK,
+    });
+    expect(await watchStakeReceipt(t.session, t.config, watchOf({ chainId: 100, hash: hash(56) }))).toMatchObject({
+      ok: true,
+      outcome: "applied",
+    });
+    const late = watchStakeReceipt(t.session, t.config, watchOf({ chainId: 100, hash: hash(56), after: "pending" }));
+    t.clock.fireLong();
+    expect(await late).toMatchObject({ ok: true, outcome: "applied" });
+    expect(t.receiptChains).toEqual([100, 100]);
+    expect(t.calls.every((call) => call.chainId === 100)).toBe(true);
+  });
+
+  it("after a pending, asks at most once a minute with no deadline: 60 requests in an hour, still watching, then the late success", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    t.chain.add({
+      chainId: 1,
+      to: KL,
+      data: calldata("stakeOf(address,uint96)", JUROR, 7n),
+      result: words(MIN),
+      block: RECEIPT_BLOCK,
+    });
+    let settled = false;
+    const watching = watchStakeReceipt(t.session, t.config, watchOf({ hash: hash(57), after: "pending" })).finally(
+      () => (settled = true),
+    );
+    await until(() => false);
+    expect(t.receiptRequests).toEqual([]);
+    for (let minute = 1; minute <= 60; minute++) {
+      t.clock.fireLong();
+      await until(() => t.receiptRequests.length === minute);
+      expect(t.receiptRequests).toHaveLength(minute);
+    }
+    expect(t.clock.elapsed()).toBe(3_600_000);
+    expect(settled).toBe(false);
+    t.receipts.set(hash(57), mined([stakeSetLog(KL, JUROR, 7n, MIN, 4n * MIN)]));
+    t.clock.fireLong();
+    expect(await watching).toEqual({ ok: true, outcome: "applied", blockNumber: RECEIPT_BLOCK });
+    expect(t.receiptRequests).toHaveLength(61);
+  });
+
+  it("after a pending, gives the late revert when it lands", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    const watching = watchStakeReceipt(t.session, t.config, watchOf({ hash: hash(58), after: "pending" }));
+    for (let minute = 1; minute <= 3; minute++) {
+      t.clock.fireLong();
+      await until(() => t.receiptRequests.length === minute);
+    }
+    t.receipts.set(hash(58), mined([], "0x0"));
+    t.clock.fireLong();
+    expect(await watching).toEqual({ ok: false, error: "reverted", blockNumber: RECEIPT_BLOCK });
+  });
+
+  it("holds no lock: a new send for the chain and account goes out while an old one is watched, and the old one still gets its receipt", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    const watching = watchStakeReceipt(t.session, t.config, watchOf({ hash: hash(59), after: "pending" }));
+    await until(() => false);
+    expect(stakeInFlight(t.session, 1, JUROR)).toBeUndefined();
+    const planned = await plan(t, 7n, 2n * MIN);
+    t.receipts.set(hash(60), mined([], "0x0"));
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(60) });
+    expect(await sendStake(t.session, t.config, wallet, planned)).toMatchObject({ ok: false, error: "reverted" });
+    expect(sends(log)).toHaveLength(1);
+    t.receipts.set(hash(59), mined([], "0x0"));
+    t.clock.fireLong();
+    expect(await watching).toEqual({ ok: false, error: "reverted", blockNumber: RECEIPT_BLOCK });
+  });
+
+  it("refuses anything that is not a watch, and never rejects", async () => {
+    const t = setup(stakingSpec(1, threeCourts, { courts: [7n] }));
+    for (const bad of [
+      null,
+      {},
+      watchOf({ hash: "0x12" as Hex }),
+      watchOf({ queueEnd: -1n }),
+      { ...watchOf(), after: "later" },
+    ])
+      expect(await watchStakeReceipt(t.session, t.config, bad as StakeWatch)).toEqual({
+        ok: false,
+        error: "invalid-watch",
+      });
+    expect(t.receiptRequests).toEqual([]);
+  });
+});
+
+describe("sendStake: a plan with a base is refused when the court's stake moved since its read (state-changed)", () => {
+  /** Court 7 applied at MIN; the change typed on it asks for 3 MIN. */
+  const withSeven = (): [bigint, bigint][] => [...threeCourts.slice(0, 2), [7n, MIN]];
+
+  it("refuses a moved stake with the check otherwise equal: zero requests, the fresh read as its state", async () => {
+    const t = setup(stakingSpec(1, withSeven()));
+    const planned = await plan(t, 7n, 3n * MIN, { base: true });
+    expect([planned.base, planned.block]).toEqual([MIN, 0x100n]);
+    moveStake(t, 7n, 2n * MIN);
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(61) });
+    const result = await sendStake(t.session, t.config, wallet, planned);
+    expect(result).toMatchObject({ ok: false, error: "state-changed", check: planned.check });
+    expect(!result.ok && result.state?.ok && result.state.read.courts.find((c) => c.court === 7n)?.view).toBe(2n * MIN);
+    expect(log).toEqual([]);
+  });
+
+  it("sends setStake(court, value) once when the stake and the check are equal, also when another court's stake moved", async () => {
+    const t = setup(stakingSpec(1, withSeven()));
+    const planned = await plan(t, 7n, 3n * MIN, { base: true });
+    moveStake(t, 2n, 2n * MIN);
+    t.receipts.set(hash(62), mined([], "0x0"));
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(62) });
+    expect(await sendStake(t.session, t.config, wallet, planned)).toMatchObject({ ok: false, error: "reverted" });
+    expect(sends(log)).toEqual([
+      { method: "sendTransaction", account: CHECKSUMMED, chainId: 1, to: KL, data: setStakeData(7n, 3n * MIN) },
+    ]);
+  });
+
+  it("refuses a moved stake whose fresh check changed but passes (state-changed), and one now blocked (blocked)", async () => {
+    const t = setup(stakingSpec(1, withSeven()));
+    const planned = await plan(t, 7n, 3n * MIN, { base: true });
+    moveStake(t, 7n, 2n * MIN);
+    t.chain.spec.phase = 1;
+    t.chain.refresh();
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(63) });
+    const changed = await sendStake(t.session, t.config, wallet, planned);
+    expect(changed).toMatchObject({ ok: false, error: "state-changed", check: { ok: true, queued: true } });
+    expect(!changed.ok && changed.state?.ok).toBe(true);
+    t.chain.spec.phase = 0;
+    t.chain.spec.balance = 0n;
+    t.chain.refresh();
+    const blocked = await sendStake(t.session, t.config, wallet, planned);
+    expect(blocked).toMatchObject({ ok: false, error: "blocked", check: { ok: false } });
+    expect(!blocked.ok && blocked.state?.ok).toBe(true);
+    expect(log).toEqual([]);
+  });
+
+  it("never refuses Unstake All's 0 for a moved stake, while a typed exit to 0 on the old stake is refused", async () => {
+    const t = setup(stakingSpec(1, withSeven()));
+    const unstakeAll = await plan(t, 7n, 0n);
+    const typedExit = await plan(t, 7n, 0n, { base: true });
+    expect(unstakeAll.base).toBeUndefined();
+    moveStake(t, 7n, 2n * MIN);
+    const exit = recordingWallet(JUROR, { send: async () => hash(64) });
+    expect(await sendStake(t.session, t.config, exit.wallet, typedExit)).toMatchObject({
+      ok: false,
+      error: "state-changed",
+    });
+    expect(exit.log).toEqual([]);
+    t.receipts.set(hash(65), mined([], "0x0"));
+    const all = recordingWallet(JUROR, { send: async () => hash(65) });
+    expect(await sendStake(t.session, t.config, all.wallet, unstakeAll)).toMatchObject({
+      ok: false,
+      error: "reverted",
+    });
+    expect(sends(all.log)).toEqual([
+      { method: "sendTransaction", account: CHECKSUMMED, chainId: 1, to: KL, data: setStakeData(7n, 0n) },
+    ]);
+  });
+
+  it("reads again while the fresh read is older than the plan's, so a node behind never refuses a right press", async () => {
+    const t = setup(stakingSpec(1, withSeven()));
+    t.flags.blocks = [0x105n];
+    const planned = await plan(t, 7n, 3n * MIN, { base: true });
+    // A node one block behind, before the stake the window shows was set: 2 MIN there.
+    const views = addresses[1].klerosLiquidExtraViews;
+    t.chain.add(
+      {
+        chainId: 1,
+        to: views,
+        data: calldata("stakeOf(address,uint96)", JUROR, 7n),
+        result: words(2n * MIN),
+        block: 0x104n,
+      },
+      {
+        chainId: 1,
+        to: KL,
+        data: calldata("stakeOf(address,uint96)", JUROR, 7n),
+        result: words(2n * MIN),
+        block: 0x104n,
+      },
+    );
+    t.flags.blocks = [0x104n, 0x104n, 0x105n];
+    t.receipts.set(hash(66), mined([], "0x0"));
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(66) });
+    expect(await sendStake(t.session, t.config, wallet, planned)).toMatchObject({ ok: false, error: "reverted" });
+    expect(sends(log)).toHaveLength(1);
+  });
+
+  it("sends nothing when every read stays older than the plan's (read-failed)", async () => {
+    const t = setup(stakingSpec(1, withSeven()));
+    t.flags.blocks = [0x105n];
+    const planned = await plan(t, 7n, 3n * MIN, { base: true });
+    t.flags.blocks = [0x104n];
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(67) });
+    expect(await sendStake(t.session, t.config, wallet, planned)).toEqual({
+      ok: false,
+      error: "read-failed",
+      state: { ok: false, error: "read-failed" },
+    });
+    expect(log).toEqual([]);
+  });
+
+  it("is no plan when the base or the block it carries is not one", async () => {
+    const t = setup(stakingSpec(1, withSeven()));
+    const planned = await plan(t, 7n, 3n * MIN, { base: true });
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(68) });
+    const carried = [
+      { base: null },
+      { base: {} },
+      { base: -1n },
+      { base: "1" },
+      { base: { stake: MIN, block: 1n } },
+      { block: null },
+      { block: -1n },
+      { block: "1" },
+    ];
+    for (const fields of carried)
+      expect(await sendStake(t.session, t.config, wallet, { ...planned, ...fields } as unknown as StakePlan)).toEqual({
+        ok: false,
+        error: "invalid-plan",
+      });
+    expect(log).toEqual([]);
+  });
+});
+
+describe("sendStake: every plan is compared only on a read at least as new as the one it was made from", () => {
+  it("reads again for Unstake All's 0 too, so an older phase on a node behind never refuses it", async () => {
+    // The plan is made at 0x105 in a paused phase; the node one block behind still answers the staking phase.
+    const t = setup(stakingSpec(1, threeCourts, { phase: 1 }));
+    t.flags.blocks = [0x105n];
+    const unstakeAll = await plan(t, 5n, 0n);
+    expect(unstakeAll.base).toBeUndefined();
+    t.chain.add(...stakingAnswers({ ...t.chain.spec, phase: 0 }).map((answer) => ({ ...answer, block: 0x104n })));
+    t.flags.blocks = [0x104n, 0x105n];
+    t.receipts.set(hash(69), mined([], "0x0"));
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(69) });
+    expect(await sendStake(t.session, t.config, wallet, unstakeAll)).toMatchObject({ ok: false, error: "reverted" });
+    expect(sends(log)).toEqual([
+      { method: "sendTransaction", account: CHECKSUMMED, chainId: 1, to: KL, data: setStakeData(5n, 0n) },
+    ]);
+  });
+
+  it("sends nothing for Unstake All's 0 when every read stays older than the plan's (read-failed)", async () => {
+    const t = setup(stakingSpec(1, threeCourts));
+    t.flags.blocks = [0x105n];
+    const unstakeAll = await plan(t, 5n, 0n);
+    t.flags.blocks = [0x104n];
+    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(70) });
+    expect(await sendStake(t.session, t.config, wallet, unstakeAll)).toEqual({
+      ok: false,
+      error: "read-failed",
+      state: { ok: false, error: "read-failed" },
     });
     expect(log).toEqual([]);
   });

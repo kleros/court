@@ -5,7 +5,7 @@ import { BrowserRouter, useLocation } from "react-router";
 import { expect, vi } from "vitest";
 import { WagmiProvider } from "wagmi";
 import { AppRoutes } from "../../AppRoutes.tsx";
-import { createQueryClient, QueryProvider } from "../../data/index.ts";
+import { createAppServices, createQueryClient, QueryProvider, ServicesProvider } from "../../data/index.ts";
 import { captureEmailConfirmation, type AppRoutingProps } from "../../routing/index.ts";
 import { Frame } from "../../shell/Frame.tsx";
 import { reportEmbeddedWallet } from "../../shell/sentry.ts";
@@ -56,7 +56,7 @@ export interface Visit {
 
 /**
  * Opens the app at `url` with nothing in storage, as boot and App.tsx do (the email confirmation link captured, the
- * wallet created, the routes rendered in the frame), and waits
+ * wallet and the services created, the routes rendered in the frame), and waits
  * until wagmi has checked the installed wallets. The browser's wallet knows Gnosis Chain and Ethereum Mainnet and starts
  * on the first of `walletChains` (default Gnosis Chain); "authorised" allows the site already, as after an earlier
  * visit. One visit per file: AppKit's controllers are module singletons (src/wallet/appKit.unreachable.test.ts).
@@ -116,18 +116,22 @@ export async function openWithNothingStored(
           QueryProvider,
           { client: createQueryClient() },
           createElement(
-            BrowserRouter,
-            null,
+            ServicesProvider,
+            { services: createAppServices(wallet, storage) },
             createElement(
-              ThemeProvider,
-              { store: createThemeStore(window, storage) },
+              BrowserRouter,
+              null,
               createElement(
-                ToastHost,
-                null,
-                createElement(Frame, { wallet, storage, children: createElement(Routes, { wallet, storage }) }),
+                ThemeProvider,
+                { store: createThemeStore(window, storage) },
+                createElement(
+                  ToastHost,
+                  null,
+                  createElement(Frame, { wallet, storage, children: createElement(Routes, { wallet, storage }) }),
+                ),
               ),
+              createElement(Probe),
             ),
-            createElement(Probe),
           ),
         ),
       ),

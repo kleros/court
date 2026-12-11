@@ -1,5 +1,5 @@
 import type { Mock } from "vitest";
-import type { CourtParams, Juror, PolicyLoad, Subcourt } from "../../core/index.ts";
+import type { CourtParams, Juror, PolicyLoad, StakingReadResult, Subcourt, TokenReadResult } from "../../core/index.ts";
 
 // Test support only: the core barrel with the Courts pages' reads replaced, for a test file's vi.mock factory. It
 // imports nothing at run time, because the factory runs while the barrel is being mocked.
@@ -18,6 +18,12 @@ export interface CourtReadMocks {
   >;
   readonly readPnkBalance: Mock<(config: unknown, chainId: number, account: string) => Promise<bigint>>;
   readonly getBalance: Mock<(chainId: number, account: string) => Promise<bigint>>;
+  /** The Stake press's token balances on Gnosis. */
+  readonly readTokens: Mock<(config: unknown, chainId: unknown, account: unknown) => Promise<TokenReadResult>>;
+  /** The stake window's staking read. */
+  readonly readStaking: Mock<
+    (config: unknown, chainId: unknown, account: unknown, court?: unknown) => Promise<StakingReadResult>
+  >;
 }
 
 /**
@@ -34,6 +40,8 @@ export function mockedCore<T extends object>(original: T, mocks: CourtReadMocks)
     readPolicyUri: mocks.readPolicyUri,
     loadPolicy: mocks.loadPolicy,
     readPnkBalance: mocks.readPnkBalance,
+    readTokens: mocks.readTokens,
+    readStaking: mocks.readStaking,
     readClient: (_config: unknown, chainId: number) => ({
       getBalance: ({ address }: { readonly address: string }) => mocks.getBalance(chainId, address),
     }),

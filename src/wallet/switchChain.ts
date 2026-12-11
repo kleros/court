@@ -1,4 +1,5 @@
-import type { Config } from "wagmi";
+import { useSyncExternalStore } from "react";
+import { useConfig, type Config } from "wagmi";
 import { getAccount, switchChain } from "wagmi/actions";
 import { walletConnection } from "./connection.ts";
 
@@ -65,4 +66,14 @@ export function networkSwitch(config: Config): NetworkSwitch {
   };
   switches.set(config, created);
   return created;
+}
+
+/** The document's network switch for a screen's switch control: the chain a request waits for, and the request. */
+export function useNetworkSwitch(): {
+  readonly switching: number | null;
+  readonly switchTo: NetworkSwitch["switchTo"];
+} {
+  const switcher = networkSwitch(useConfig());
+  const switching = useSyncExternalStore(switcher.subscribe, switcher.switching);
+  return { switching, switchTo: (chainId) => switcher.switchTo(chainId) };
 }

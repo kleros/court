@@ -40,7 +40,10 @@ import {
  *   `reverted`); then the outcome at the receipt's block: `applied` (a StakeSet log of KlerosLiquid for this account,
  *   court and value, and KlerosLiquid.stakeOf = value), `queued` (an item for this account, court and value at an index
  *   above the queue end read before the send), else `unknown` with the receipt; then readStaking again (D-33). A failed
- *   re-read is a value next to the outcome.
+ *   re-read is a value next to the outcome. A plan with a base (the stake window's) is also refused with
+ *   `state-changed` when the court's stake moved since its read: the juror typed a change on that stake.
+ * - watchStakeReceipt: the same receipt wait and outcome for a hash the send could not follow to its end (the wallet
+ *   answered after `wallet-timeout`, or `pending` with a hash), without the lock, so a new send is not held up by it.
  * - Unstake All: per court, the Courts page card's button is planStake(read, court, 0n) and sendStake. planUnstakeAll
  *   and sendUnstakeAll send setStake(court, 0) for every court of the ExtraViews list (in list order, as the cards are
  *   shown), each its own request and outcome; one failure never stops the next. The contract refuses 0 only for a
@@ -56,6 +59,8 @@ import {
  *   for every listed court (05.1, 05.2).
  * - stakeInFlight, StakeInFlight: the buttons' lock and progress (P2): the send in flight for a chain and account,
  *   whatever its action.
+ * - watchStakeReceipt, StakeWatch, StakeWatchResult: the late outcome of a stake send (its receipt after the send
+ *   returned).
  * Internal to core (core/token-send.ts, core/buy-pnk.ts, core/period-send.ts, core/claim-send.ts; not re-exported by
  * core/index.ts): locked, Progress, waitForReceipt.
  */
@@ -118,20 +123,53 @@ export interface StakePlan {
   readonly value: bigint;
   /** checkStake's result the form showed; the send re-checks and compares. */
   readonly check: StakeCheck;
+  /** The block of the read the plan was made from (planStake always sets it): the send compares only on a read at
+   * least as new. A plan without one is compared on the first read. */
+  readonly block?: bigint;
+  /** Only a plan for a change typed on the shown stake has it: that stake, the court's view stake (ExtraViews stakeOf,
+   * queued requests included). The send refuses when it moved. */
+  readonly base?: bigint;
 }
 
 export type StakePlanResult =
   { readonly ok: true; readonly plan: StakePlan } | { readonly ok: false; readonly check: StakeCheck };
 
-/** The plan for setting `court` to `value` on `read`; blocked = no plan, with the check. */
-export function planStake(read: StakingRead, court: bigint, value: bigint): StakePlanResult {
+/**
+ * The plan for setting `court` to `value` on `read`, with the read's block; blocked = no plan, with the check.
+ * `options.base`: the plan carries the court's stake in `read`, for a value computed from it (the stake window's typed
+ * change), so a stake that moved before the send refuses it. Without it (Unstake All's 0) a moved stake does not
+ * refuse the send.
+ */
+export function planStake(
+  read: StakingRead,
+  court: bigint,
+  value: bigint,
+  options: { readonly base?: boolean } = {},
+): StakePlanResult {
   const check = checkStake(read, court, value);
   if (!check.ok) return { ok: false, check };
-  return {
-    ok: true,
-    plan: { chainId: read.chainId, account: read.account, court, value, check },
+  const plan: StakePlan = {
+    chainId: read.chainId,
+    account: read.account,
+    court,
+    value,
+    check,
+    block: read.blockNumber,
   };
+  if (options.base !== true) return { ok: true, plan };
+  const stake = courtStake(read, court);
+  // checkStake passes only a court the read holds; a court missing here is refused, never planned without its base.
+  return stake === undefined
+    ? {
+        ok: false,
+        check: { ok: false, blockedBy: "court-not-read", phase: check.phase, queued: check.queued, warnings: [] },
+      }
+    : { ok: true, plan: { ...plan, base: stake } };
 }
+
+/** The court's view stake in `read`, when the read holds the court. */
+const courtStake = (read: StakingRead, court: bigint) =>
+  read.courts.find((candidate) => candidate.court === court)?.view;
 
 /** A confirmed setStake (receipt status 1): see the module comment. */
 export type StakeOutcome = "applied" | "queued" | "unknown";
@@ -146,7 +184,8 @@ export type StakeSendError =
   | "read-failed"
   /** The fresh check blocks the request: nothing sent; `check` says why. */
   | "blocked"
-  /** The fresh check passes but differs from the plan's (phase, prediction or warnings): nothing sent; show `check`. */
+  /** The fresh check passes but differs from the plan's (sameCheck: queued, prediction or warnings), or the plan has a
+   * base and the court's stake moved: nothing sent; show `check`. */
   | "state-changed"
   | "wrong-chain"
   | WalletError
@@ -187,9 +226,18 @@ export type StakeSendResult =
       readonly check?: StakeCheck;
       /** The fresh read (before the request) or the re-read after it. */
       readonly state?: StakingReadResult;
+      /**
+       * `wallet-timeout` of a transaction request the wallet got, and `pending` with a hash: lastDelayedSetStake in
+       * this send's fresh read before the request, the queue end watchStakeReceipt needs to tell a queued outcome.
+       */
+      readonly queueEnd?: bigint;
+      /** `reverted`: the receipt's block, which every later read of the account's state needs to reach. */
+      readonly blockNumber?: bigint;
     };
 
 const MAX_STAKE = (1n << 128n) - 1n;
+/** A transaction hash: what a wallet answers a request with, when it is one (some answer with an id of their own). */
+const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 const MAX_COURT_ID = (1n << 96n) - 1n;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -199,11 +247,12 @@ const inRange = (value: unknown, max: bigint): value is bigint =>
   typeof value === "bigint" && value >= 0n && value <= max;
 
 /** A copy of the plan, each field read once; undefined for anything that is not a plan, or whose fields cannot be
- * read. */
+ * read. A block or a base that is there but not one makes it no plan: the send never goes out without what it was
+ * given. */
 function readPlan(value: unknown): StakePlan | undefined {
   try {
     if (!isPlainObject(value)) return undefined;
-    const { chainId, account, court, value: stake, check } = value;
+    const { chainId, account, court, value: stake, check, block, base } = value;
     return typeof chainId === "number" &&
       isCourtChainId(chainId) &&
       typeof account === "string" &&
@@ -211,8 +260,18 @@ function readPlan(value: unknown): StakePlan | undefined {
       inRange(court, MAX_COURT_ID) &&
       inRange(stake, MAX_STAKE) &&
       isPlainObject(check) &&
-      check.ok === true
-      ? { chainId, account, court, value: stake, check: check as unknown as StakeCheck }
+      check.ok === true &&
+      (block === undefined || (typeof block === "bigint" && block >= 0n)) &&
+      (base === undefined || inRange(base, MAX_STAKE))
+      ? {
+          chainId,
+          account,
+          court,
+          value: stake,
+          check: check as unknown as StakeCheck,
+          ...(block === undefined ? {} : { block }),
+          ...(base === undefined ? {} : { base }),
+        }
       : undefined;
   } catch {
     return undefined;
@@ -286,11 +345,16 @@ export async function sendStake(
     { chainId: plan.chainId, account: plan.account, action: "stake", courts: [plan.court] },
     async ({ update, hashes }) => {
       if (walletAccount(wallet) !== getAddress(plan.account)) return { ok: false, error: "wrong-account" };
-      const fresh = await readStaking(config, plan.chainId, plan.account, plan.court);
+      const fresh = await freshRead(session, config, plan);
       if (!fresh.ok) return { ok: false, error: "read-failed", state: fresh };
       const check = checkStake(fresh.read, plan.court, plan.value);
       if (!check.ok) return { ok: false, error: "blocked", check, state: fresh };
-      if (!sameCheck(check, plan.check)) return { ok: false, error: "state-changed", check, state: fresh };
+      if (
+        !sameCheck(check, plan.check) ||
+        (plan.base !== undefined && courtStake(fresh.read, plan.court) !== plan.base)
+      )
+        return { ok: false, error: "state-changed", check, state: fresh };
+      const queueEnd = fresh.read.queue.last;
       const request = await requestStake(
         session,
         config,
@@ -301,7 +365,10 @@ export async function sendStake(
         plan.value,
         update,
       );
-      if (!request.ok) return { ok: false, error: request.error };
+      if (!request.ok)
+        return request.error === "wallet-timeout" && request.asked
+          ? { ok: false, error: "wallet-timeout", queueEnd }
+          : { ok: false, error: request.error };
       hashes.push(request.answer);
       update("confirming");
       const deadline = session.clock.now() + session.timing.confirmTimeoutMs;
@@ -312,22 +379,43 @@ export async function sendStake(
               account: plan.account,
               court: plan.court,
               value: plan.value,
-              queueEnd: fresh.read.queue.last,
+              queueEnd,
             });
       const state = await readStaking(config, plan.chainId, plan.account, plan.court);
       if (request.hash === undefined || confirmed === undefined) return { ok: false, error: "pending", state };
-      return confirmed.ok
-        ? { ok: true, ...confirmed.result, hash: request.hash, state }
-        : { ok: false, error: confirmed.error, hash: request.hash, state };
+      if (confirmed.ok) return { ok: true, ...confirmed.result, hash: request.hash, state };
+      return confirmed.error === "pending"
+        ? { ok: false, error: "pending", hash: request.hash, state, queueEnd }
+        : { ok: false, error: "reverted", hash: request.hash, state, blockNumber: confirmed.blockNumber };
     },
     () => ({ ok: false, error: "in-flight" }),
     () => ({ ok: false, error: "failed" }),
   );
 }
 
+/** How many times a send reads again, pollIntervalMs apart, while its fresh read is older than the plan's. */
+const BEHIND_READ_RETRIES = 3;
+
+/**
+ * readStaking for the send, compared only when it is at least as new as the read the plan was made from: nodes behind
+ * one RPC can answer a block apart, and an older read can show an older phase or stake and refuse a press that is
+ * right. Still older after the retries = `read-failed`.
+ */
+async function freshRead(session: StakeSession, config: CourtConfig, plan: StakePlan): Promise<StakingReadResult> {
+  const read = () => readStaking(config, plan.chainId, plan.account, plan.court);
+  let fresh = await read();
+  for (let retry = 0; plan.block !== undefined && fresh.ok && fresh.read.blockNumber < plan.block; retry++) {
+    if (retry === BEHIND_READ_RETRIES) return { ok: false, error: "read-failed" };
+    await session.clock.sleep(session.timing.pollIntervalMs);
+    fresh = await read();
+  }
+  return fresh;
+}
+
 type Requested =
   | { readonly ok: true; readonly answer: string; readonly hash?: Hex }
-  | { readonly ok: false; readonly error: WalletError | "wrong-chain" };
+  /** `asked`: the transaction request reached the wallet (its chain matched). */
+  | { readonly ok: false; readonly error: WalletError | "wrong-chain"; readonly asked?: true };
 
 /** The wallet's chain right before the request (T27#2), then setStake(court, value) from `account`. */
 async function requestStake(
@@ -346,9 +434,9 @@ async function requestStake(
   const data = encodeFunctionData({ abi: klerosLiquidAbi, functionName: "setStake", args: [court, value] });
   const to = contractAddress(config, chainId, "klerosLiquid");
   const sent = await callWallet(session, () => wallet.sendTransaction({ account, chainId, to, data }));
-  if (!sent.ok) return { ok: false, error: sent.error };
+  if (!sent.ok) return { ok: false, error: sent.error, asked: true };
   const answer = typeof sent.value === "string" ? sent.value : String(sent.value);
-  const hash = /^0x[0-9a-fA-F]{64}$/.test(answer) ? (answer as Hex) : undefined;
+  const hash = TX_HASH.test(answer) ? (answer as Hex) : undefined;
   return hash === undefined ? { ok: true, answer } : { ok: true, answer, hash };
 }
 
@@ -370,7 +458,9 @@ type Confirmed =
         readonly receipt?: StakeReceipt;
       };
     }
-  | { readonly ok: false; readonly error: "reverted" | "pending" };
+  /** `reverted`: with the receipt's block. */
+  | { readonly ok: false; readonly error: "reverted"; readonly blockNumber: bigint }
+  | { readonly ok: false; readonly error: "pending" };
 
 /** The node's eth_getTransactionReceipt answer, when it is one (a mined transaction with a block number). */
 function readReceipt(value: unknown): StakeReceipt | undefined {
@@ -420,7 +510,7 @@ export async function waitForReceipt(
 
 /** The receipt, polled until `deadline` (session clock), then the outcome at its block (C7). */
 async function confirm(
-  session: StakeSession,
+  session: Pick<StakeSession, "clock" | "timing">,
   config: CourtConfig,
   chainId: CourtChainId,
   hash: Hex,
@@ -429,10 +519,26 @@ async function confirm(
 ): Promise<Confirmed> {
   const receipt = await waitForReceipt(session, config, chainId, hash, deadline);
   if (receipt === undefined) return { ok: false, error: "pending" };
-  if (receipt.status !== "0x1") return receipt.status === "0x0" ? { ok: false, error: "reverted" } : unknownAt(receipt);
+  return classify(session, config, chainId, receipt, expected, deadline - session.clock.now());
+}
+
+/** A receipt's outcome: status 0 = reverted; status 1 = outcomeAt, given at least pollIntervalMs (none in time =
+ * unknown with the receipt); any other or no status = unknown with the receipt. */
+async function classify(
+  session: Pick<StakeSession, "clock" | "timing">,
+  config: CourtConfig,
+  chainId: CourtChainId,
+  receipt: StakeReceipt,
+  expected: Expected,
+  ms: number,
+): Promise<Confirmed> {
+  if (receipt.status !== "0x1")
+    return receipt.status === "0x0"
+      ? { ok: false, error: "reverted", blockNumber: receipt.blockNumber }
+      : unknownAt(receipt);
   const found = await within(
     session,
-    Math.max(deadline - session.clock.now(), session.timing.pollIntervalMs),
+    Math.max(ms, session.timing.pollIntervalMs),
     outcomeAt(config, chainId, receipt, expected),
   );
   return found ?? unknownAt(receipt);
@@ -505,6 +611,113 @@ async function outcomeAt(
   return at === -1 || queuedIndex === undefined
     ? unknownAt(receipt)
     : { ok: true, result: { outcome: "queued", blockNumber, queuedIndex } };
+}
+
+/** A stake send's transaction whose outcome its send could not read, with what the outcome is read from. */
+export interface StakeWatch {
+  /** The send's chain: the receipt is read there only. */
+  readonly chainId: CourtChainId;
+  readonly hash: Hex;
+  readonly account: Address;
+  readonly court: bigint;
+  /** The absolute value the send asked for. */
+  readonly value: bigint;
+  /** The send result's queueEnd: its own fresh read before the request, never the plan's. */
+  readonly queueEnd: bigint;
+  /**
+   * How the send ended. `wallet-timeout` (the wallet answered later with this hash): the receipt is polled as the send
+   * would, for confirmTimeoutMs, then `pending`. `pending` (the send watched it for confirmTimeoutMs): read once per
+   * LATE_RECEIPT_INTERVAL_MS with no end, until a receipt comes.
+   */
+  readonly after: "wallet-timeout" | "pending";
+}
+
+export type StakeWatchResult =
+  | {
+      readonly ok: true;
+      readonly outcome: StakeOutcome;
+      readonly blockNumber: bigint;
+      readonly queuedIndex?: bigint;
+      readonly receipt?: StakeReceipt;
+    }
+  /** The receipt's status was 0, at this block. */
+  | { readonly ok: false; readonly error: "reverted"; readonly blockNumber: bigint }
+  /** `invalid-watch`: not a watch this config can follow. `pending`: only after `wallet-timeout`. */
+  | { readonly ok: false; readonly error: "pending" | "invalid-watch" };
+
+/** After a `pending`, a receipt is asked for once per minute: a lost or replaced transaction never gets one, and the
+ * watch runs while the page is open. */
+const LATE_RECEIPT_INTERVAL_MS = 60_000;
+
+/**
+ * The receipt of a stake send's hash and its outcome, read as sendStake reads them, after the send returned. It takes
+ * no lock, so a new send for the chain and account goes ahead while it watches. Never rejects.
+ */
+export async function watchStakeReceipt(
+  session: Pick<StakeSession, "clock" | "timing">,
+  config: CourtConfig,
+  value: StakeWatch,
+): Promise<StakeWatchResult> {
+  const watch = readWatch(value);
+  if (watch === undefined) return { ok: false, error: "invalid-watch" };
+  const { chainId, hash, after, ...expected } = watch;
+  try {
+    const confirmed =
+      after === "wallet-timeout"
+        ? await confirm(session, config, chainId, hash, session.clock.now() + session.timing.confirmTimeoutMs, expected)
+        : await lateReceipt(session, config, chainId, hash, expected);
+    return confirmed.ok ? { ok: true, ...confirmed.result } : confirmed;
+  } catch {
+    // readClient throws for a chain the config has no RPC for.
+    return { ok: false, error: "invalid-watch" };
+  }
+}
+
+/** The receipt, asked for once per LATE_RECEIPT_INTERVAL_MS until one comes, then its outcome. */
+async function lateReceipt(
+  session: Pick<StakeSession, "clock" | "timing">,
+  config: CourtConfig,
+  chainId: CourtChainId,
+  hash: Hex,
+  expected: Expected,
+): Promise<Confirmed> {
+  const client = readClient(config, chainId);
+  for (;;) {
+    await session.clock.sleep(LATE_RECEIPT_INTERVAL_MS);
+    // A failed or unanswered request is asked again at the next turn.
+    const receipt = readReceipt(
+      await within(
+        session,
+        LATE_RECEIPT_INTERVAL_MS,
+        client.request({ method: "eth_getTransactionReceipt", params: [hash] }),
+      ),
+    );
+    if (receipt !== undefined)
+      return classify(session, config, chainId, receipt, expected, session.timing.confirmTimeoutMs);
+  }
+}
+
+/** A copy of the watch, each field read once; undefined for anything that is not one. */
+function readWatch(value: unknown): StakeWatch | undefined {
+  try {
+    if (!isPlainObject(value)) return undefined;
+    const { chainId, hash, account, court, value: stake, queueEnd, after } = value;
+    return typeof chainId === "number" &&
+      isCourtChainId(chainId) &&
+      typeof hash === "string" &&
+      TX_HASH.test(hash) &&
+      typeof account === "string" &&
+      isAddress(account, { strict: false }) &&
+      inRange(court, MAX_COURT_ID) &&
+      inRange(stake, MAX_STAKE) &&
+      typeof queueEnd === "bigint" &&
+      queueEnd >= 0n &&
+      (after === "wallet-timeout" || after === "pending")
+      ? { chainId, hash: hash as Hex, account: getAddress(account), court, value: stake, queueEnd, after }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface UnstakeAllPlan {

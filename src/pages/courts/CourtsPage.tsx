@@ -1,16 +1,15 @@
-import type { ErrorInfo, ReactNode } from "react";
+import { useId, type ErrorInfo, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { stakeTokenId, type CourtChainId } from "../../core/index.ts";
 import {
-  courtName,
   useCourtParams,
-  useCourtPolicyUri,
   useCourtStake,
   showsFailure,
   useJuror,
   useNativeBalance,
   usePnkBalance,
-  usePolicy,
+  useSendingCourts,
+  useSendLock,
   type ReadSubject,
   type SectionData,
 } from "../../data/index.ts";
@@ -27,6 +26,7 @@ import {
   FailedFigure,
   formatAmountText,
   formatAmountUpTo,
+  InfoCard,
   nativeUnit,
   PageHead,
   PageLink,
@@ -38,7 +38,12 @@ import {
   StrokeIcon,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
+import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
 import { RouterLink } from "./links.tsx";
+import { useStakePress } from "./stakePress.tsx";
+import { useStakeWindow } from "./stakeWindow.tsx";
+import { useUnstakeWindow } from "./unstakeWindow.tsx";
+import { LOCK_IN_FLIGHT } from "./unstakeWindowWords.ts";
 
 export interface CourtsPageProps extends PageProps {
   /** Reports a section that failed to draw, once; injected, so pages import no reporting code. */
@@ -47,8 +52,6 @@ export interface CourtsPageProps extends PageProps {
 
 /** The chains PNK can be bought on through the app. */
 const BUY_PNK_CHAINS: ReadonlySet<CourtChainId> = new Set([1, 100]);
-
-const POLICY_ERROR = "The court policy could not load.";
 
 const STAKED_HELP = "The more you stake, the higher your chances of being drawn as a juror.";
 const LOCKED_HELP = [
@@ -189,19 +192,37 @@ function BandLoading() {
   );
 }
 
+/** What a card's Unstake All can do now: open its window, show its own send, or wait for another one. */
+type UnstakeState = "free" | "sending" | "locked";
+
 /**
  * A court the juror stakes in: its name from its policy (a failed download names it "Court #<id>" with Retry), the
- * juror's stake in it and its reward per coherent vote, each read failing alone; and its link to Join a Court on it.
+ * juror's stake in it and its reward per coherent vote, each read failing alone; its link to Join a Court on it; and
+ * its buttons, Unstake All and Stake, which open the page's windows on it. The card itself never shows a result.
  */
-function JurorCourt({ subject, courtId }: { readonly subject: ReadSubject; readonly courtId: bigint }) {
-  const uri = useCourtPolicyUri(subject, courtId, POLICY_ERROR);
-  const policy = usePolicy(subject, uri.data, POLICY_ERROR);
+function JurorCourt({
+  subject,
+  courtId,
+  unstake,
+  lockNoteId,
+  onUnstake,
+  onStake,
+}: {
+  readonly subject: ReadSubject;
+  readonly courtId: bigint;
+  readonly unstake: UnstakeState;
+  /** The id of the note above the list that says why Unstake All waits, while it shows. */
+  readonly lockNoteId: string | undefined;
+  readonly onUnstake: (courtId: bigint) => void;
+  readonly onStake: (courtId: bigint) => void;
+}) {
+  // A read that failed with nothing loaded names the court by its number; a failed refetch keeps the name it loaded.
+  const { name, failed: failedName } = useCourtLabel(subject, courtId);
   const stake = useCourtStake(subject, courtId, "Stake not loaded");
   const params = useCourtParams(subject, courtId, "Reward not loaded");
-  // A read that failed with nothing loaded; a failed refetch keeps the name it loaded.
-  const failedName = [uri, policy].find(showsFailure);
-  const numberedName = `Court #${courtId.toString()}`;
-  const name = failedName === undefined ? courtName(courtId, policy) : numberedName;
+  const press = useStakePress(subject, () => {
+    onStake(courtId);
+  });
   const unit = nativeUnit(subject.chainId);
   return (
     <CourtCard
@@ -212,7 +233,7 @@ function JurorCourt({ subject, courtId }: { readonly subject: ReadSubject; reado
           to={paths.joinCourt(subject.chainId, courtId)}
           linkAs={RouterLink}
           variant="card"
-          aria-label={`Court Details: ${name ?? numberedName}`}
+          aria-label={`Court Details: ${name ?? numberedCourt(courtId)}`}
         >
           Court Details
         </PageLink>
@@ -233,6 +254,29 @@ function JurorCourt({ subject, courtId }: { readonly subject: ReadSubject; reado
           ),
         },
       ]}
+      actions={
+        // The slot is a two-column grid on a phone: this block takes both columns and lays its buttons out the same
+        // way, so a failed press's line can sit under them at every width.
+        <div className="flex flex-col gap-2 max-sm:col-span-2">
+          <div className="flex gap-2 max-sm:grid max-sm:grid-cols-2">
+            {/* Named by aria-label: the library hides a loading Button's text, and its name with it. */}
+            <Button
+              variant="secondary"
+              text="Unstake All"
+              aria-label="Unstake All"
+              isLoading={unstake === "sending"}
+              isDisabled={unstake === "locked"}
+              aria-describedby={lockNoteId}
+              onPress={() => {
+                // A loading Button still fires its press.
+                if (unstake === "free") onUnstake(courtId);
+              }}
+            />
+            {press.button}
+          </div>
+          {press.failure}
+        </div>
+      }
     />
   );
 }
@@ -259,6 +303,18 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
   const navigate = useNavigate();
   const juror = useJuror(subject, "Your courts could not load.");
   const { chainId, account } = subject;
+  const stakeWindow = useStakeWindow();
+  const unstakeWindow = useUnstakeWindow();
+  const lock = useSendLock(chainId, account);
+  const sending = useSendingCourts(chainId, account);
+  const noteId = useId();
+  // Why every Unstake All waits, once above the list: a request open in the wallet, which the juror answers there (a
+  // send's own included, until the wallet answers it), else a stake send still being processed.
+  const lockNote = lock.notice ?? (sending.length > 0 || lock.disabled ? LOCK_IN_FLIGHT : undefined);
+  const unstakeState = (courtId: bigint): UnstakeState => {
+    if (sending.includes(courtId)) return "sending";
+    return lockNote === undefined ? "free" : "locked";
+  };
 
   const actions = (
     <>
@@ -315,9 +371,21 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
             </Card>
           ) : (
             <Stack gap={4}>
+              {lockNote === undefined ? null : (
+                <div id={noteId}>
+                  <InfoCard>{lockNote}</InfoCard>
+                </div>
+              )}
               {courtIds.map((courtId) => (
                 <SectionBoundary key={courtId.toString()} failure="The court could not be shown." onError={onError}>
-                  <JurorCourt subject={subject} courtId={courtId} />
+                  <JurorCourt
+                    subject={subject}
+                    courtId={courtId}
+                    unstake={unstakeState(courtId)}
+                    lockNoteId={lockNote === undefined ? undefined : noteId}
+                    onUnstake={unstakeWindow.open}
+                    onStake={stakeWindow.open}
+                  />
                 </SectionBoundary>
               ))}
             </Stack>
@@ -337,6 +405,8 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
         <p>Select courts and stake PNK</p>
       </PageHead>
       {body}
+      {stakeWindow.window}
+      {unstakeWindow.window}
     </ScreenPage>
   );
 }

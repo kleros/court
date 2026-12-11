@@ -22,6 +22,7 @@ import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts
 import { describeConnect } from "../../test/shell/connectSuite.tsx";
 import { framedRoutes } from "../../test/shell/framedRoutes.tsx";
 import { stubOfflineFetch } from "../../test/wallet/appKitEnvironment.ts";
+import { TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
 
 const core = vi.hoisted(() => ({
   readJuror: vi.fn(),
@@ -32,15 +33,20 @@ const core = vi.hoisted(() => ({
   loadPolicy: vi.fn(),
   readPnkBalance: vi.fn(),
   getBalance: vi.fn(),
+  readTokens: vi.fn(),
+  readStaking: vi.fn(),
+  sendStake: vi.fn(),
 }));
 const reports = vi.hoisted(() => ({ render: vi.fn(), embedded: vi.fn() }));
 
-vi.mock("../../core/index.ts", async (importOriginal) =>
-  (await import("../../test/courts/coreMocks.ts")).mockedCore(
+vi.mock("../../core/index.ts", async (importOriginal) => ({
+  ...(await import("../../test/courts/coreMocks.ts")).mockedCore(
     await importOriginal<object>(),
     core as unknown as CourtReadMocks,
   ),
-);
+  // The send itself: a test proves a press never reaches it.
+  sendStake: core.sendStake,
+}));
 
 vi.mock("../../shell/sentry.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shell/sentry.ts")>()),
@@ -496,7 +502,6 @@ describe("Join a Court's loading and failure", () => {
     const court = world.chains[1]?.courts.get(1n);
     if (court !== undefined) world.chains[1]?.courts.set(1n, { ...court, uri: changed });
     const asked = lastLevelAsked().length;
-    // The tree is read again every 10 minutes while the page is visible.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000);
     });
@@ -596,11 +601,69 @@ describe("Join a Court's loading and failure", () => {
     expect(policy.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
   });
 
-  it("draws nothing in the Stake places with a wallet", async () => {
-    await openConnected("/1/courts/join?court=1");
-    await waitFor(() => expect(terms()?.textContent).toContain("Min Stake"));
+  it("draws Stake in both places of a long text, each opening the window on the picked court; Back keeps the page", async () => {
+    const scrolls = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    const { view } = await openConnected("/1/courts/join?court=1");
+    await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
+    const shown = terms();
+    for (const index of [0, 1]) {
+      fireEvent.click(page().getAllByRole("button", { name: "Stake" })[index] as HTMLElement);
+      expect(await screen.findByRole("heading", { name: "Stake PNK in Blockchain" })).toBeTruthy();
+      expect(core.readStaking).toHaveBeenLastCalledWith(expect.anything(), 1, TEST_ACCOUNT, 1n);
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(urlOf(view.current())).toBe("/1/courts/join?court=1");
+      expect(fieldText()).toContain("Blockchain");
+      expect(terms()).toBe(shown);
+    }
+    expect(scrolls).not.toHaveBeenCalled();
+    expect(connects()).toHaveLength(0);
+  });
+});
+
+const TOKENS_FAILED = "Your token balances could not load.";
+
+describe("Join a Court's Stake on Gnosis", () => {
+  beforeEach(() => {
+    world.policies.set(policyUri("g1"), loaded({ name: "Gnosis Curation", summary: "x".repeat(1_100) }));
+  });
+
+  it("shows a failed balance read under the pressed place only and opens nothing", async () => {
+    world.chains[100]?.tokens?.delete(TEST_ACCOUNT.toLowerCase());
+    await openConnected("/100/courts/join?court=1", 100);
+    await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
+    const [first, atEnd] = page().getAllByRole("button", { name: "Stake" }) as [HTMLElement, HTMLElement];
+    await waitFor(() => expect(atEnd.querySelector(".invisible")).toBeNull());
+    fireEvent.click(atEnd);
+    await waitFor(() => expect(page().getAllByText(TOKENS_FAILED)).not.toHaveLength(0));
+    const place = atEnd.parentElement as HTMLElement;
+    expect(within(place).getAllByText(TOKENS_FAILED)).toHaveLength(page().getAllByText(TOKENS_FAILED).length);
+    expect(within(first.parentElement as HTMLElement).queryByText(TOKENS_FAILED)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(core.readStaking).not.toHaveBeenCalled();
+  });
+
+  it("goes to Tokens with xPNK and no stPNK, never to the window or a send", async () => {
+    world.chains[100]?.tokens?.set(TEST_ACCOUNT.toLowerCase(), { xPNK: amount("5"), stPNK: 0n });
+    const { view } = await openConnected("/100/courts/join?court=1", 100);
+    await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
+    const stake = page().getAllByRole("button", { name: "Stake" })[0] as HTMLElement;
+    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    fireEvent.click(stake);
     await settle();
-    expect(page().queryByRole("button", { name: /^(?:Stake|Connect Wallet|Connecting)$/ })).toBeNull();
+    expect(view.current()).toMatchObject({ pathname: "/100/tokens", action: "PUSH" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(core.sendStake).not.toHaveBeenCalled();
+  });
+
+  it("opens the window on the picked court with stPNK", async () => {
+    await openConnected("/100/courts/join?court=1", 100);
+    await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
+    const stake = page().getAllByRole("button", { name: "Stake" })[1] as HTMLElement;
+    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    fireEvent.click(stake);
+    expect(await screen.findByRole("heading", { name: "Stake stPNK in Gnosis Curation" })).toBeTruthy();
+    expect(core.readStaking).toHaveBeenCalledWith(expect.anything(), 100, TEST_ACCOUNT, 1n);
   });
 });
 

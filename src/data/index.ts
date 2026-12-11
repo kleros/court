@@ -1,6 +1,6 @@
 // The data layer's public surface: core's sessions for the document and their provider, the storage core keeps its
-// records in, the QueryClient and its provider, the frame's and the Courts pages' reads, the section view of a read, and
-// the chain clock.
+// records in, the QueryClient and its provider, the frame's and the Courts pages' reads, the stake window's reads and
+// sends, the section view of a read, and the chain clock.
 export { createChainClock, type ChainClock } from "./chainClock.ts";
 export {
   courtName,
@@ -22,4 +22,6 @@ export { createQueryClient, QueryProvider, type QueryClient } from "./queryClien
 export { createAppServices, createServices, type Services } from "./services.ts";
 export { ServicesProvider, useServices } from "./ServicesProvider.tsx";
 export { showsFailure, type SectionData } from "./sectionData.ts";
+export * from "./sends/index.ts";
+export { useStakingRead, useTokens, type StakingView } from "./stakingReads.ts";
 export { browserStorage } from "./storage.ts";

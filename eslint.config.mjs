@@ -44,8 +44,8 @@ const CORE_GLOBALS = [
   "frames",
 ];
 
-/** Writing HTML into the page as text, which would run creator HTML: nowhere in shipped code or in the build plugins. */
-const INNER_HTML_MESSAGE = "HTML is never written into the page as text; React draws every element.";
+/** A string parsed as HTML, which would run creator HTML: nowhere in shipped code or in the build plugins. */
+const INNER_HTML_MESSAGE = "No string is parsed as HTML; React draws every element.";
 const INNER_HTML = [
   'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
   'Property[key.name="dangerouslySetInnerHTML"]',
@@ -92,6 +92,9 @@ function importRow(directory, packages, modules, message, depth) {
  * from them, import() expressions with a string source; `paths` cover declarations only; `syntax` entries are
  * no-restricted-syntax selectors. Relative paths and paths from the project root (/src/...) are both matched.
  */
+const STAKE_SENDS_MESSAGE =
+  "Only src/data starts stake sends: press through its useStakeSend and disable the controls with its useSendLock.";
+
 const RESTRICTIONS = {
   coreBarrel: {
     patterns: [
@@ -236,6 +239,34 @@ const RESTRICTIONS = {
     ],
   },
   innerHtml: { syntax: INNER_HTML },
+  // A stake-family send starts only in src/data: its one hook plans from the shown read, sends through a press's own
+  // observer and follows the result, and its lock rule disables the controls. Pages and the shell press through them.
+  // Names are checked on import and export declarations; import() of the barrels stays allowed (coreBarrel,
+  // walletIndex), and yields no name to check.
+  stakeSends: {
+    patterns: [
+      {
+        regex: String.raw`(?:^|/)core/index(?:\.ts)?$`,
+        importNames: [
+          "createStakeSession",
+          "planStake",
+          "planUnstakeAll",
+          "sendStake",
+          "sendUnstakeAll",
+          "stakeInFlight",
+          "watchStakeReceipt",
+        ],
+        caseSensitive: true,
+        message: STAKE_SENDS_MESSAGE,
+      },
+      {
+        regex: String.raw`(?:^|/)wallet/index(?:\.ts)?$`,
+        importNames: ["observeSend"],
+        caseSensitive: true,
+        message: STAKE_SENDS_MESSAGE,
+      },
+    ],
+  },
 };
 
 /** The file of the root error boundary, whose fallback holds the app's one Reload button. */
@@ -400,9 +431,9 @@ function dynamicImportSyntax({ regex, message }) {
  */
 const SCOPES = [
   { files: SHIPPED, lifts: [] },
-  { files: ["src/core/**"], lifts: ["coreBarrel", "addressLiteral"], adds: [CORE_LIBRARIES] },
+  { files: ["src/core/**"], lifts: ["coreBarrel", "addressLiteral", "stakeSends"], adds: [CORE_LIBRARIES] },
   ...directoryScopes("wallet", ["reown", "walletIndex"], walletRow),
-  ...directoryScopes("data", ["dataIndex"], dataRow),
+  ...directoryScopes("data", ["dataIndex", "stakeSends"], dataRow),
   ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
   ...directoryScopes("shell", ["reactRouter"], shellRow),
   ...directoryScopes("ui", ["reactAria"], uiRow),
@@ -431,7 +462,11 @@ const importTable = SCOPES.map(({ files, lifts, adds = [] }) => {
   ];
   const patterns = applied.flatMap((restriction) => restriction.patterns ?? []);
   const paths = applied.flatMap((restriction) => restriction.paths ?? []);
-  const syntax = [...patterns.map(dynamicImportSyntax), ...applied.flatMap((restriction) => restriction.syntax ?? [])];
+  // A pattern limited to some names leaves the module's other names free, so it holds no import() (see stakeSends).
+  const syntax = [
+    ...patterns.filter((pattern) => pattern.importNames === undefined).map(dynamicImportSyntax),
+    ...applied.flatMap((restriction) => restriction.syntax ?? []),
+  ];
   return {
     files,
     ignores: TEST_CODE,

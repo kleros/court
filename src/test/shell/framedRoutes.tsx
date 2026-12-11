@@ -1,7 +1,13 @@
 import { act } from "@testing-library/react";
-import type { ComponentType } from "react";
+import { useState, type ComponentType } from "react";
 import { AppRoutes } from "../../AppRoutes.tsx";
-import { createQueryClient, QueryProvider, type QueryClient } from "../../data/index.ts";
+import {
+  createAppServices,
+  createQueryClient,
+  QueryProvider,
+  ServicesProvider,
+  type QueryClient,
+} from "../../data/index.ts";
 import type { AppRoutingProps } from "../../routing/index.ts";
 import { Frame } from "../../shell/Frame.tsx";
 import { reportEmbeddedWallet } from "../../shell/sentry.ts";
@@ -12,7 +18,8 @@ import { ConnectProvider } from "../../wallet/index.ts";
 
 /**
  * The app's routes inside the frame and the providers App.tsx puts around the frame, for renderRouting: what App
- * renders, on a MemoryRouter and a test wallet. The QueryClient and the routes may be the test's.
+ * renders, on a MemoryRouter and a test wallet, with the app's services over that wallet. The QueryClient and the
+ * routes may be the test's.
  */
 export function framedRoutes(
   queryClient: QueryClient = createQueryClient(),
@@ -20,16 +27,20 @@ export function framedRoutes(
 ): ComponentType<AppRoutingProps> {
   const theme = createThemeStore(window, undefined);
   return function FramedRoutes({ wallet, storage }: AppRoutingProps) {
+    // The boot makes the document's services once; the test makes them once per render of the app.
+    const [services] = useState(() => createAppServices(wallet, storage));
     return (
       <ConnectProvider wallet={wallet} onEmbeddedWallet={reportEmbeddedWallet}>
         <QueryProvider client={queryClient}>
-          <ThemeProvider store={theme}>
-            <ToastHost>
-              <Frame wallet={wallet} storage={storage}>
-                <Routes wallet={wallet} storage={storage} />
-              </Frame>
-            </ToastHost>
-          </ThemeProvider>
+          <ServicesProvider services={services}>
+            <ThemeProvider store={theme}>
+              <ToastHost>
+                <Frame wallet={wallet} storage={storage}>
+                  <Routes wallet={wallet} storage={storage} />
+                </Frame>
+              </ToastHost>
+            </ThemeProvider>
+          </ServicesProvider>
         </QueryProvider>
       </ConnectProvider>
     );

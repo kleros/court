@@ -1,8 +1,11 @@
+import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WagmiProvider } from "wagmi";
 import { rejection } from "../core/testing/vote-fixture.ts";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import { createConnectedTestWallet, createTestWallet } from "../test/wallet/testWallet.ts";
-import { networkSwitch } from "./switchChain.ts";
+import { networkSwitch, useNetworkSwitch } from "./switchChain.ts";
 
 beforeEach(() => {
   stubOfflineFetch();
@@ -83,5 +86,29 @@ describe("a network switch", () => {
     expect(switcher.switching()).toBeNull();
     expect(changes).toHaveBeenCalledTimes(2);
     unsubscribe();
+  });
+});
+
+describe("the screens' network switch", () => {
+  it("is the document's switch: it shows the chain a request waits for, then nothing once it settles", async () => {
+    const wallet = await createConnectedTestWallet();
+    const { result } = renderHook(() => useNetworkSwitch(), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(WagmiProvider, { config: wallet.config, reconnectOnMount: false }, children),
+    });
+    expect(result.current.switching).toBeNull();
+    const held = wallet.holdNext("wallet_switchEthereumChain");
+    let started!: ReturnType<typeof result.current.switchTo>;
+    act(() => {
+      started = result.current.switchTo(100);
+    });
+    expect(result.current.switching).toBe(100);
+    expect(await networkSwitch(wallet.config).switchTo(100)).toEqual({ ok: false, reason: "pending" });
+    held.release();
+    await act(async () => {
+      expect(await started).toEqual({ ok: true });
+    });
+    expect(result.current.switching).toBeNull();
+    expect(wallet.count("wallet_switchEthereumChain")).toBe(1);
   });
 });

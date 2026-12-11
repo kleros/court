@@ -1,13 +1,15 @@
 // The UI library's components, for the folders that take their UI through src/ui, and the app's own components.
-export { Button, Card, DropdownCascader, Modal } from "@kleros/ui-components-library";
+export { AlertMessage, Button, Card, DropdownCascader, Modal } from "@kleros/ui-components-library";
 export {
   EmptyState,
   ErrorState,
   HelpTooltip,
+  InfoCard,
   QueryState,
   shortenAddress,
   Skeleton,
   Stack,
+  StatusBadge,
 } from "@kleros/ui-components-library/kit";
 export { AccountPanel, AccountRow, type AccountPanelProps, type AccountRowProps } from "./AccountPanel/index.ts";
 export {
@@ -18,7 +20,9 @@ export {
   type AmountTextProps,
 } from "./AmountText/index.ts";
 export { BalanceBand, type BalanceBandProps } from "./BalanceBand/index.ts";
+export { BusyLine, type BusyLineProps } from "./BusyLine/index.ts";
 export { ChainMenu, type ChainMenuItem, type ChainMenuProps } from "./ChainMenu/index.ts";
+export { ClosableAlert, type ClosableAlertProps } from "./ClosableAlert/index.ts";
 export { ConnectButton, type ConnectButtonProps } from "./ConnectButton/index.ts";
 export { ConnectPrompt, type ConnectPromptProps } from "./ConnectPrompt/index.ts";
 export { ContractWalletBanner, type ContractWalletBannerProps } from "./ContractWalletBanner/index.ts";
@@ -40,8 +44,24 @@ export { SectionBoundary, type SectionBoundaryProps } from "./SectionBoundary/in
 export { SectionBar, type SectionBarProps } from "./SectionBar/index.ts";
 export { SiteFooter, type SiteFooterProps } from "./SiteFooter/index.ts";
 export { SiteHeader, type SiteHeaderProps } from "./SiteHeader/index.ts";
+export {
+  amountRule,
+  StakeAmountField,
+  TOO_LARGE,
+  type AmountVerdict,
+  type StakeAmountFieldProps,
+} from "./StakeAmountField/index.ts";
+export {
+  StakeWindow,
+  type StakeWindowFigures,
+  type StakeWindowPrimary,
+  type StakeWindowProps,
+} from "./StakeWindow/index.ts";
 export { StrokeIcon, type StrokeIconProps } from "./StrokeIcon/index.ts";
 export { SwitchButtons, type SwitchAnswer, type SwitchButtonsProps } from "./SwitchButtons/index.ts";
 export { TermsBand, type TermsBandProps, type TermsFace } from "./TermsBand/index.ts";
 export { ThemeButton, type ThemeButtonProps } from "./ThemeButton/index.ts";
 export { createToastStore, ToastStack, type Toast, type ToastStackProps, type ToastStore } from "./ToastStack/index.ts";
+export { TxLink, type TxLinkProps } from "./TxLink/index.ts";
+export { UnstakeWindow, type UnstakeWindowActions, type UnstakeWindowProps } from "./UnstakeWindow/index.ts";
+export { WindowHead, type WindowHeadProps } from "./WindowHead/index.ts";

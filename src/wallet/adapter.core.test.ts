@@ -125,9 +125,11 @@ describe("a stake send through the adapter", () => {
     const settled: SettledRequest[] = [];
     core.onSettled((request) => settled.push(request));
     const held = wallet.holdNext("eth_sendTransaction");
+    // The request reached the wallet, so the result carries the queue end of the send's fresh read.
     expect(await sendStake(session, reads.config, core, await stakePlan(reads))).toEqual({
       ok: false,
       error: "wallet-timeout",
+      queueEnd: 1090n,
     });
     expect(core.hasOpenRequest(1, JUROR)).toBe(true);
     held.release();

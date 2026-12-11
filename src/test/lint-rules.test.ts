@@ -238,7 +238,7 @@ const CASES: readonly RuleCase[] = [
     allowedAt: ["src/safe-content/links/TextLink.tsx"],
   },
   {
-    name: "no shipped file writes HTML into the page as text, safe content included",
+    name: "no shipped file parses a string as HTML, safe content included",
     fixture: "inner-html",
     reports: [
       "no-restricted-syntax",
@@ -271,6 +271,13 @@ const CASES: readonly RuleCase[] = [
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"],
     at: "src/pages/courts/Courts.tsx",
     allowedAt: [NO_ROW],
+  },
+  {
+    name: "only src/data starts stake sends: core's send parts and a press's observer are its own",
+    fixture: "stake-sends",
+    reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports"],
+    at: "src/pages/courts/CourtsPage.tsx",
+    allowedAt: ["src/data/sends/useStakeSend.ts"],
   },
   {
     name: "no value is typed any",
@@ -552,7 +559,7 @@ describe("lint rules of the import table", () => {
     ).toEqual(["no-restricted-syntax"]);
   });
 
-  it("holds the build plugins to the same rule on writing HTML, but not their tests", async () => {
+  it("holds the build plugins to the same rule on parsing a string as HTML, but not their tests", async () => {
     const fail = fixtureText("inner-html.fail.ts");
     expect(await reportedFor(fail, "vite-plugins/headers.ts")).toEqual([
       "no-restricted-syntax",

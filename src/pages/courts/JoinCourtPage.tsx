@@ -30,7 +30,10 @@ import {
   TermsBand,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
+import { numberedCourt } from "./courtLabel.ts";
 import { PolicyLink, RouterLink, usePolicyNavigate } from "./links.tsx";
+import { useStakePress } from "./stakePress.tsx";
+import { useStakeWindow } from "./stakeWindow.tsx";
 
 export interface JoinCourtPageProps extends RoutedProps {
   /** Reports a section that failed to draw, once; injected, so pages import no reporting code. */
@@ -107,24 +110,37 @@ function pickerItems(
   return [item(GENERAL_COURT)];
 }
 
+/** Stake with a wallet: opens the page's stake window on the picked court (on Gnosis once the tokens say so). */
+function StakeControl({ onStake }: { readonly onStake: () => void }) {
+  const press = useStakePress(useSubject(), onStake);
+  return (
+    <Stack gap={2}>
+      {press.button}
+      {press.failure}
+    </Stack>
+  );
+}
+
 /**
- * A Stake place: Connect Wallet without a wallet; with one, the stake form's button goes here once it exists. The one
- * at the end of a long text closes the card under a hairline, at the text's left edge.
+ * A Stake place: Connect Wallet without a wallet, Stake with one. The one at the end of a long text closes the card
+ * under a hairline, at the text's left edge.
  */
-function StakePlace({ atEnd = false }: { readonly atEnd?: boolean }) {
+function StakePlace({ atEnd = false, onStake }: { readonly atEnd?: boolean; readonly onStake: () => void }) {
   const wallet = useWallet();
   const connect = useConnect();
-  const { chainId } = useSubject();
-  if (wallet.kind === "connected") return null;
-  const button = (
-    <ConnectButton busy={connect.busy} isDisabled={connect.disabled} onPress={() => connect.press(chainId)} />
-  );
+  const subject = useSubject();
+  const control =
+    wallet.kind === "connected" ? (
+      <StakeControl onStake={onStake} />
+    ) : (
+      <ConnectButton busy={connect.busy} isDisabled={connect.disabled} onPress={() => connect.press(subject.chainId)} />
+    );
   return atEnd ? (
     <div className="border-klerosUIComponentsStroke border-t px-4 py-4 sm:px-6">
-      <div className="xl:ml-16">{button}</div>
+      <div className="xl:ml-16">{control}</div>
     </div>
   ) : (
-    <div className="px-4 py-4 sm:px-6">{button}</div>
+    <div className="px-4 py-4 sm:px-6">{control}</div>
   );
 }
 
@@ -150,6 +166,7 @@ function PickedCourt({
   openedAt,
   above,
   links,
+  onStake,
 }: {
   readonly subject: ReadSubject;
   readonly courtId: bigint;
@@ -160,8 +177,13 @@ function PickedCourt({
   /** The courts above it, the General Court first, with their names (none for one still loading). */
   readonly above: ComponentProps<typeof TermsBand>["partOf"];
   readonly links: TextLinks;
+  /** Opens the page's stake window on a court. */
+  readonly onStake: (courtId: bigint) => void;
 }) {
   const params = useCourtParams(subject, courtId, "The court terms could not load.");
+  const stake = () => {
+    onStake(courtId);
+  };
   const policy = usePolicy(subject, policyUri, POLICY_ERROR, openedAt);
   const token = stakeTokenId(subject.chainId);
   const unit = nativeUnit(subject.chainId);
@@ -206,7 +228,7 @@ function PickedCourt({
               ]}
               partOf={above}
             />
-            <StakePlace />
+            <StakePlace onStake={stake} />
           </>
         )}
       </QueryState>
@@ -214,7 +236,7 @@ function PickedCourt({
         <PolicySection icon="skills" title="Required Skills" texts={[{ id: "skills", text: skills }]} {...links} />
       )}
       <PolicyText policy={policy} texts={texts} links={links} />
-      {long && params.data !== undefined && <StakePlace atEnd />}
+      {long && params.data !== undefined && <StakePlace atEnd onStake={stake} />}
     </>
   );
 }
@@ -271,6 +293,7 @@ function TermsLoading() {
  */
 export function JoinCourtPage({ chainLabel, courtId, selectCourt, onError }: Readonly<JoinCourtPageProps>) {
   const subject = useSubject();
+  const stakeWindow = useStakeWindow();
   const onNavigate = usePolicyNavigate();
   const links: TextLinks = { onNavigate, LeavingLink: PolicyLink, onError };
   // A policy the tree walk downloads gets its one automatic retry inside that download; one that failed since the page
@@ -316,7 +339,7 @@ export function JoinCourtPage({ chainLabel, courtId, selectCourt, onError }: Rea
       {({ children }) => (
         <DropdownCascader
           label="Court"
-          items={pickerItems(children, (id) => nameOf(id) ?? `Court #${id.toString()}`)}
+          items={pickerItems(children, (id) => nameOf(id) ?? numberedCourt(id))}
           // The field shows only with the whole tree, so the court is picked by then.
           selectedKey={(picked ?? GENERAL_COURT).toString()}
           callback={(item) => {
@@ -340,6 +363,7 @@ export function JoinCourtPage({ chainLabel, courtId, selectCourt, onError }: Rea
         openedAt={openedAt}
         above={pathAbove(knownPlaces.parent, picked).map((id) => ({ id: id.toString(), name: nameOf(id) }))}
         links={links}
+        onStake={stakeWindow.open}
       />
     );
   else if (!tree.isError)
@@ -368,6 +392,7 @@ export function JoinCourtPage({ chainLabel, courtId, selectCourt, onError }: Rea
       >
         <p>Select a court and stake PNK</p>
       </PageHead>
+      {stakeWindow.window}
     </ScreenPage>
   );
 }

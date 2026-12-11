@@ -9,7 +9,9 @@ export type QueryKind =
   | "policy-uri"
   | "court-tree"
   | "court-tree-levels"
-  | "policy";
+  | "policy"
+  | "staking"
+  | "tokens";
 
 /** A key part: chain ids and indices as numbers, case numbers and amounts as decimal strings. */
 type KeyPart = string | number;

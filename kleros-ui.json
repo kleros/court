@@ -498,6 +498,110 @@
       ],
       "importPath": "./ui/FailedFigure",
       "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "TxLink",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "tx hash",
+        "transaction link",
+        "explorer",
+        "etherscan link"
+      ],
+      "importPath": "./ui/TxLink",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "StakeAmountField",
+      "status": "local",
+      "kind": "form",
+      "intent": [
+        "stake amount",
+        "unstake amount",
+        "signed pnk change",
+        "token amount text field"
+      ],
+      "importPath": "./ui/StakeAmountField",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "StakeWindow",
+      "status": "local",
+      "kind": "form",
+      "intent": [
+        "stake window",
+        "stake form",
+        "set stake",
+        "unstake"
+      ],
+      "importPath": "./ui/StakeWindow",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "WindowHead",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "window head",
+        "dialog title",
+        "modal header",
+        "close button"
+      ],
+      "importPath": "./ui/WindowHead",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ClosableAlert",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "closable alert",
+        "dismissible alert",
+        "alert with close button",
+        "send result",
+        "tip"
+      ],
+      "importPath": "./ui/ClosableAlert",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "UnstakeWindow",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "unstake all",
+        "unstake confirm",
+        "confirm window",
+        "leave court"
+      ],
+      "importPath": "./ui/UnstakeWindow",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ButtonLabel",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "button label",
+        "wrapping button label",
+        "long button text"
+      ],
+      "importPath": "./ui/ButtonLabel",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "BusyLine",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "busy line",
+        "updating text",
+        "spinner with text",
+        "loading line"
+      ],
+      "importPath": "./ui/BusyLine",
+      "createdWith": "3.11.0-beta.1"
     }
   ]
 }

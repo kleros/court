@@ -1,6 +1,7 @@
 import { cn } from "@kleros/ui-components-library/kit";
 
-/** The drawings, each on a 24 px grid but the help mark (16) and the back chevron (12), drawn with a heavier line. */
+/** The drawings, each on a 24 px grid but the help, close and info marks (16) and the back chevron (12), drawn with a
+ * heavier line. */
 const ICONS = {
   scales: { box: 24, d: "M12 3v18M7 21h10M4 7h16M5.5 7l-3 7a3 3 0 0 0 6 0zM18.5 7l-3 7a3 3 0 0 0 6 0z" },
   wallet: { box: 24, d: "M17.5 8.5v-3H6a2 2 0 0 0 0 4h13.5v10H6a2 2 0 0 1-2-2v-10M15.5 14.5h1" },
@@ -16,6 +17,8 @@ const ICONS = {
     d: "M8 1.4a6.6 6.6 0 1 0 0 13.2a6.6 6.6 0 1 0 0-13.2M6.1 6.4a1.9 1.9 0 1 1 2.8 1.7c-.6.3-.9.7-.9 1.3v.3M8 11.3v.4",
   },
   back: { box: 12, d: "M7.5 2.5L4 6l3.5 3.5" },
+  close: { box: 16, d: "M4 4l8 8M12 4l-8 8" },
+  info: { box: 16, d: "M8 1.4a6.6 6.6 0 1 0 0 13.2a6.6 6.6 0 1 0 0-13.2M8 7.3v3.9M8 4.8v.3" },
 } as const;
 
 export interface StrokeIconProps {

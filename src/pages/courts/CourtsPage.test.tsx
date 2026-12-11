@@ -1,8 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stakingRead } from "../../core/testing/staking-fixture.ts";
 import {
   amount,
+  gnosisTokens,
   installCourtWorld,
   loaded,
   openConnected,
@@ -17,6 +19,7 @@ import {
 import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
 import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
 import { describeConnect } from "../../test/shell/connectSuite.tsx";
+import { hideLoadingText, textHidden, withText } from "../../test/ui/loadingButtons.ts";
 import { stubOfflineFetch } from "../../test/wallet/appKitEnvironment.ts";
 import { TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
 
@@ -29,15 +32,20 @@ const core = vi.hoisted(() => ({
   loadPolicy: vi.fn(),
   readPnkBalance: vi.fn(),
   getBalance: vi.fn(),
+  readTokens: vi.fn(),
+  readStaking: vi.fn(),
+  sendStake: vi.fn(),
 }));
 const reports = vi.hoisted(() => ({ render: vi.fn(), embedded: vi.fn() }));
 
-vi.mock("../../core/index.ts", async (importOriginal) =>
-  (await import("../../test/courts/coreMocks.ts")).mockedCore(
+vi.mock("../../core/index.ts", async (importOriginal) => ({
+  ...(await import("../../test/courts/coreMocks.ts")).mockedCore(
     await importOriginal<object>(),
     core as unknown as CourtReadMocks,
   ),
-);
+  // The send itself: a test proves a press never reaches it.
+  sendStake: core.sendStake,
+}));
 
 vi.mock("../../shell/sentry.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shell/sentry.ts")>()),
@@ -418,10 +426,13 @@ describe("the Courts page with a juror", () => {
     await waitFor(() => expect(cards().map((card) => card.textContent)).toEqual(["Invalid Court Data", "Court #2"]));
   });
 
-  it("draws no Stake or Unstake All control", async () => {
+  it("draws Unstake All and Stake on each card beside its Court Details link", async () => {
     await openConnected("/1/courts");
     await waitFor(() => expect(cards()).toHaveLength(2));
-    expect(page().queryByRole("button", { name: /^(?:Stake|Unstake All)$/ })).toBeNull();
+    expect(page().getAllByRole("button", { name: "Unstake All" })).toHaveLength(2);
+    expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2);
+    expect(page().getByRole("link", { name: "Court Details: Token Listing" })).toBeTruthy();
+    expect(page().getByRole("link", { name: "Court Details: Corte General en Español" })).toBeTruthy();
   });
 
   it("shows another account's stake change within 60 s while the page is visible", async () => {
@@ -555,5 +566,139 @@ describe("the Courts page under the switch dialog", () => {
     await waitFor(() => expect(cards().map((card) => card.textContent)).toEqual(["Gnosis Curation", "Gnosis General"]));
     expect(band().textContent).toContain("stPNK");
     expect(page().getByText("Gnosis Chain")).toBeTruthy();
+  });
+});
+
+/** A card's Stake, by the card's court name; the page's cards in slot order. */
+async function stakeOn(name: string) {
+  await waitFor(() => expect(cards().map((card) => card.textContent)).toContain(name));
+  const index = cards().findIndex((card) => card.textContent === name);
+  return page().getAllByRole("button", { name: "Stake" })[index] as HTMLElement;
+}
+
+const TOKENS_FAILED = "Your token balances could not load.";
+
+describe("a card's Stake", () => {
+  it("opens the stake window on the card's court on Gnosis when the account holds stPNK", async () => {
+    await openConnected("/100/courts", 100);
+    fireEvent.click(await stakeOn("Gnosis General"));
+    expect(await screen.findByRole("heading", { name: "Stake stPNK in Gnosis General" })).toBeTruthy();
+    expect(core.readTokens).toHaveBeenCalledWith(expect.anything(), 100, TEST_ACCOUNT);
+    expect(core.readStaking).toHaveBeenCalledWith(expect.anything(), 100, TEST_ACCOUNT, 0n);
+  });
+
+  it("opens the window on stPNK while the account's availability is negative", async () => {
+    core.readTokens.mockResolvedValue({
+      ok: true,
+      read: gnosisTokens(TEST_ACCOUNT, { xPNK: 0n, stPNK: amount("100") }, { stakedTokens: amount("1500") }),
+    });
+    await openConnected("/100/courts", 100);
+    fireEvent.click(await stakeOn("Gnosis Curation"));
+    expect(await screen.findByRole("heading", { name: "Stake stPNK in Gnosis Curation" })).toBeTruthy();
+  });
+
+  it.each([
+    ["xPNK and no stPNK", { xPNK: amount("5"), stPNK: 0n }],
+    ["no PNK at all", { xPNK: 0n, stPNK: 0n }],
+  ])("goes to Tokens with %s, never to the window or a send", async (_case, balances) => {
+    world.chains[100]?.tokens?.set(ME, balances);
+    const { view } = await openConnected("/100/courts", 100);
+    const stake = await stakeOn("Gnosis Curation");
+    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    fireEvent.click(stake);
+    await settle();
+    expect(view.current()).toMatchObject({ pathname: "/100/tokens", action: "PUSH" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(core.readStaking).not.toHaveBeenCalled();
+    expect(core.sendStake).not.toHaveBeenCalled();
+  });
+
+  it("shows Stake busy while the balances load, and a press then opens nothing, before or after they load", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    core.readTokens.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { view } = await openConnected("/100/courts", 100);
+    const stake = await stakeOn("Gnosis Curation");
+    expect(stake.querySelector(".invisible")).not.toBeNull();
+    fireEvent.click(stake);
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => {
+      answer({ ok: true, read: gnosisTokens(TEST_ACCOUNT, { xPNK: 0n, stPNK: amount("1000") }) });
+    });
+    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(view.current().pathname).toBe("/100/courts");
+  });
+
+  it("keeps each Stake's name while the balances load, when the library hides its text", async () => {
+    core.readTokens.mockImplementation(() => new Promise(() => undefined));
+    const rule = hideLoadingText();
+    try {
+      await openConnected("/100/courts", 100);
+      await waitFor(() =>
+        expect(cards().map((card) => card.textContent)).toEqual(["Gnosis Curation", "Gnosis General"]),
+      );
+      const loading = withText(page().getAllByRole("button"), "Stake");
+      expect(loading).toHaveLength(2);
+      for (const button of loading) expect(textHidden(button)).toBe(true);
+      const named = page().getAllByRole("button", { name: "Stake" });
+      expect(named).toHaveLength(2);
+      expect(named[0]).toBe(loading[0]);
+      expect(named[1]).toBe(loading[1]);
+    } finally {
+      rule.remove();
+    }
+  });
+
+  it("shows a failed balance read under the pressed card only, opens nothing, and reads again on Retry", async () => {
+    world.chains[100]?.tokens?.delete(ME);
+    await openConnected("/100/courts", 100);
+    const stake = await stakeOn("Gnosis General");
+    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    expect(page().queryByText(TOKENS_FAILED)).toBeNull();
+    fireEvent.click(stake);
+    await waitFor(() => expect(page().getAllByText(TOKENS_FAILED)).not.toHaveLength(0));
+    const actions = stake.parentElement?.parentElement as HTMLElement;
+    expect(within(actions).getAllByText(TOKENS_FAILED)).toHaveLength(page().getAllByText(TOKENS_FAILED).length);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(core.readStaking).not.toHaveBeenCalled();
+    world.chains[100]?.tokens?.set(ME, { xPNK: 0n, stPNK: amount("1000") });
+    fireEvent.click(within(actions).getByRole("button", { name: "Retry token balances" }));
+    await waitFor(() => expect(page().queryByText(TOKENS_FAILED)).toBeNull());
+    fireEvent.click(stake);
+    expect(await screen.findByRole("heading", { name: "Stake stPNK in Gnosis General" })).toBeTruthy();
+  });
+
+  it("opens the window with no token read on Ethereum", async () => {
+    await openConnected("/1/courts");
+    fireEvent.click(await stakeOn("Token Listing"));
+    expect(await screen.findByRole("heading", { name: "Stake PNK in Token Listing" })).toBeTruthy();
+    expect(core.readStaking).toHaveBeenCalledWith(expect.anything(), 1, TEST_ACCOUNT, 3n);
+    expect(core.readTokens).not.toHaveBeenCalled();
+  });
+
+  it("opens the window with no token read on Chiado, where no balance and no stake block an increase", async () => {
+    core.readStaking.mockResolvedValue({
+      ok: true,
+      read: { ...stakingRead({ balance: 0n, applied: [], courts: [1n] }), chainId: 10200, account: TEST_ACCOUNT },
+    });
+    await openConnected("/10200/courts", 10200);
+    fireEvent.click(await stakeOn("Gnosis Curation"));
+    const window = within(await screen.findByRole("dialog"));
+    const field = await window.findByRole<HTMLInputElement>("textbox", { name: "stPNK" });
+    fireEvent.change(field, { target: { value: "1000" } });
+    expect(await window.findByText("Your stPNK balance is too low for this stake.")).toBeTruthy();
+    const stake = window.getByRole("button", { name: "Stake" });
+    expect(stake.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(stake);
+    await settle();
+    expect(core.sendStake).not.toHaveBeenCalled();
+    expect(core.readTokens).not.toHaveBeenCalled();
   });
 });

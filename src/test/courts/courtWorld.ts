@@ -1,6 +1,6 @@
 import { parseEther } from "viem";
 import { vi, type Mock } from "vitest";
-import type { CourtParams, Juror, PolicyLoad } from "../../core/index.ts";
+import type { CourtParams, GnosisTokens, Juror, PolicyLoad } from "../../core/index.ts";
 import { createQueryClient, type QueryClient } from "../../data/index.ts";
 import { queryKey } from "../../data/queryKeys.ts";
 import { renderRouting, settle } from "../routing/renderRouting.tsx";
@@ -36,6 +36,8 @@ export interface WorldChain {
   readonly stakes: Map<string, bigint>;
   readonly pnk: Map<string, bigint>;
   readonly native: Map<string, bigint>;
+  /** The Stake press's token read on Gnosis, by lowercased account. */
+  readonly tokens?: Map<string, GnosisTokens["balances"]>;
 }
 
 export interface CourtWorld {
@@ -58,6 +60,26 @@ export function params(overrides: Partial<CourtParams> = {}): CourtParams {
 }
 
 export const loaded = (policy: Record<string, unknown>): PolicyLoad => ({ policy, problems: [] });
+
+/** A Gnosis token read with these balances; the figures the Stake press does not use are 0 unless given. */
+export function gnosisTokens(
+  account: string,
+  balances: GnosisTokens["balances"],
+  more: Partial<GnosisTokens> = {},
+): GnosisTokens {
+  return {
+    chainId: 100,
+    account: account as `0x${string}`,
+    blockNumber: 1n,
+    balances,
+    allowance: 0n,
+    stakedTokens: 0n,
+    lockedTokens: 0n,
+    lockInsolventTransfers: true,
+    convertAvailable: 0n,
+    ...more,
+  };
+}
 
 const fail = () => Promise.reject(new Error(SENTINEL));
 
@@ -89,6 +111,16 @@ export function installCourtWorld(mocks: CourtReadMocks, world: () => CourtWorld
     answer(chain(chainId)?.pnk.get(account.toLowerCase())),
   );
   mocks.getBalance.mockImplementation((chainId, account) => answer(chain(chainId)?.native.get(account.toLowerCase())));
+  mocks.readTokens.mockImplementation((_config, chainId, account) => {
+    const balances = chain(chainId as number)?.tokens?.get(String(account).toLowerCase());
+    return Promise.resolve(
+      chainId === 100 && balances !== undefined
+        ? { ok: true, read: gnosisTokens(String(account), balances) }
+        : { ok: false, error: "read-failed", cause: new Error(SENTINEL) },
+    );
+  });
+  // The stake window's own read is each test's: none by default.
+  mocks.readStaking.mockResolvedValue({ ok: false, error: "read-failed", cause: new Error(SENTINEL) });
 }
 
 const ME = TEST_ACCOUNT.toLowerCase();
@@ -138,6 +170,7 @@ export function standardWorld(): CourtWorld {
     ]),
     pnk: new Map([[ME, amount("1000")]]),
     native: new Map([[ME, amount("1.23455")]]),
+    tokens: new Map([[ME, { xPNK: 0n, stPNK: amount("1000") }]]),
   };
   return {
     chains: { 1: mainnet, 100: gnosis, 10200: gnosis, 11155111: mainnet },
