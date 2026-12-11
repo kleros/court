@@ -10,13 +10,13 @@ export type AmountVerdict =
 const MAX_DECIMALS = 18;
 const WEI_PER_TOKEN = 10n ** 18n;
 /** ".", "5.", ".5", with an optional "-". */
-const PARTIAL = /^-?(\.|[0-9]+\.|\.[0-9]+)$/;
+const PARTIAL = /^-?(\.|\d+\.|\.\d+)$/;
 /** An optional "-", ASCII digits, optionally one "." and digits. */
-const ACCEPT = /^-?[0-9]+(\.[0-9]+)?$/;
+const ACCEPT = /^-?\d+(\.\d+)?$/;
 /** A 0 followed by a digit at the start. */
-const LEADING_ZERO = /^-?0[0-9]/;
+const LEADING_ZERO = /^-?0\d/;
 /** 1 to 999, ".", exactly three digits: a "." that may have been meant to group thousands. */
-const AMBIGUOUS = /^-?0*[1-9][0-9]{0,2}\.[0-9]{3}$/;
+const AMBIGUOUS = /^-?0*[1-9]\d{0,2}\.\d{3}$/;
 
 const COMMA = 'Don\'t use ",". Type 1.5 for one and a half, 1500 for one thousand five hundred.';
 const SPACE = "Type the amount without spaces, as in 1500.5.";
@@ -29,10 +29,20 @@ export const TOO_LARGE = "That amount is too large.";
 
 const blocked = (message?: string): AmountVerdict => ({ ok: false, ...(message === undefined ? {} : { message }) });
 
+/**
+ * `digits` without its trailing zeros ("1500" -> "15"). A walk back rather than a regular expression, which would
+ * backtrack quadratically on a long run of zeros followed by another digit.
+ */
+function withoutTrailingZeros(digits: string): string {
+  let end = digits.length;
+  while (end > 0 && digits.charAt(end - 1) === "0") end -= 1;
+  return digits.slice(0, end);
+}
+
 /** An amount in wei as plain decimal text: no grouping, no trailing zeros, "-" for a negative ("-1.5", "0"). */
 function plainAmount(wei: bigint): string {
   const size = wei < 0n ? -wei : wei;
-  const decimals = (size % WEI_PER_TOKEN).toString().padStart(MAX_DECIMALS, "0").replace(/0+$/, "");
+  const decimals = withoutTrailingZeros((size % WEI_PER_TOKEN).toString().padStart(MAX_DECIMALS, "0"));
   return `${wei < 0n ? "-" : ""}${(size / WEI_PER_TOKEN).toString()}${decimals === "" ? "" : `.${decimals}`}`;
 }
 
@@ -48,10 +58,10 @@ function plainText(text: string): string {
  * the fixed message, because "delete the 0" would turn a meant 0.5 into 5.
  */
 function leadingZeroMessage(raw: string, unit: string): string {
-  const digits = /^(-?)0([0-9]+)$/.exec(raw);
+  const digits = /^(-?)0(\d+)$/.exec(raw);
   if (digits !== null) {
     const [, sign = "", rest = ""] = digits;
-    const decimals = rest.replace(/0+$/, "");
+    const decimals = withoutTrailingZeros(rest);
     const asDecimals = `${sign}0.${decimals}`;
     const asWhole = `${sign}${rest.replace(/^0+/, "")}`;
     if (decimals.length <= MAX_DECIMALS && parsePnkAmount(asWhole).ok)
