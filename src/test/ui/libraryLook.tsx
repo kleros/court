@@ -59,7 +59,9 @@ function readColour(name: string): Colour | null {
 }
 
 const coloursOf = (element: Element) => [...element.classList].flatMap((name) => readColour(name) ?? []);
-const names = (colours: readonly Colour[]) => colours.map((colour) => colour.name).sort();
+/** Code-unit order, the default sort's, without a locale: the lists are compared exactly. */
+const byCodeUnit = (a: string, b: string) => Number(a > b) - Number(a < b);
+const names = (colours: readonly Colour[]) => colours.map((colour) => colour.name).sort(byCodeUnit);
 
 /** Words in the Warning or Error colour. */
 const isToneText = (colour: Colour) => colour.utility === "text" && /^(?:Warning|Error)$/.test(colour.token ?? "");
@@ -204,7 +206,7 @@ export const ringClasses = (control: Element) =>
         return RING.test(utility) && (node === control || appliesInside(variants));
       }),
     )
-    .sort();
+    .sort(byCodeUnit);
 
 /**
  * `words` are in a warning note as the library ships it: the kit InfoCard's warning box, nothing on them, around them

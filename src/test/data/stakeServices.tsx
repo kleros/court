@@ -33,14 +33,14 @@ export const mined = (logs: unknown[] = [], status = "0x1"): ReceiptAnswer => ({
 
 export const txHash = (n: number): Hex => `0x${n.toString(16).padStart(64, "0")}`;
 
-/** `timing`: core's waits; the default polls every 1 s (fires by itself) and gives up confirming after 20 s. */
+/** Core's waits unless a test sets its own: a poll every 1 s (fires by itself), giving up confirming after 20 s. */
+const DEFAULT_TIMING = { confirmTimeoutMs: 20_000, pollIntervalMs: 1_000 };
+
+/** `timing`: core's waits, DEFAULT_TIMING when left out. */
 export function stakeServices(
   spec: StakingSpec,
   answers: CoreWalletAnswers = {},
-  timing: { readonly confirmTimeoutMs: number; readonly pollIntervalMs: number } = {
-    confirmTimeoutMs: 20_000,
-    pollIntervalMs: 1_000,
-  },
+  timing: { readonly confirmTimeoutMs: number; readonly pollIntervalMs: number } = DEFAULT_TIMING,
 ) {
   const chain = stakingChain(spec);
   const receipts = new Map<string, ReceiptAnswer>();
