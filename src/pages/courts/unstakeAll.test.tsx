@@ -575,6 +575,8 @@ describe("Unstake All on a court card", () => {
     const waiting = screen.getByText("A request is still open in your wallet. Answer or reject it there.");
     expect(other.getAttribute("aria-describedby")).toBe(waiting.closest("[id]")?.id);
     expect(screen.queryByText(/still being processed/)).toBeNull();
+    for (const button of screen.getAllByRole("button", { name: "Stake" }))
+      expect(button.hasAttribute("disabled")).toBe(false);
     await user.click(own);
     expect(dialog()).toBeNull();
     // The wallet answered; the node holds its answer to the receipt read.
@@ -584,6 +586,8 @@ describe("Unstake All on a court card", () => {
     const note = await screen.findByText(
       "Your last stake change is still being processed. Unstake All is available again once it finishes.",
     );
+    // Still busy while the receipt is awaited: the card's own send has no result yet.
+    expect(unstakeButtons()[0]?.querySelector(".button-text")?.className).toContain("invisible");
     expect(other.getAttribute("aria-describedby")).toBe(note.closest("[id]")?.id);
     expect(screen.queryByText("A request is still open in your wallet. Answer or reject it there.")).toBeNull();
     exitMined(t, COURT);
@@ -745,6 +749,114 @@ describe("the Courts page while a wallet request is open", () => {
     await nextFrame();
     await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+  });
+});
+
+describe("the cards' Unstake All while a stake window's send runs", () => {
+  const OPEN_REQUEST = "A request is still open in your wallet. Answer or reject it there.";
+  const IN_FLIGHT = "Your last stake change is still being processed. Unstake All is available again once it finishes.";
+
+  /** A 1,000 PNK increase: the change the window sends unless a test types another. */
+  const INCREASE = { typed: "1000", press: "Stake 1,000 PNK" };
+
+  /** From card `index`'s Stake: the window sends the typed change, and the juror closes it during the send. */
+  async function stakeAndClose(
+    user: ReturnType<typeof userEvent.setup>,
+    t: ReturnType<typeof stakeServices>,
+    index: number,
+    change: { readonly typed: string; readonly press: string } = INCREASE,
+  ) {
+    await waitFor(() => {
+      expect(unstakeButtons()).toHaveLength(2);
+    });
+    await user.click(screen.getAllByRole("button", { name: "Stake" })[index] as HTMLElement);
+    const window = within(await screen.findByRole("dialog"));
+    const field = await window.findByRole("textbox", { name: /PNK$/ });
+    await user.clear(field);
+    await user.type(field, change.typed);
+    const press = await window.findByRole("button", { name: change.press });
+    await waitFor(() => {
+      expect(press.hasAttribute("disabled")).toBe(false);
+    });
+    await user.click(press);
+    await waitFor(() => {
+      expect(t.log).toContain("sendTransaction");
+    });
+    await user.keyboard("{Escape}");
+    expect(dialog()).toBeNull();
+  }
+
+  /** The library hides a loading Button's text: the look of a card's Unstake All busy with its own send. */
+  const busy = (button: HTMLElement) => button.querySelector(".button-text")?.className.includes("invisible") === true;
+
+  /** Every card's Unstake All disabled and not busy, each described by `words` once above the list; every Stake usable. */
+  function expectEveryUnstakeAllLocked(words: string) {
+    expect(screen.getAllByText(words)).toHaveLength(1);
+    const noteId = screen.getByText(words).closest("[id]")?.id;
+    const buttons = unstakeButtons();
+    expect(buttons).toHaveLength(2);
+    buttons.forEach((button, card) => {
+      expect(busy(button), `card ${String(card + 1)}'s Unstake All busy`).toBe(false);
+      expect(button.hasAttribute("disabled"), `card ${String(card + 1)}'s Unstake All disabled`).toBe(true);
+      expect(button.getAttribute("aria-describedby")).toBe(noteId);
+    });
+    for (const button of screen.getAllByRole("button", { name: "Stake" }))
+      expect(button.hasAttribute("disabled")).toBe(false);
+  }
+
+  it.each([
+    ["an increase", INCREASE],
+    // Leaving the court through the window sends 0, as Unstake All does: still a stake window's send.
+    ["a decrease of the whole stake", { typed: "-5000", press: "Unstake 5,000 PNK" }],
+  ])("disables the sending card's Unstake All like every other card while the wallet holds %s", async (_, change) => {
+    const { t, send } = setup();
+    const user = userEvent.setup();
+    await stakeAndClose(user, t, 0, change);
+    expectEveryUnstakeAllLocked(OPEN_REQUEST);
+    expect(screen.queryByText(IN_FLIGHT)).toBeNull();
+    send.answer.reject(rejection());
+    await waitFor(() => {
+      expect(screen.queryByText(OPEN_REQUEST)).toBeNull();
+    });
+    for (const button of unstakeButtons()) expect(button.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("keeps the sending card's Unstake All disabled like every other card after the wallet answered, until the result", async () => {
+    const { t, send } = setup();
+    const user = userEvent.setup();
+    await stakeAndClose(user, t, 0);
+    // The wallet answered; the node holds its answer to the receipt read.
+    const receipt = holdAnswer();
+    t.receipts.set(txHash(4), receipt.promise);
+    send.answer.resolve(txHash(4));
+    await screen.findByText(IN_FLIGHT);
+    expect(screen.queryByText(OPEN_REQUEST)).toBeNull();
+    expectEveryUnstakeAllLocked(IN_FLIGHT);
+    receipt.resolve(mined([stakeSetLog(KL, JUROR, COURT, 6_000n * E18, 8_000n * E18)]));
+    await waitFor(() => {
+      expect(screen.queryByText(IN_FLIGHT)).toBeNull();
+    });
+    for (const button of unstakeButtons()) expect(button.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("keeps every Unstake All waiting under the in-flight note once while a stake send for one card runs", async () => {
+    const { t, send } = setup();
+    const user = userEvent.setup();
+    await stakeAndClose(user, t, 1);
+    const receipt = holdAnswer();
+    t.receipts.set(txHash(5), receipt.promise);
+    send.answer.resolve(txHash(5));
+    await screen.findByText(IN_FLIGHT);
+    expectEveryUnstakeAllLocked(IN_FLIGHT);
+    for (const button of unstakeButtons()) {
+      await user.click(button);
+      expect(dialog()).toBeNull();
+    }
+    receipt.resolve(mined([stakeSetLog(KL, JUROR, 8n, 3_000n * E18, 8_000n * E18)]));
+    await waitFor(() => {
+      expect(screen.queryByText(IN_FLIGHT)).toBeNull();
+    });
+    for (const button of unstakeButtons()) expect(button.hasAttribute("disabled")).toBe(false);
   });
 });
 

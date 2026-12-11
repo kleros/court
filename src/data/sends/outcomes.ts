@@ -186,11 +186,12 @@ export function useSendOrigin(subject: SendSubject | undefined): {
   return { origin, entries: own };
 }
 
-/**
- * The courts with a stake send of this chain and account that has no result yet, whichever surface pressed it: a court
- * card shows its own send as busy after the window that pressed it closed.
- */
-export function useSendingCourts(chainId: number, account: string | undefined): readonly bigint[] {
+/** The courts of the sends `which` picks for this chain and account that have no result yet. */
+function useOpenSendCourts(
+  chainId: number,
+  account: string | undefined,
+  which: (entry: SendEntry) => boolean,
+): readonly bigint[] {
   // One string as the snapshot (the courts, space-separated), so an unrelated entry's change renders nothing again.
   const sending = useSyncExternalStore(subscribeSends, () =>
     account === undefined
@@ -200,12 +201,27 @@ export function useSendingCourts(chainId: number, account: string | undefined): 
             (entry) =>
               entry.result === undefined &&
               entry.chainId === chainId &&
-              entry.account.toLowerCase() === account.toLowerCase(),
+              entry.account.toLowerCase() === account.toLowerCase() &&
+              which(entry),
           )
           .map((entry) => entry.court.toString())
           .join(" "),
   );
   return useMemo(() => (sending === "" ? [] : sending.split(" ").map(BigInt)), [sending]);
+}
+
+/** The courts with a stake send of this chain and account that has no result yet, whichever surface pressed it. */
+export function useSendingCourts(chainId: number, account: string | undefined): readonly bigint[] {
+  return useOpenSendCourts(chainId, account, () => true);
+}
+
+/**
+ * The courts with an Unstake All of this chain and account that has no result yet: a court card shows its own Unstake
+ * All as busy after the window that pressed it closed. Unstake All is the one send without a base: a stake window's
+ * plan always carries one, or there is no send.
+ */
+export function useUnstakingCourts(chainId: number, account: string | undefined): readonly bigint[] {
+  return useOpenSendCourts(chainId, account, (entry) => entry.base === undefined);
 }
 
 /** Calls `onToast` with each result delivered to the toast from now on (the shell's ToastHost). */

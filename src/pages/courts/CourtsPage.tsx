@@ -10,6 +10,7 @@ import {
   usePnkBalance,
   useSendingCourts,
   useSendLock,
+  useUnstakingCourts,
   type ReadSubject,
   type SectionData,
 } from "../../data/index.ts";
@@ -192,7 +193,7 @@ function BandLoading() {
   );
 }
 
-/** What a card's Unstake All can do now: open its window, show its own send, or wait for another one. */
+/** What a card's Unstake All can do now: open its window, show its own send as busy, or wait for another send. */
 type UnstakeState = "free" | "sending" | "locked";
 
 /**
@@ -307,12 +308,15 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
   const unstakeWindow = useUnstakeWindow();
   const lock = useSendLock(chainId, account);
   const sending = useSendingCourts(chainId, account);
+  const unstaking = useUnstakingCourts(chainId, account);
   const noteId = useId();
   // Why every Unstake All waits, once above the list: a request open in the wallet, which the juror answers there (a
   // send's own included, until the wallet answers it), else a stake send still being processed.
   const lockNote = lock.notice ?? (sending.length > 0 || lock.disabled ? LOCK_IN_FLIGHT : undefined);
+  // Only an Unstake All send shows as busy, on its own court's card: during a stake window's send, that court's Unstake
+  // All waits under the note like every other.
   const unstakeState = (courtId: bigint): UnstakeState => {
-    if (sending.includes(courtId)) return "sending";
+    if (unstaking.includes(courtId)) return "sending";
     return lockNote === undefined ? "free" : "locked";
   };
 
