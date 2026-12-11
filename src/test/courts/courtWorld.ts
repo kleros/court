@@ -1,14 +1,13 @@
 import { parseEther } from "viem";
-import { vi, type Mock } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import type { CourtParams, GnosisTokens, Juror, PolicyLoad } from "../../core/index.ts";
 import { createQueryClient, type QueryClient } from "../../data/index.ts";
 import { queryKey } from "../../data/queryKeys.ts";
 import { renderRouting, settle } from "../routing/renderRouting.tsx";
 import { framedRoutes } from "../shell/framedRoutes.tsx";
+import { stubOfflineFetch } from "../wallet/appKitEnvironment.ts";
 import { createConnectedTestWallet, createTestWallet, TEST_ACCOUNT } from "../wallet/testWallet.ts";
-import type { CourtReadMocks } from "./coreMocks.ts";
-
-export type { CourtReadMocks } from "./coreMocks.ts";
+import { core, mocks, reports, type CourtReadMocks } from "./coreMocks.ts";
 
 // Test support only: court data per chain for the Courts pages' tests, answered by stand-ins of core's reads, which the
 // test file's vi.mock of the core barrel puts in place (installCourtWorld). Every read the world has no answer for
@@ -256,10 +255,23 @@ export async function openConnected(path: string, chainId = 1) {
   return { wallet, view };
 }
 
-/** The Courts pages' tests' reset after each test: globals, spies and timers, and the test file's own mocks. */
-export function resetCourtTest(mocks: readonly Mock[]): void {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-  vi.useRealTimers();
-  for (const mock of mocks) mock.mockReset();
+/**
+ * The Courts pages' tests' world, new for each test: before each, no network and a standardWorld answering coreMocks'
+ * reads; after each, globals, spies and timers reset, and every core and Sentry mock. Returns the current test's world,
+ * which a test may change between reads.
+ */
+export function courtWorldPerTest(): () => CourtWorld {
+  let world: CourtWorld;
+  beforeEach(() => {
+    stubOfflineFetch();
+    world = standardWorld();
+    installCourtWorld(mocks, () => world);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    for (const mock of [...Object.values(core), ...Object.values(reports)]) mock.mockReset();
+  });
+  return () => world;
 }

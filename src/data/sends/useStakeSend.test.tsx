@@ -95,6 +95,46 @@ const pressOf = (
   label: "General Court",
 });
 
+/** Presses MIN in court 7 on `read` from the surface, and waits until the press waits on the wallet. */
+async function pressToWallet(view: ReturnType<typeof surface>, read: StakePress["read"]) {
+  act(() => {
+    view.result.current.press(pressOf(view, read));
+  });
+  await waitFor(() => {
+    expect(view.result.current.entries[0]?.phase).toBe("wallet");
+  });
+}
+
+/** The surface, the juror's floor on chain 1, and the surface's read of court 7, made in that order. */
+async function surfaceWithFloor(t: ReturnType<typeof setup>) {
+  const view = surface(t);
+  const floor = renderHook(() => useFloor(1, JUROR), { wrapper: t.Wrapper });
+  return { view, floor, read: await t.shownRead(COURT) };
+}
+
+/** A press of MIN in court 7 whose wallet answer is held, with the toast host listening, once it waits on the wallet. */
+async function heldInWallet() {
+  const held = heldAnswer();
+  const t = setup(undefined, { send: () => held.promise });
+  applies(t, txHash(1));
+  const seen = toasts(t);
+  const view = surface(t);
+  const read = await t.shownRead(COURT);
+  await pressToWallet(view, read);
+  return { held, seen, view };
+}
+
+/** The window's read of court 7, started now, answers from the block before the receipt's and is not fresh. */
+async function expectWindowReadBeforeReceipt(t: ReturnType<typeof setup>) {
+  const shown = renderHook(() => useStakingRead({ chainId: 1, account: JUROR }, COURT, "Staking"), {
+    wrapper: t.Wrapper,
+  });
+  await waitFor(() => {
+    expect(shown.result.current.data?.blockNumber).toBe(RECEIPT_BLOCK - 1n);
+  });
+  expect(shown.result.current.fresh).toBe(false);
+}
+
 describe("useStakeSend", () => {
   it("sends the shown amount once and shows applied on the pressing surface, whose read becomes the send's fresh state", async () => {
     const t = setup(undefined, { send: async () => txHash(1) });
@@ -103,14 +143,7 @@ describe("useStakeSend", () => {
     const read = await t.shownRead(COURT);
     let started: ReturnType<typeof view.result.current.press> | undefined;
     act(() => {
-      started = view.result.current.press({
-        origin: view.result.current.origin,
-        read,
-        court: COURT,
-        value: MIN,
-        typedOnBase: true,
-        label: "General Court",
-      });
+      started = view.result.current.press(pressOf(view, read));
     });
     expect(started?.ok).toBe(true);
     await waitFor(() => {
@@ -162,14 +195,7 @@ describe("useStakeSend", () => {
     const view = surface(t);
     const read = await t.shownRead(COURT);
     act(() => {
-      view.result.current.press({
-        origin: view.result.current.origin,
-        read,
-        court: COURT,
-        value: MIN,
-        typedOnBase: true,
-        label: "General Court",
-      });
+      view.result.current.press(pressOf(view, read));
     });
     await waitFor(() => {
       expect(t.client.getQueryState(changed[0] ?? [])?.isInvalidated).toBe(true);
@@ -256,15 +282,7 @@ describe("useStakeSend", () => {
     const t = setup(undefined, { send: () => held.promise });
     const view = surface(t);
     const read = await t.shownRead(COURT);
-    const press = () =>
-      view.result.current.press({
-        origin: view.result.current.origin,
-        read,
-        court: COURT,
-        value: MIN,
-        typedOnBase: true,
-        label: "General Court",
-      });
+    const press = () => view.result.current.press(pressOf(view, read));
     act(() => {
       press();
     });
@@ -289,14 +307,7 @@ describe("useStakeSend", () => {
     const t = setup();
     const view = surface(t);
     const read = await t.shownRead(COURT);
-    const started = view.result.current.press({
-      origin: view.result.current.origin,
-      read,
-      court: COURT,
-      value: 1n,
-      typedOnBase: true,
-      label: "General Court",
-    });
+    const started = view.result.current.press(pressOf(view, read, COURT, 1n));
     expect(started).toEqual({ ok: false });
     expect(view.result.current.entries).toEqual([]);
     expect(t.log).toEqual([]);
@@ -326,25 +337,7 @@ describe("useStakeSend", () => {
   });
 
   it("shows the result as a toast when the pressing surface left before it, and not on the surface", async () => {
-    const held = heldAnswer();
-    const t = setup(undefined, { send: () => held.promise });
-    applies(t, txHash(1));
-    const seen = toasts(t);
-    const view = surface(t);
-    const read = await t.shownRead(COURT);
-    act(() => {
-      view.result.current.press({
-        origin: view.result.current.origin,
-        read,
-        court: COURT,
-        value: MIN,
-        typedOnBase: true,
-        label: "General Court",
-      });
-    });
-    await waitFor(() => {
-      expect(view.result.current.entries[0]?.phase).toBe("wallet");
-    });
+    const { held, seen, view } = await heldInWallet();
     view.unmount();
     held.resolve(txHash(1));
     await waitFor(() => {
@@ -355,25 +348,7 @@ describe("useStakeSend", () => {
   });
 
   it("shows the result as a toast when the surface now presents another court", async () => {
-    const held = heldAnswer();
-    const t = setup(undefined, { send: () => held.promise });
-    applies(t, txHash(1));
-    const seen = toasts(t);
-    const view = surface(t);
-    const read = await t.shownRead(COURT);
-    act(() => {
-      view.result.current.press({
-        origin: view.result.current.origin,
-        read,
-        court: COURT,
-        value: MIN,
-        typedOnBase: true,
-        label: "General Court",
-      });
-    });
-    await waitFor(() => {
-      expect(view.result.current.entries[0]?.phase).toBe("wallet");
-    });
+    const { held, seen, view } = await heldInWallet();
     view.rerender({ shown: { ...SUBJECT, court: 2n } });
     held.resolve(txHash(1));
     await waitFor(() => {
@@ -392,19 +367,7 @@ describe("useStakeSend", () => {
     t.chain.spec.last = 1091n;
     t.chain.spec.queue = [[1091n, OTHER, 3n, MIN]];
     t.chain.refresh();
-    act(() => {
-      view.result.current.press({
-        origin: view.result.current.origin,
-        read,
-        court: COURT,
-        value: MIN,
-        typedOnBase: true,
-        label: "General Court",
-      });
-    });
-    await waitFor(() => {
-      expect(view.result.current.entries[0]?.phase).toBe("wallet");
-    });
+    await pressToWallet(view, read);
     act(() => {
       t.clock.fireLong();
     });
@@ -435,15 +398,8 @@ describe("useStakeSend", () => {
     const t = setup(undefined, { send: () => held.promise });
     const tokens = queryKey("tokens", 1, JUROR);
     t.client.setQueryData(tokens, 1);
-    const view = surface(t);
-    const floor = renderHook(() => useFloor(1, JUROR), { wrapper: t.Wrapper });
-    const read = await t.shownRead(COURT);
-    act(() => {
-      view.result.current.press(pressOf(view, read));
-    });
-    await waitFor(() => {
-      expect(view.result.current.entries[0]?.phase).toBe("wallet");
-    });
+    const { view, floor, read } = await surfaceWithFloor(t);
+    await pressToWallet(view, read);
     act(() => {
       t.clock.fireLong();
     });
@@ -472,9 +428,7 @@ describe("useStakeSend", () => {
     t.receipts.set(txHash(7), mined([], "0x0"));
     // The chain has mined the receipt's block: the send's read after it answers from there.
     t.node.block = RECEIPT_BLOCK;
-    const view = surface(t);
-    const floor = renderHook(() => useFloor(1, JUROR), { wrapper: t.Wrapper });
-    const read = await t.shownRead(COURT);
+    const { view, floor, read } = await surfaceWithFloor(t);
     act(() => {
       view.result.current.press(pressOf(view, read));
     });
@@ -491,9 +445,7 @@ describe("useStakeSend", () => {
     t.receipts.set(txHash(7), mined([], "0x0"));
     // A node behind the receipt's block answers the send's read after it.
     t.node.block = RECEIPT_BLOCK - 2n;
-    const view = surface(t);
-    const floor = renderHook(() => useFloor(1, JUROR), { wrapper: t.Wrapper });
-    const read = await t.shownRead(COURT);
+    const { view, floor, read } = await surfaceWithFloor(t);
     act(() => {
       view.result.current.press(pressOf(view, read));
     });
@@ -505,21 +457,13 @@ describe("useStakeSend", () => {
     });
     // The window's read again, started after the result, still answers from before the receipt's block.
     t.node.block = RECEIPT_BLOCK - 1n;
-    const shown = renderHook(() => useStakingRead({ chainId: 1, account: JUROR }, COURT, "Staking"), {
-      wrapper: t.Wrapper,
-    });
-    await waitFor(() => {
-      expect(shown.result.current.data?.blockNumber).toBe(RECEIPT_BLOCK - 1n);
-    });
-    expect(shown.result.current.fresh).toBe(false);
+    await expectWindowReadBeforeReceipt(t);
     expect(floor.result.current?.block).toBe(RECEIPT_BLOCK);
   });
 
   it("after a revert in time whose read after the receipt failed, never counts figures from before the receipt's block", async () => {
     const t = setup();
-    const view = surface(t);
-    const floor = renderHook(() => useFloor(1, JUROR), { wrapper: t.Wrapper });
-    const read = await t.shownRead(COURT);
+    const { view, floor, read } = await surfaceWithFloor(t);
     vi.mocked(sendStake).mockResolvedValueOnce({
       ok: false,
       error: "reverted",
@@ -536,21 +480,13 @@ describe("useStakeSend", () => {
     await waitFor(() => {
       expect(floor.result.current).toBeDefined();
     });
-    const shown = renderHook(() => useStakingRead({ chainId: 1, account: JUROR }, COURT, "Staking"), {
-      wrapper: t.Wrapper,
-    });
-    await waitFor(() => {
-      expect(shown.result.current.data?.blockNumber).toBe(RECEIPT_BLOCK - 1n);
-    });
-    expect(shown.result.current.fresh).toBe(false);
+    await expectWindowReadBeforeReceipt(t);
     expect(floor.result.current?.block).toBe(RECEIPT_BLOCK);
   });
 
   it("shows a late revert on the same entry after the juror closed the pending result, and needs figures from its block", async () => {
     const t = setup(undefined, { send: async () => txHash(6) });
-    const view = surface(t);
-    const floor = renderHook(() => useFloor(1, JUROR), { wrapper: t.Wrapper });
-    const read = await t.shownRead(COURT);
+    const { view, floor, read } = await surfaceWithFloor(t);
     act(() => {
       view.result.current.press(pressOf(view, read));
     });
@@ -579,14 +515,7 @@ describe("useStakeSend", () => {
     const view = surface(t);
     const read = await t.shownRead(COURT);
     act(() => {
-      view.result.current.press({
-        origin: view.result.current.origin,
-        read,
-        court: COURT,
-        value: MIN,
-        typedOnBase: true,
-        label: "General Court",
-      });
+      view.result.current.press(pressOf(view, read));
     });
     await waitFor(() => {
       expect(view.result.current.entries[0]?.result?.code).toBe("pending-hash");

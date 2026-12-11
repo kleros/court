@@ -1,70 +1,34 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { stakingRead } from "../../core/testing/staking-fixture.ts";
+import { core, mocks, reports } from "../../test/courts/coreMocks.ts";
 import {
   amount,
+  courtWorldPerTest,
   gnosisTokens,
   installCourtWorld,
   loaded,
   openConnected,
   openWithoutWallet,
   policyUri,
-  resetCourtTest,
   SENTINEL,
-  standardWorld,
-  type CourtReadMocks,
-  type CourtWorld,
 } from "../../test/courts/courtWorld.ts";
 import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
 import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
 import { describeConnect } from "../../test/shell/connectSuite.tsx";
 import { hideLoadingText, textHidden, withText } from "../../test/ui/loadingButtons.ts";
-import { stubOfflineFetch } from "../../test/wallet/appKitEnvironment.ts";
 import { TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
 
-const core = vi.hoisted(() => ({
-  readJuror: vi.fn(),
-  readCourtStake: vi.fn(),
-  readCourtParams: vi.fn(),
-  readSubcourt: vi.fn(),
-  readPolicyUri: vi.fn(),
-  loadPolicy: vi.fn(),
-  readPnkBalance: vi.fn(),
-  getBalance: vi.fn(),
-  readTokens: vi.fn(),
-  readStaking: vi.fn(),
-  sendStake: vi.fn(),
-}));
-const reports = vi.hoisted(() => ({ render: vi.fn(), embedded: vi.fn() }));
+vi.mock("../../core/index.ts", async (importOriginal) =>
+  (await import("../../test/courts/coreMocks.ts")).mockedCore(await importOriginal<object>()),
+);
 
-vi.mock("../../core/index.ts", async (importOriginal) => ({
-  ...(await import("../../test/courts/coreMocks.ts")).mockedCore(
-    await importOriginal<object>(),
-    core as unknown as CourtReadMocks,
-  ),
-  // The send itself: a test proves a press never reaches it.
-  sendStake: core.sendStake,
-}));
+vi.mock("../../shell/sentry.ts", async (importOriginal) =>
+  (await import("../../test/courts/coreMocks.ts")).mockedSentry(await importOriginal<object>()),
+);
 
-vi.mock("../../shell/sentry.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../shell/sentry.ts")>()),
-  reportRenderError: reports.render,
-  reportEmbeddedWallet: reports.embedded,
-}));
-
-const mocks = core as unknown as CourtReadMocks;
-let world: CourtWorld;
-
-beforeEach(() => {
-  stubOfflineFetch();
-  world = standardWorld();
-  installCourtWorld(mocks, () => world);
-});
-
-afterEach(() => {
-  resetCourtTest([...Object.values(core), ...Object.values(reports)]);
-});
+const world = courtWorldPerTest();
 
 const page = () => within(screen.getByRole("main"));
 const band = () => page().getByRole("group", { name: "Your PNK" });
@@ -168,7 +132,7 @@ describe("the Courts page with a juror", () => {
   });
 
   it("shows a whole staked amount in the Staked help mark with no decimals", async () => {
-    world.chains[1]?.jurors.set(ME, { courtIds: [3n, 2n], stakedTokens: amount("460275"), lockedTokens: 0n });
+    world().chains[1]?.jurors.set(ME, { courtIds: [3n, 2n], stakedTokens: amount("460275"), lockedTokens: 0n });
     await openConnected("/1/courts");
     const staked = await screen.findByRole("button", { name: "About Staked" });
     expect(staked.getAttribute("aria-description")).toBe(
@@ -177,7 +141,7 @@ describe("the Courts page with a juror", () => {
   });
 
   it("says a juror with no court has joined none yet, with no band", async () => {
-    world.chains[1]?.jurors.set(ME, { courtIds: [], stakedTokens: 0n, lockedTokens: 0n });
+    world().chains[1]?.jurors.set(ME, { courtIds: [], stakedTokens: 0n, lockedTokens: 0n });
     await openConnected("/1/courts");
     expect(await page().findByText("You have not joined any courts yet")).toBeTruthy();
     expect(
@@ -366,9 +330,9 @@ describe("the Courts page with a juror", () => {
 
   it("names a court whose policy could not be downloaded Court #<id>, with Retry", async () => {
     core.loadPolicy.mockImplementation((_config: unknown, uri: string) =>
-      uri === world.chains[1]?.courts.get(3n)?.uri
+      uri === world().chains[1]?.courts.get(3n)?.uri
         ? Promise.resolve({ policy: {}, problems: [], error: SENTINEL })
-        : Promise.resolve(world.policies.get(uri)),
+        : Promise.resolve(world().policies.get(uri)),
     );
     await openConnected("/1/courts");
     await waitFor(() =>
@@ -382,7 +346,7 @@ describe("the Courts page with a juror", () => {
     mocks.readPolicyUri.mockImplementation((_config, chainId, courtId) =>
       courtId === 3n
         ? Promise.reject(new Error(SENTINEL))
-        : Promise.resolve(world.chains[chainId]?.courts.get(courtId)?.uri ?? ""),
+        : Promise.resolve(world().chains[chainId]?.courts.get(courtId)?.uri ?? ""),
     );
     await openConnected("/1/courts");
     await waitFor(() =>
@@ -390,7 +354,7 @@ describe("the Courts page with a juror", () => {
     );
     expect(page().getByText("The court policy could not load.")).toBeTruthy();
     expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
-    installCourtWorld(mocks, () => world);
+    installCourtWorld(mocks, world);
     fireEvent.click(page().getByRole("button", { name: "Retry" }));
     await waitFor(() =>
       expect(cards().map((card) => card.textContent)).toEqual(["Token Listing", "Corte General en Español"]),
@@ -416,12 +380,12 @@ describe("the Courts page with a juror", () => {
   });
 
   it("names a court with a broken policy file Invalid Court Data, and one with none Court #<id>", async () => {
-    world.policies.set(world.chains[1]?.courts.get(3n)?.uri ?? "", {
+    world().policies.set(world().chains[1]?.courts.get(3n)?.uri ?? "", {
       policy: "not an object",
       problems: [{ problem: "not an object" }],
     });
-    const spanish = world.chains[1]?.courts.get(2n);
-    if (spanish !== undefined) world.chains[1]?.courts.set(2n, { ...spanish, uri: "" });
+    const spanish = world().chains[1]?.courts.get(2n);
+    if (spanish !== undefined) world().chains[1]?.courts.set(2n, { ...spanish, uri: "" });
     await openConnected("/1/courts");
     await waitFor(() => expect(cards().map((card) => card.textContent)).toEqual(["Invalid Court Data", "Court #2"]));
   });
@@ -439,7 +403,7 @@ describe("the Courts page with a juror", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await openConnected("/1/courts");
     await waitFor(() => expect(screen.getByRole("main").textContent).toContain("66,719PNK"));
-    world.chains[1]?.stakes.set(`${ME} 3`, amount("70000"));
+    world().chains[1]?.stakes.set(`${ME} 3`, amount("70000"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
@@ -469,7 +433,7 @@ describe("the Courts page's actions", () => {
   ] as const)
     it(`opens Join a Court on card ${String(card + 1)}'s own court and chain (${String(chainId)}), its terms and its policy`, async () => {
       installMarkdownWorker();
-      world.policies.set(
+      world().policies.set(
         policyUri("m2"),
         loaded({ name: "Corte General en Español", description: "Casos en español." }),
       );
@@ -601,7 +565,7 @@ describe("a card's Stake", () => {
     ["xPNK and no stPNK", { xPNK: amount("5"), stPNK: 0n }],
     ["no PNK at all", { xPNK: 0n, stPNK: 0n }],
   ])("goes to Tokens with %s, never to the window or a send", async (_case, balances) => {
-    world.chains[100]?.tokens?.set(ME, balances);
+    world().chains[100]?.tokens?.set(ME, balances);
     const { view } = await openConnected("/100/courts", 100);
     const stake = await stakeOn("Gnosis Curation");
     await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
@@ -657,7 +621,7 @@ describe("a card's Stake", () => {
   });
 
   it("shows a failed balance read under the pressed card only, opens nothing, and reads again on Retry", async () => {
-    world.chains[100]?.tokens?.delete(ME);
+    world().chains[100]?.tokens?.delete(ME);
     await openConnected("/100/courts", 100);
     const stake = await stakeOn("Gnosis General");
     await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
@@ -668,7 +632,7 @@ describe("a card's Stake", () => {
     expect(within(actions).getAllByText(TOKENS_FAILED)).toHaveLength(page().getAllByText(TOKENS_FAILED).length);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(core.readStaking).not.toHaveBeenCalled();
-    world.chains[100]?.tokens?.set(ME, { xPNK: 0n, stPNK: amount("1000") });
+    world().chains[100]?.tokens?.set(ME, { xPNK: 0n, stPNK: amount("1000") });
     fireEvent.click(within(actions).getByRole("button", { name: "Retry token balances" }));
     await waitFor(() => expect(page().queryByText(TOKENS_FAILED)).toBeNull());
     fireEvent.click(stake);

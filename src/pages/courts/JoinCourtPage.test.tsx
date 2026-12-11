@@ -2,70 +2,36 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PolicyLoad } from "../../core/index.ts";
+import { core, mocks, reports } from "../../test/courts/coreMocks.ts";
 import {
   amount,
-  installCourtWorld,
+  courtWorldPerTest,
   loaded,
   openConnected,
   openWithoutWallet,
   params,
   policyUri,
-  resetCourtTest,
   SENTINEL,
-  standardWorld,
-  type CourtReadMocks,
-  type CourtWorld,
   warmedJoinClient,
 } from "../../test/courts/courtWorld.ts";
 import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
 import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
 import { describeConnect } from "../../test/shell/connectSuite.tsx";
 import { framedRoutes } from "../../test/shell/framedRoutes.tsx";
-import { stubOfflineFetch } from "../../test/wallet/appKitEnvironment.ts";
 import { TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
 
-const core = vi.hoisted(() => ({
-  readJuror: vi.fn(),
-  readCourtStake: vi.fn(),
-  readCourtParams: vi.fn(),
-  readSubcourt: vi.fn(),
-  readPolicyUri: vi.fn(),
-  loadPolicy: vi.fn(),
-  readPnkBalance: vi.fn(),
-  getBalance: vi.fn(),
-  readTokens: vi.fn(),
-  readStaking: vi.fn(),
-  sendStake: vi.fn(),
-}));
-const reports = vi.hoisted(() => ({ render: vi.fn(), embedded: vi.fn() }));
+vi.mock("../../core/index.ts", async (importOriginal) =>
+  (await import("../../test/courts/coreMocks.ts")).mockedCore(await importOriginal<object>()),
+);
 
-vi.mock("../../core/index.ts", async (importOriginal) => ({
-  ...(await import("../../test/courts/coreMocks.ts")).mockedCore(
-    await importOriginal<object>(),
-    core as unknown as CourtReadMocks,
-  ),
-  // The send itself: a test proves a press never reaches it.
-  sendStake: core.sendStake,
-}));
+vi.mock("../../shell/sentry.ts", async (importOriginal) =>
+  (await import("../../test/courts/coreMocks.ts")).mockedSentry(await importOriginal<object>()),
+);
 
-vi.mock("../../shell/sentry.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../shell/sentry.ts")>()),
-  reportRenderError: reports.render,
-  reportEmbeddedWallet: reports.embedded,
-}));
-
-const mocks = core as unknown as CourtReadMocks;
-let world: CourtWorld;
+const world = courtWorldPerTest();
 
 beforeEach(() => {
-  stubOfflineFetch();
   installMarkdownWorker();
-  world = standardWorld();
-  installCourtWorld(mocks, () => world);
-});
-
-afterEach(() => {
-  resetCourtTest([...Object.values(core), ...Object.values(reports)]);
 });
 
 const page = () => within(screen.getByRole("main"));
@@ -82,7 +48,7 @@ async function pickerShown() {
 
 describeConnect("Connect Wallet in Join a Court's Stake place", {
   // The court's data already read, so the Stake place shows on the first render, as the suite looks for it then.
-  routes: () => framedRoutes(warmedJoinClient(world)),
+  routes: () => framedRoutes(warmedJoinClient(world())),
   control: () => page().getByRole("button", { name: /^Connect/ }),
   queryControl: () =>
     within(screen.getByRole("main", { hidden: true })).queryByRole("button", { name: /^Connect/, hidden: true }),
@@ -162,7 +128,7 @@ describe("Join a Court's picker", () => {
               resolve({ policy: {}, problems: [], error: SENTINEL });
             }, 20_000),
           )
-        : Promise.resolve(world.policies.get(uri) as PolicyLoad),
+        : Promise.resolve(world().policies.get(uri) as PolicyLoad),
     );
     openWithoutWallet("/1/courts/join?court=3");
     await waitFor(() => expect(terms()?.textContent).toContain("36,000PNK"));
@@ -198,13 +164,13 @@ describe("Join a Court's picker", () => {
     const fieldBehind = () =>
       within(screen.getByRole("main", { hidden: true })).getByRole("button", { name: /Court$/, hidden: true });
     const changed = policyUri("n2");
-    const court = world.chains[1]?.courts.get(2n);
-    if (court !== undefined) world.chains[1]?.courts.set(2n, { ...court, uri: changed });
+    const court = world().chains[1]?.courts.get(2n);
+    if (court !== undefined) world().chains[1]?.courts.set(2n, { ...court, uri: changed });
     const answers: ((load: PolicyLoad) => void)[] = [];
     mocks.loadPolicy.mockImplementation((_config, asked) =>
       asked === changed
         ? new Promise<PolicyLoad>((resolve) => answers.push(resolve))
-        : Promise.resolve(world.policies.get(asked) as PolicyLoad),
+        : Promise.resolve(world().policies.get(asked) as PolicyLoad),
     );
     // The tree is read again every 10 minutes while the page is visible.
     await act(async () => {
@@ -303,7 +269,7 @@ describe("Join a Court's texts", () => {
     [1_001, 0, 2],
   ] as const)
     it(`shows ${String(places)} Stake place(s) for ${String(skills)} characters of Required Skills and ${String(description)} of description`, async () => {
-      world.policies.set(
+      world().policies.set(
         policyUri("m3"),
         loaded({
           name: "Token Listing",
@@ -328,8 +294,8 @@ describe("Join a Court's texts", () => {
 
   it("names a policy that could not be downloaded Court #<id> in the field only, with its failure and Retry", async () => {
     const uri = policyUri("m3");
-    const good = world.policies.get(uri) as PolicyLoad;
-    world.policies.set(uri, { policy: {}, problems: [], error: SENTINEL });
+    const good = world().policies.get(uri) as PolicyLoad;
+    world().policies.set(uri, { policy: {}, problems: [], error: SENTINEL });
     openWithoutWallet("/1/courts/join?court=3");
     await pickerShown();
     expect(fieldText()).toContain("Court #3");
@@ -338,7 +304,7 @@ describe("Join a Court's texts", () => {
     expect(page().getByText("The court policy could not load.")).toBeTruthy();
     expect(screen.getByRole("main").textContent).not.toContain(SENTINEL);
     const reads = mocks.readSubcourt.mock.calls.length;
-    world.policies.set(uri, good);
+    world().policies.set(uri, good);
     fireEvent.click(page().getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(fieldText()).toContain("Token Listing"));
     expect(await page().findByText("Token rules.")).toBeTruthy();
@@ -346,7 +312,7 @@ describe("Join a Court's texts", () => {
   });
 
   it("names a broken policy file Invalid Court Data with no text section", async () => {
-    world.policies.set(policyUri("m3"), {
+    world().policies.set(policyUri("m3"), {
       policy: "x",
       problems: [{ problem: "not an object" }],
     });
@@ -498,9 +464,9 @@ describe("Join a Court's loading and failure", () => {
     await waitFor(() => expect(page().getByText("Blockchain cases.")).toBeTruthy());
     const answer = holdLevel();
     const changed = policyUri("n1");
-    world.policies.set(changed, loaded({ name: "Blockchain", description: "Blockchain cases, new rules." }));
-    const court = world.chains[1]?.courts.get(1n);
-    if (court !== undefined) world.chains[1]?.courts.set(1n, { ...court, uri: changed });
+    world().policies.set(changed, loaded({ name: "Blockchain", description: "Blockchain cases, new rules." }));
+    const court = world().chains[1]?.courts.get(1n);
+    if (court !== undefined) world().chains[1]?.courts.set(1n, { ...court, uri: changed });
     const asked = lastLevelAsked().length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000);
@@ -517,7 +483,7 @@ describe("Join a Court's loading and failure", () => {
 
   it("downloads a policy that fails at most twice in one visit, its one automatic retry included, until Retry", async () => {
     const root = policyUri("m0");
-    world.policies.set(root, { policy: {}, problems: [], error: SENTINEL });
+    world().policies.set(root, { policy: {}, problems: [], error: SENTINEL });
     const modes = () =>
       mocks.loadPolicy.mock.calls.filter(([, uri]) => uri === root).map(([, , options]) => options?.cache ?? "default");
     const view = openWithoutWallet("/1/courts/join");
@@ -548,8 +514,8 @@ describe("Join a Court's loading and failure", () => {
 
   it("keeps the shown picker in place while Retry downloads a failed policy again, that court Court #<id> until it arrives", async () => {
     const uri = policyUri("m3");
-    const good = world.policies.get(uri) as PolicyLoad;
-    world.policies.set(uri, { policy: {}, problems: [], error: SENTINEL });
+    const good = world().policies.get(uri) as PolicyLoad;
+    world().policies.set(uri, { policy: {}, problems: [], error: SENTINEL });
     openWithoutWallet("/1/courts/join?court=3");
     await pickerShown();
     const shown = field();
@@ -558,7 +524,7 @@ describe("Join a Court's loading and failure", () => {
     mocks.loadPolicy.mockImplementation((_config, asked) =>
       asked === uri
         ? new Promise<PolicyLoad>((resolve) => answers.push(resolve))
-        : Promise.resolve(world.policies.get(asked) as PolicyLoad),
+        : Promise.resolve(world().policies.get(asked) as PolicyLoad),
     );
     fireEvent.click(page().getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(answers).toHaveLength(1));
@@ -579,7 +545,7 @@ describe("Join a Court's loading and failure", () => {
     mocks.loadPolicy.mockImplementation((_config, asked) =>
       asked === held
         ? new Promise<PolicyLoad>(() => undefined)
-        : Promise.resolve(world.policies.get(asked) as PolicyLoad),
+        : Promise.resolve(world().policies.get(asked) as PolicyLoad),
     );
     act(() => {
       void view.navigate()("/100/courts/join");
@@ -592,7 +558,7 @@ describe("Join a Court's loading and failure", () => {
   it("shows the terms and Stake while another court's policy is out, and the policy section's rows while its own is", async () => {
     const own = policyUri("m3");
     mocks.loadPolicy.mockImplementation((_config, uri) =>
-      uri === own ? new Promise<PolicyLoad>(() => undefined) : Promise.resolve(world.policies.get(uri) as PolicyLoad),
+      uri === own ? new Promise<PolicyLoad>(() => undefined) : Promise.resolve(world().policies.get(uri) as PolicyLoad),
     );
     openWithoutWallet("/1/courts/join?court=3");
     await waitFor(() => expect(terms()?.textContent).toContain("36,000PNK"));
@@ -625,11 +591,11 @@ const TOKENS_FAILED = "Your token balances could not load.";
 
 describe("Join a Court's Stake on Gnosis", () => {
   beforeEach(() => {
-    world.policies.set(policyUri("g1"), loaded({ name: "Gnosis Curation", summary: "x".repeat(1_100) }));
+    world().policies.set(policyUri("g1"), loaded({ name: "Gnosis Curation", summary: "x".repeat(1_100) }));
   });
 
   it("shows a failed balance read under the pressed place only and opens nothing", async () => {
-    world.chains[100]?.tokens?.delete(TEST_ACCOUNT.toLowerCase());
+    world().chains[100]?.tokens?.delete(TEST_ACCOUNT.toLowerCase());
     await openConnected("/100/courts/join?court=1", 100);
     await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
     const [first, atEnd] = page().getAllByRole("button", { name: "Stake" }) as [HTMLElement, HTMLElement];
@@ -644,7 +610,7 @@ describe("Join a Court's Stake on Gnosis", () => {
   });
 
   it("goes to Tokens with xPNK and no stPNK, never to the window or a send", async () => {
-    world.chains[100]?.tokens?.set(TEST_ACCOUNT.toLowerCase(), { xPNK: amount("5"), stPNK: 0n });
+    world().chains[100]?.tokens?.set(TEST_ACCOUNT.toLowerCase(), { xPNK: amount("5"), stPNK: 0n });
     const { view } = await openConnected("/100/courts/join?court=1", 100);
     await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
     const stake = page().getAllByRole("button", { name: "Stake" })[0] as HTMLElement;
@@ -669,12 +635,12 @@ describe("Join a Court's Stake on Gnosis", () => {
 
 describe("Join a Court under the switch dialog", () => {
   it("shows the page's chain's court, then the wallet chain's General Court after Close", async () => {
-    world.chains[1]?.courts.set(1n, {
+    world().chains[1]?.courts.set(1n, {
       children: [3n],
       uri: policyUri("m1"),
       params: params({ minStake: amount("1234") }),
     });
-    world.policies.set(policyUri("g1"), loaded({ name: "Gnosis Curation", description: "Curation on Gnosis." }));
+    world().policies.set(policyUri("g1"), loaded({ name: "Gnosis Curation", description: "Curation on Gnosis." }));
     const { view } = await openConnected("/1/courts/join?court=1", 100);
     expect(screen.getByRole("dialog")).toBeTruthy();
     const behind = () => within(screen.getByRole("main", { hidden: true }));
@@ -693,11 +659,11 @@ describe("Join a Court under the switch dialog", () => {
     // One address on both chains: the old chain's answer is kept out by the chain in the read's key and by the
     // cancelled read of the page that left; either alone suffices.
     const shared = policyUri("m0");
-    const gnosis = world.chains[100]?.courts.get(0n);
-    if (gnosis !== undefined) world.chains[100]?.courts.set(0n, { ...gnosis, uri: shared });
+    const gnosis = world().chains[100]?.courts.get(0n);
+    if (gnosis !== undefined) world().chains[100]?.courts.set(0n, { ...gnosis, uri: shared });
     const held: ((value: PolicyLoad) => void)[] = [];
     mocks.loadPolicy.mockImplementation((_config, uri) => {
-      if (uri !== shared) return Promise.resolve(world.policies.get(uri) as PolicyLoad);
+      if (uri !== shared) return Promise.resolve(world().policies.get(uri) as PolicyLoad);
       if (held.length === 0) return new Promise<PolicyLoad>((resolve) => held.push(resolve));
       return Promise.resolve(loaded({ name: "Gnosis General", description: "Gnosis cases start here." }));
     });
