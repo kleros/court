@@ -94,7 +94,7 @@ async function readCourtStructure(
   config: CourtConfig,
   chainId: CourtChainId,
   signal: AbortSignal,
-  onLevel: (courts: readonly TreeCourt[]) => void = () => undefined,
+  onLevel: (courts: readonly TreeCourt[]) => void,
 ): Promise<CourtTree> {
   const courts: TreeCourt[] = [];
   const seen = new Set<bigint>([GENERAL_COURT]);
@@ -120,10 +120,10 @@ async function readCourtStructure(
 }
 
 /**
- * The chain's whole court tree (readCourtStructure), for Join a Court's picker; read again every 10 minutes while the
- * page is visible, as governance adds courts and changes policy addresses. Each policy file the walk finds starts
- * downloading as soon as its level is read, so no file waits for the walk's deeper levels; a file already asked for in
- * the document is left as it is. The courts read so far are useCourtTreeLevels'.
+ * The chain's whole court tree (readCourtStructure); read again every 10 minutes while the page is visible, as
+ * governance adds courts and changes policy addresses. Each policy file the walk finds is requested as soon as its
+ * level is read, so no file waits for the walk's deeper levels; a walk starts no download for a policy whose query
+ * the cache already holds on this chain. The courts read so far are useCourtTreeLevels'.
  */
 export function useCourtTree(subject: ReadSubject, errorTitle: string): SectionData<CourtTree> {
   const client = useQueryClient();
@@ -163,9 +163,8 @@ export function useCourtTree(subject: ReadSubject, errorTitle: string): SectionD
 
 /**
  * The courts that useCourtTree's walk on the subject's chain has read so far: whole levels, in the tree's order, so a
- * court here comes with every court above it. Empty before the walk's first level and after it failed or was
- * cancelled; never the last level, which comes with the whole tree. Join a Court shows the picked court from here as
- * soon as the walk has found it.
+ * court here comes with every court above it. Empty before the walk's first level, and once a failed or cancelled
+ * walk ends unless a newer walk has written since; never the last level, which comes with the whole tree.
  */
 export function useCourtTreeLevels(subject: ReadSubject): readonly TreeCourt[] {
   const query = useQuery<readonly TreeCourt[]>({
@@ -194,7 +193,10 @@ export type CourtPolicy =
       readonly requiredSkills?: string;
     };
 
-/** A policy that could not be downloaded, after the page's one automatic retry. Its text names no address. */
+/**
+ * A policy that could not be downloaded, after the page's one automatic retry; at once, with no retry, for a config
+ * core refuses (loadPolicy rejects). Its text names no address.
+ */
 class PolicyUnavailable extends Error {
   constructor() {
     super("The court policy could not be downloaded.");
@@ -272,8 +274,8 @@ const noPolicy = (errorTitle: string): SectionData<CourtPolicy> => ({
 
 /**
  * When a view of a failed policy mounts, it downloads the policy again only if it failed before `openedAt`, the time
- * the page showing it opened: a page that started the download itself (Join a Court's tree walk) has then spent its one
- * automatic retry, and Retry downloads it again. Infinity reads every failed policy again on mount.
+ * the page showing it opened: a page that started the download itself has then spent its one automatic retry, and
+ * Retry downloads it again. Infinity reads every failed policy again on mount.
  */
 function retryFailedBefore(openedAt: number) {
   return {
@@ -302,9 +304,8 @@ export function usePolicy(
 }
 
 /**
- * The policies at `uris` (each address once), with `settled` true when every one has loaded or failed: Join a Court's
- * picker shows its names then. A failed one is downloaded again on mount only if it failed before `openedAt`
- * (retryFailedBefore).
+ * The policies at `uris` (each address once), with `settled` true when every one has loaded or failed. A failed one
+ * is downloaded again on mount only if it failed before `openedAt` (retryFailedBefore).
  */
 export function usePolicies(
   subject: ReadSubject,

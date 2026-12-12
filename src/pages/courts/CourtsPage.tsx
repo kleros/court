@@ -22,7 +22,7 @@ import {
   Card,
   ConnectPrompt,
   CourtCard,
-  EmptyState,
+  EmptyCard,
   ErrorState,
   FailedFigure,
   formatAmountText,
@@ -36,7 +36,6 @@ import {
   SectionBoundary,
   Skeleton,
   Stack,
-  StrokeIcon,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
 import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
@@ -160,7 +159,6 @@ function WalletBalances({ chainId, account }: { readonly chainId: CourtChainId; 
   );
 }
 
-/** The juror's band: the wallet's balances, then the totals staked and locked from the juror read. */
 function JurorBand({
   chainId,
   account,
@@ -184,7 +182,6 @@ function JurorBand({
   );
 }
 
-/** The band's place while the juror read loads. */
 function BandLoading() {
   return (
     <div className="bg-klerosUIComponentsMediumPurple px-4 py-4 sm:px-6 lg:h-28">
@@ -282,7 +279,6 @@ function JurorCourt({
   );
 }
 
-/** The card list's place while the juror read loads. */
 function CourtsLoading() {
   return (
     <Card fluid className="relative min-w-0 overflow-hidden p-4 sm:p-6">
@@ -366,13 +362,11 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
       >
         {({ courtIds }) =>
           courtIds.length === 0 ? (
-            <Card fluid className="relative min-w-0 overflow-hidden">
-              <EmptyState
-                icon={<StrokeIcon name="scales" className="text-klerosUIComponentsSecondaryPurple size-8" />}
-                title="You have not joined any courts yet"
-                description="Click “Join a Court” above to stake PNK and start earning rewards as a juror."
-              />
-            </Card>
+            <EmptyCard
+              icon="scales"
+              title="You have not joined any courts yet"
+              description="Click “Join a Court” above to stake PNK and start earning rewards as a juror."
+            />
           ) : (
             <Stack gap={4}>
               {lockNote === undefined ? null : (

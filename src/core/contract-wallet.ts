@@ -7,11 +7,6 @@ import { Period } from "./dispute.ts";
  * D-20 (contract wallets): the previous app's detection: an account with code on chain is a contract wallet, except
  * code starting 0xef0100 (an EIP-7702 delegated account); a failed read counts as not a contract. The code is read on
  * the court's read RPC. Nothing is blocked by it.
- *
- * Exports and the screens that use them:
- * - isContractWallet: the app-wide contract-wallet banner (01) and the vote panel's line (07.2).
- * - showSameBrowserLine: the vote panel's "Reveal from this same browser" line before a hidden-court commit (D-20,
- *   07.2).
  */
 
 const EIP7702_PREFIX = "0xef0100";

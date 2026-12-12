@@ -43,15 +43,6 @@ import {
  * asked of the plan's account while the wallet shows it (M-G3: otherwise none is asked, and the castVote stops with
  * `wrong-account`). The draft is cleared once the vote lands, unless a reveal left a commit group unsent (that group's
  * reveal needs the text too).
- *
- * Exports and the screens that use them:
- * - prepareVote, VoteCheckRequest, VoteCheck, JustificationCheck: the vote panel's Commit, Vote, Reveal and Refuse
- *   buttons and the D-12 vote check (07.1-07.3): the decoded values, the rulings shown with their number (look-alikes,
- *   D-11), the signatures still needed (salt; derived key = the first justification in this browser, D-50) and the
- *   reason a button stays disabled (D-51).
- * - submitVote, VoteSubmitResult, JustificationAttempt: the check dialog's confirm button (07.1-07.3), the dialog shown
- *   again on `confirm-again` (its plan numbered as prepareVote's), the panel's warning when a justification was not
- *   sent.
  */
 
 export interface VoteCheckRequest extends VotePlanRequest {

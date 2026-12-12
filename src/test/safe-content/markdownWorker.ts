@@ -2,7 +2,7 @@ import { vi } from "vitest";
 import type { FormatRequest } from "../../safe-content/formatProtocol.ts";
 import { formatMarkdown } from "../../safe-content/markdownParse.ts";
 
-// Test support only: jsdom has no workers, so this stands in for `Worker`. Each double formats with the worker's own
+// jsdom has no workers, so this stands in for `Worker`. Each double formats with the worker's own
 // code (markdownParse.ts) on a later turn of the event loop and copies the answer as postMessage does. A test can set
 // how the next text sent to a worker is answered, and see every double made.
 
@@ -18,7 +18,7 @@ export const LATE_MS = 1_000;
 const doubles: MarkdownWorkerDouble[] = [];
 const nextAnswers: Answer[] = [];
 
-export class MarkdownWorkerDouble {
+class MarkdownWorkerDouble {
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   onmessageerror: ((event: MessageEvent) => void) | null = null;

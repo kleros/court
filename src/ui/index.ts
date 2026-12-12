@@ -1,7 +1,6 @@
 // The UI library's components, for the folders that take their UI through src/ui, and the app's own components.
 export { AlertMessage, Button, Card, DropdownCascader, Modal } from "@kleros/ui-components-library";
 export {
-  EmptyState,
   ErrorState,
   HelpTooltip,
   InfoCard,
@@ -29,6 +28,7 @@ export { ContractWalletBanner, type ContractWalletBannerProps } from "./Contract
 export { CourtCard, type CourtCardFigure, type CourtCardProps } from "./CourtCard/index.ts";
 export { CourtLogo, type CourtLogoProps } from "./CourtLogo/index.ts";
 export { CrashScreen, type CrashScreenProps } from "./CrashScreen/index.ts";
+export { EmptyCard, type EmptyCardProps } from "./EmptyCard/index.ts";
 export { FailedFigure, type FailedFigureProps } from "./FailedFigure/index.ts";
 export { FrameLayout, type FrameLayoutProps } from "./FrameLayout/index.ts";
 export { HeaderPopover, type HeaderPopoverProps } from "./HeaderPopover/index.ts";

@@ -4,9 +4,6 @@ import { answer, stubGateway, utf16le, utf8, type GatewayAnswer } from "../test/
 import type { CourtConfig } from "./config.ts";
 import { EVIDENCE_STOPPED_ERROR, loadEvidence, reloadEvidenceItem, type EvidenceItem } from "./evidence.ts";
 
-// An evidence file whose body is not-json or invalid is downloaded once more (D-58), with cache mode 'reload', in the
-// same queue slot and the same 20 s as the first download. Small hand-written bodies; a fresh Response per GET.
-
 const GATEWAY = "http://gateway.invalid";
 const SUBGRAPH = "http://subgraph.invalid/1";
 const CID = "Qmd1TMEbtic3TSonu5dfqa5k3aSrjxRGY8oJH3ruGgazRB";

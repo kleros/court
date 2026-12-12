@@ -31,44 +31,23 @@ import {
  * setStake sends: plan (no wallet), then send, each outcome a value (P2, C7, C14). The wallet interface, the bounded
  * wallet call, the chain check and the timing are core/vote.ts's.
  *
- * - planStake: checkStake on the form's read; a blocked request has no plan.
- * - sendStake, in order: the plan's account is the wallet's (C9); one send per chain and account at a time, staking,
- *   token, period and claim sends alike (the lock, held until the result, C14); a fresh readStaking and checkStake
+ * - sendStake, in order: one send per chain and account at a time, staking, token, period and claim sends alike (the
+ *   lock, held until the result, C14); the plan's account is the wallet's (C9); a fresh readStaking and checkStake
  *   right before any wallet request (blocked now = nothing sent; another queued flag, prediction or warnings =
  *   `state-changed` with the fresh check); the wallet's chain right before the request (T27#2); setStake(court, value)
  *   with the absolute value; the receipt, watched until confirmTimeoutMs (none = `pending`, check again; status 0 =
  *   `reverted`); then the outcome at the receipt's block: `applied` (a StakeSet log of KlerosLiquid for this account,
  *   court and value, and KlerosLiquid.stakeOf = value), `queued` (an item for this account, court and value at an index
- *   above the queue end read before the send), else `unknown` with the receipt; then readStaking again (D-33). A failed
- *   re-read is a value next to the outcome. A plan with a base (the stake window's) is also refused with
- *   `state-changed` when the court's stake moved since its read: the juror typed a change on that stake.
- * - watchStakeReceipt: the same receipt wait and outcome for a hash the send could not follow to its end (the wallet
- *   answered after `wallet-timeout`, or `pending` with a hash), without the lock, so a new send is not held up by it.
+ *   above the queue end read before the send, found when the queue grew by at most MAX_QUEUE_SCAN items), else
+ *   `unknown` with the receipt; then readStaking again (D-33). A failed re-read is a value next to the outcome.
  * - Unstake All: per court, the Courts page card's button is planStake(read, court, 0n) and sendStake. planUnstakeAll
  *   and sendUnstakeAll send setStake(court, 0) for every court of the ExtraViews list (in list order, as the cards are
  *   shown), each its own request and outcome; one failure never stops the next. The contract refuses 0 only for a
  *   court it does not have, so no re-check precedes them.
- *
- * Exports and the screens that use them:
- * - createStakeSession, StakeSession: one per page session (Courts page and stake form, 05.1-05.4).
- * - StakeWallet: the connected wallet as the page passes it (the same adapter as VoteWallet).
- * - planStake, StakePlan, StakePlanResult: the stake form's Stake button and a card's Unstake All (05.2, 05.4).
- * - sendStake, StakeSendResult, StakeSendError, StakeOutcome, StakeReceipt: their sends and result text (P1: a queued
- *   stake applies later only if still valid then).
- * - planUnstakeAll, sendUnstakeAll, UnstakeAllPlan, UnstakeAllPlanResult, UnstakeAllResult, UnstakeAllCourt: one action
- *   for every listed court (05.1, 05.2).
- * - stakeInFlight, StakeInFlight: the buttons' lock and progress (P2): the send in flight for a chain and account,
- *   whatever its action.
- * - watchStakeReceipt, StakeWatch, StakeWatchResult: the late outcome of a stake send (its receipt after the send
- *   returned).
- * Internal to core (core/token-send.ts, core/buy-pnk.ts, core/period-send.ts, core/claim-send.ts; not re-exported by
- * core/index.ts): locked, Progress, waitForReceipt.
  */
 
 export interface StakeInFlight {
-  /** The send holding the lock: every send (stake, Unstake All, the token sends of core/token-send.ts and
-   * core/buy-pnk.ts, the Pass Period and Execute Ruling sends of core/period-send.ts, and the reward claim of
-   * core/claim-send.ts) shares one lock per chain and account (C14). */
+  /** The send holding the lock: every action below shares one lock per chain and account (C14). */
   readonly action:
     "stake" | "unstake-all" | "deposit" | "convert" | "buy-pnk" | "pass-period" | "execute-ruling" | "claim";
   /** The setStake courts; empty for every other send. */
@@ -171,7 +150,8 @@ export function planStake(
 const courtStake = (read: StakingRead, court: bigint) =>
   read.courts.find((candidate) => candidate.court === court)?.view;
 
-/** A confirmed setStake (receipt status 1): see the module comment. */
+/** A confirmed setStake (receipt status 1): see the module comment. A `queued` stake applies later only if still valid
+ * then. */
 export type StakeOutcome = "applied" | "queued" | "unknown";
 
 export type StakeSendError =

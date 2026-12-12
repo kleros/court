@@ -41,11 +41,6 @@ import { voteStatus, type VoteAction } from "./vote-state.ts";
  * parseDraws, parseShifts and caseFigures take unchecked input: they return undefined for an input that breaks their
  * rules and never throw. The other functions take the values those return and core/dashboard.ts's decoded chain
  * reads, and do not check them again.
- *
- * Exports and their consumers: core/dashboard.ts (every function); nativeCoin: the Coherence Rewards card and the case
- * cards' unit (P28, C16); COUNT_UNVOTED_ROUNDS and ONGOING_CARD_LIMIT: re-exported by core/index.ts for the Voting
- * Performance and Ongoing Cases cards. The rest is internal to core (tests and the oracle compare them with the
- * previous app's code).
  */
 
 /** D-39 switch: true = a paid round where no seat of the account voted counts, as not coherent. */
@@ -59,7 +54,6 @@ export function nativeCoin(chainId: CourtChainId): "ETH" | "xDAI" | "sETH" {
   return chainId === 100 || chainId === 10200 ? "xDAI" : chainId === 11155111 ? "sETH" : "ETH";
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Rows
 
 /** One seat (vote slot) of the account: a Draw row. */
@@ -145,7 +139,6 @@ export function parseShifts(rows: unknown, account: Address): Shift[] | undefine
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Coherence Rewards
 
 export interface RewardTotals {
@@ -167,7 +160,6 @@ export function rewardTotals(shifts: readonly Shift[]): RewardTotals {
   return { eth, pnk, shifts: shifts.length };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Voting Performance (D-39)
 
 /** The last round's counter: its winningChoice and tied flag (getVoteCounter, or the seat tally above 512 choices). */
@@ -238,7 +230,6 @@ export function performancePercent(coherentRounds: number, countedRounds: number
   return countedRounds > 0 ? Number((coherentRounds / countedRounds).toFixed(2)) * 100 : 0;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Cases card and Ongoing Cases
 
 /** A dispute in the execution period: only counted as Closed. */
@@ -371,7 +362,6 @@ export function seatsBelongTo(seats: readonly { readonly account: Address }[], a
   return seats.every((seat) => isAddressEqual(seat.account, account));
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Case results (D-40)
 
 /** The rounds of getDispute(id) the figures read. */

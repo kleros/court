@@ -142,8 +142,6 @@ const multiplierCalls = (value: bigint) =>
     ["loserAppealPeriodMultiplier", [], [value]],
   ]);
 
-// ---------------------------------------------------------------------------------------------------------------
-
 describe("the reads on the oracle flow vectors (recorded requests replayed, recorded outcome)", () => {
   /** Vectors whose recorded outcome has no applied ruling: ours. */
   const NO_VALUE: Record<string, unknown> = {
@@ -273,8 +271,6 @@ describe("the reads on the oracle flow vectors (recorded requests replayed, reco
     }
   });
 });
-
-// ---------------------------------------------------------------------------------------------------------------
 
 describe("readExecutedRuling on the fake chain", () => {
   it("reads the Ruling logs from the first block of the execution period, then the value costs no request in the same session (C7)", async () => {
@@ -439,8 +435,6 @@ describe("readExecutedRuling on the fake chain", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
-
 describe("verified rulings (C7)", () => {
   const twoValues = (maxRange: number) =>
     appealChain({ maxRange, logs: [rulingLog(EXECUTION_BLOCK + 2, 1), rulingLog(EXECUTION_BLOCK + 4, 2)] });
@@ -512,8 +506,6 @@ describe("verified rulings (C7)", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------------------------------------------
 
 describe("read budget and error kinds", () => {
   it("spends at most 1500 requests per call; the applied ruling stays when the funding read runs out (budget)", async () => {
@@ -589,8 +581,6 @@ describe("read budget and error kinds", () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------------------------------------------
 
 function deadlineInput(
   overrides: { period?: number; courtRuling?: bigint; lastPeriodChange?: bigint; appealPeriodTime?: bigint } = {},
@@ -723,8 +713,6 @@ describe("readLoserDeadline", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------------------------------------------
 
 describe("never throws on any answer", () => {
   const junk: unknown[] = [

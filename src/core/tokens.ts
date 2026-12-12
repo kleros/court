@@ -25,17 +25,6 @@ import { SIDE_CHAIN_ID } from "./juror.ts";
  *   stPNK opens the deposit window when there is xPNK, the "no PNK" window when there is none, else the stake form
  *   (stakePressAction). Nothing here opens a window by itself.
  * - Convert (P18): an amount above 0 and at most convertAvailable, compared exactly in wei.
- *
- * Exports and the screens that use them:
- * - TokenId, stakeTokenId: which token a chain stakes, for the page's unit labels (05.4, 05.7, 08.9; C15).
- * - readTokens, TokenReadResult, TokenRead, EthereumTokens, GnosisTokens: the PNK balance card (05.7), the Gnosis PNK
- *   actions (05.9), the Ethereum "Court on Gnosis" offer reading Gnosis balances (05.10), the Convert card (08.9);
- *   read again after each token send (D-33, core/token-send.ts, core/buy-pnk.ts) and right before it.
- * - convertAvailable: the Convert card's available amount and "use max." (08.9).
- * - showDepositButton, stakePressAction, StakePressAction: the Gnosis Deposit button and the stake form's Gnosis
- *   branch (05.4, 05.9; D-49).
- * - checkConvert, ConvertCheck, ConvertError: the Convert card's rule (08.9.1; P18).
- * - convertChain: which chain the Convert page reads and sends on for its route (08.8; C16).
  */
 
 export type TokenId = "PNK" | "xPNK" | "stPNK";

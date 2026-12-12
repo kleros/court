@@ -151,8 +151,6 @@ describe("readCourtsCard (the Courts card, P27)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
-
 const TIMES = [100n, 200n, 300n, 400n] as const;
 
 function ongoingSetup(count: number) {

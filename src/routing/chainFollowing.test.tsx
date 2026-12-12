@@ -221,6 +221,11 @@ describe("the switch dialog", () => {
   ] as const) {
     it(`closed by ${name} shows the case on the wallet's chain, saying it is another case`, async () => {
       const { view } = await connectedAt("/100/cases/5?requiredChainId=100#v", 1);
+      // react-aria focuses the dialog a frame after it opens when the last input was a virtual click; Escape needs it.
+      if (name === "Escape")
+        await waitFor(() => {
+          expect(dialog()?.contains(document.activeElement)).toBe(true);
+        });
       act(close);
       await settle();
       expect(view.current()).toMatchObject({

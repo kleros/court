@@ -40,11 +40,6 @@ import type { RealityProxy } from "./reality-proxies.ts";
  * attempt, at most 1500 requests (retries included) shared by every attempt of one case page load, 2 retries after 500
  * ms and 2000 ms for errors other than a log search refused for its range, log windows of 10000 blocks shrinking by 5
  * down to 100, 8 windows at a time, newest first.
- *
- * Exports and the screens that use them (spec 03.2):
- * - fetchRealityQuestion, createLookupBudget, LookupBudget, RealityLookup, RealityQuestionData, UnavailableReason,
- *   InvalidReason: core/casefile.ts (case page 06.5: options, question line and notice 03.7; round history 06.10).
- * - LOOKUP_LIMITS: tests.
  */
 
 export const LOOKUP_LIMITS = {
@@ -129,7 +124,6 @@ export interface RealityRequest {
   readonly entry: RealityProxy;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Errors (internal: every one ends as a RealityLookup result)
 
 class LookupLimitError extends Error {
@@ -174,7 +168,6 @@ function isTimeout(error: unknown): boolean {
   return false;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // JSON-RPC
 
 interface Attempt {
@@ -361,7 +354,6 @@ function requireSingleLog(logs: readonly Log[]): Log {
   return only;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Decoding
 
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -414,7 +406,6 @@ async function getTemplateText(rpc: Rpc, entry: RealityProxy, templateId: bigint
   return utf8(text);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Lookup
 
 const questionFilter = (entry: RealityProxy, questionId: Hex): LogFilter => ({
@@ -585,7 +576,6 @@ async function search(arbitratorRpc: Rpc, realityRpc: Rpc, entry: RealityProxy, 
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Locator (T10#1)
 
 interface Locator {
@@ -682,7 +672,6 @@ async function viaLocator(
   return undefined;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Attempts and sharing
 
 interface RealityLedger {

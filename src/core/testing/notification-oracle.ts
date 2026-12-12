@@ -5,7 +5,7 @@
 //   then node_modules/.bin/prettier --write src/core/testing/notification-oracle.ts (layout only).
 // Rows from the previous app's code (commit 6df637a) under web3 1.5.2: use-notifications.js:44-102, :138, :140-142,
 // :144-156 and :158, notifications-card.js:39; per scenario: its chain state, its events and its rows per juror.
-// Every account, amount, file and block is made up. Test support only; do not edit by hand.
+// Every account, amount, file and block is made up. Do not edit by hand.
 export const notificationOracle = {
   meta: {
     master: "6df637a",

@@ -20,6 +20,20 @@ export function stubTransport(create: typeof createTransport): NonNullable<Brows
     });
 }
 
+/**
+ * The real SDK, its init handed the stub transport, for a test file's vi.mock("@sentry/browser") factory: each init's
+ * options go to `initOptions` and each envelope to `sentEnvelopes`.
+ */
+export function withStubTransport(sentry: typeof import("@sentry/browser")): typeof import("@sentry/browser") {
+  return {
+    ...sentry,
+    init: (options: Parameters<typeof sentry.init>[0] = {}) => {
+      initOptions.push(options);
+      return sentry.init({ ...options, transport: stubTransport(sentry.createTransport) });
+    },
+  };
+}
+
 /** The JSON items of the envelopes sent so far: each envelope's header, item headers and payloads. */
 function envelopeItems(): Record<string, unknown>[] {
   return sentEnvelopes.flatMap((envelope) =>

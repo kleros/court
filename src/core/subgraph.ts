@@ -17,17 +17,6 @@ import type { CourtConfig } from "./config.ts";
  * SUBGRAPH_PAGE_LIMIT pages; the next page's cursor (the last row's id) must come after the previous one in string
  * order. A request past the time limit, a list that needs more pages, or a cursor that does not advance throws: the
  * rows read so far are never returned.
- *
- * Exports and the screens that use them:
- * - readDraws(account): My Cases list, tabs and case cards (06.1, 06.2), dashboard Cases card (04.5), Ongoing Cases
- *   card (04.7).
- * - readDraws(account, disputeId): case page header (PNK locked, phase and deadline, Pass Period, Execute Ruling,
- *   too-old check: 06.3, 06.4) and the vote panel's drawn/vote state (06.11, 07.1), which also gates the evidence
- *   ruling pill (06.8) and round history default (06.10).
- * - readShifts: dashboard Coherence Rewards card (04.3) and Voting Performance card (04.6).
- * - readEvidenceList: case page evidence list (06.8), through loadEvidence (core/evidence.ts) that fetches each file.
- * - Draw, TokenAndETHShift, EvidenceListItem: the rows of the above.
- * - SUBGRAPH_PAGE_LIMIT, SUBGRAPH_TIMEOUT_MS: the bounds above (C9); the tests and the lab proof read them.
  */
 
 /** A Draw entity: id `<disputeID>-<appeal>-<voteID>`; BigInt fields as decimal strings. */

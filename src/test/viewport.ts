@@ -63,3 +63,9 @@ export function resetViewport(): void {
   width = DEFAULT_WIDTH;
   listeners.clear();
 }
+
+/** Sets document.hidden as a browser does when the tab is left, and tells the page. */
+export function setHidden(hidden: boolean): void {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event("visibilitychange"));
+}

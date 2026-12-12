@@ -1,18 +1,11 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { initOptions, sentEnvelopes } from "../test/sentry/stubTransport.ts";
 
-// The real SDK, its init handed a transport that keeps each envelope in the test instead of sending it.
-vi.mock("@sentry/browser", async (importOriginal) => {
-  const sentry = await importOriginal<typeof import("@sentry/browser")>();
-  const stub = await import("../test/sentry/stubTransport.ts");
-  return {
-    ...sentry,
-    init: (options: Parameters<typeof sentry.init>[0] = {}) => {
-      stub.initOptions.push(options);
-      return sentry.init({ ...options, transport: stub.stubTransport(sentry.createTransport) });
-    },
-  };
-});
+vi.mock("@sentry/browser", async (importOriginal) =>
+  (await import("../test/sentry/stubTransport.ts")).withStubTransport(
+    await importOriginal<typeof import("@sentry/browser")>(),
+  ),
+);
 
 let sentry: typeof import("./sentry.ts");
 let isInitialized: typeof import("@sentry/browser").isInitialized;

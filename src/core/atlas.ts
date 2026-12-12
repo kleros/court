@@ -129,7 +129,6 @@ function connectedAccount(value: unknown): Address | undefined {
   return account === zeroAddress ? undefined : account;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Sign-in state
 
 export type AtlasSignIn =
@@ -292,7 +291,6 @@ export function clearAtlasSignIn(session: AtlasSession, config: CourtConfig, acc
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Transport
 
 /** Why an Atlas request gave no answer this module can use. */
@@ -415,7 +413,6 @@ async function oneAtATime<T>(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Sign-in
 
 export type AtlasSignInError =
@@ -570,7 +567,6 @@ export async function signInToAtlas(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Email settings
 
 export interface EmailSettings {
@@ -807,7 +803,6 @@ export async function unsubscribeFromEmails(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Pure rules of the popover
 
 /** async-validator 1.11.5's email pattern, the one the previous app's form uses (its `\[` inside the two classes
@@ -847,7 +842,6 @@ export function minutesUntilEmailUpdate(settings: EmailSettings, now: number): n
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Email confirmation (spec 04.10)
 
 export type EmailConfirmationParams =

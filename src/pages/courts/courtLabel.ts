@@ -7,7 +7,7 @@ import {
   type SectionData,
 } from "../../data/index.ts";
 
-const POLICY_ERROR = "The court policy could not load.";
+export const POLICY_ERROR = "The court policy could not load.";
 
 /** A court's name where it has none to show: "Court #<id>". */
 export const numberedCourt = (courtId: bigint) => `Court #${courtId.toString()}`;

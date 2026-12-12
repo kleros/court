@@ -13,13 +13,6 @@ import { Period, readAccountVoteSlots, readDispute, readDisputeRounds, type Vote
  * differs; drawing is complete when disputes(id).drawsInRound equals the current round's votesLengths entry.
  * hiddenVotes is read from courts(disputes(id).subcourtID) on every read (an appeal can move a dispute to another
  * court).
- *
- * Exports and the screens that use them:
- * - readVoteState, VoteState, VoteStateRead: the vote panel (07.1-07.3), read on load, when drawing completes, at each
- *   period change and right before a commit or vote is sent (core/vote.ts).
- * - voteStateChanges, VoteStateChanges: the panel's re-read schedule (what changed between two reads).
- * - voteStatus, VoteStatus, VoteAction: the panel's status line, its controls and "success only when every seat is
- *   cast" (S-A5, 07.1-07.3); core/vote.ts send lists and plans.
  */
 
 export interface VoteState {

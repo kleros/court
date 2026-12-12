@@ -124,6 +124,9 @@ function expectNothingStarted(made: ReturnType<typeof factories>, calls: readonl
   expect(made.render).not.toHaveBeenCalled();
 }
 
+/** What a boot records through factories() and testWindow() when it runs to the end, in order. */
+const EVERY_STEP = ["sentry", "service workers", "storage", "theme", "wallet", "services", "query client", "render"];
+
 const root = () => document.getElementById("root") as HTMLElement;
 
 describe("boot step 1: a framed page", () => {
@@ -154,16 +157,7 @@ describe("boot step 1: a framed page", () => {
     const calls: string[] = [];
     const made = factories(calls);
     boot(testWindow(calls), made);
-    expect(calls).toEqual([
-      "sentry",
-      "service workers",
-      "storage",
-      "theme",
-      "wallet",
-      "services",
-      "query client",
-      "render",
-    ]);
+    expect(calls).toEqual(EVERY_STEP);
     expect(made.createTheme).toHaveBeenCalledWith(made.storage);
     expect(made.createWallet).toHaveBeenCalledWith(window.location.origin, "dark");
     const wallet = made.createWallet.mock.results[0]?.value;
@@ -187,16 +181,7 @@ describe("boot steps 4 to 6", () => {
       throw new Error("Sentry failed to start.");
     });
     boot(testWindow(calls), made);
-    expect(calls).toEqual([
-      "sentry",
-      "service workers",
-      "storage",
-      "theme",
-      "wallet",
-      "services",
-      "query client",
-      "render",
-    ]);
+    expect(calls).toEqual(EVERY_STEP);
   });
 
   it("a browser that refuses the worker registrations leaves the rest of the boot running", async () => {
@@ -205,16 +190,7 @@ describe("boot steps 4 to 6", () => {
     // A refusal left unhandled fails the whole run: vitest reports every unhandled rejection as an error.
     boot(testWindow(calls, { registrations: () => Promise.reject(new Error("The browser refused.")) }), made);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(calls).toEqual([
-      "sentry",
-      "service workers",
-      "storage",
-      "theme",
-      "wallet",
-      "services",
-      "query client",
-      "render",
-    ]);
+    expect(calls).toEqual(EVERY_STEP);
   });
 
   it("a browser without the worker API, or one whose API throws, starts the app all the same", () => {

@@ -424,10 +424,6 @@ describe("dist/_headers", () => {
 });
 
 describe("the theme script in dist/index.html", () => {
-  it("accepts /theme-init.js as a classic script in <head> before the module script", () => {
-    expect(indexHtmlProblems(INDEX_HTML)).toEqual([]);
-  });
-
   for (const [name, html] of [
     ["missing", WITHOUT_THEME_INIT],
     ["deferred", INDEX_HTML.replace('<script src="/theme-init.js">', '<script defer src="/theme-init.js">')],

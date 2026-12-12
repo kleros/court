@@ -55,7 +55,9 @@ describe("the terms band", () => {
 
   it("puts every label on one shared row and every value on the next", () => {
     render(<TermsBand faces={FACES} partOf={[{ id: "0", name: "General Court" }]} />);
-    for (const face of document.querySelectorAll("dl > div")) {
+    const faces = document.querySelectorAll("dl > div");
+    expect(faces).toHaveLength(5);
+    for (const face of faces) {
       expect(face.classList).toContain("grid-rows-subgrid");
       expect(face.classList).toContain("row-span-2");
       expect(face.querySelector("dt")?.classList).toContain("self-end");

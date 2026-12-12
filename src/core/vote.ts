@@ -75,24 +75,6 @@ import { readVoteState, voteStatus, type VoteAction, type VoteState } from "./vo
  * - Errors (M-G4): every outcome is a value (rejected by the wallet, wallet error or timeout, reverted, read failure,
  *   storage warning); a send in flight for a chain, account and dispute holds a lock, released on every outcome, so a
  *   later send (Refuse included) always works without a reload.
- *
- * Exports and the screens that use them:
- * - createVoteSession, VoteSession, VoteClock, VoteTiming: one per page session (case page 07); DEFAULT_VOTE_TIMING:
- *   the panel's wording of how long a wallet prompt and a pending send are waited for (07.2, 07.3).
- * - VoteWallet: what the page passes for the connected wallet (wagmi's wallet client, adapted).
- * - VotePlanRequest, VoteAnswer, VotePlan, VotePlanGroup, VotePlanResult, VotePlanError, VoteSendResult,
- *   VoteSendError, VoteSendGroup, GroupOutcome: the results of core/vote-flow.ts's prepareVote and submitVote, the vote
- *   panel's Commit, Vote, Reveal and Refuse buttons, its D-12 check dialog and the dialog's confirm button (07.1-07.3).
- * - planVote, sendVote: the chain steps those two build on, without the justification rule (D-51) or the look-alike
- *   numbers (D-11), so the panel never calls them; not re-exported by core/index.ts (the lab proof imports them from
- *   this file).
- * - voteInFlight, VoteInFlight: the panel's locked controls and progress (T19#2, T21#2).
- * - obtainSaltSecret, SaltSecretResult: an account's salt secret; sendVote and recoverCommittedVote use it for the
- *   plan's account. Not re-exported by core/index.ts (the lab proof imports it from this file).
- * - recoverCommittedVote, RecoveryResult: the case page on view (committed, not voted, nothing stored, options
- *   loaded) and the panel's "find my vote" action (07.3).
- * Internal to core (not re-exported by core/index.ts): sendVoteWith, CastHooks (the justification steps around each
- * castVote), obtainDerivedSecret, callWallet, walletAccount, chainCheck, within, chainNumber, isPlainObject.
  */
 
 export interface VoteClock {
@@ -281,7 +263,7 @@ export type SaltSecretResult =
  * account as returned when it is 0x + even hex, else `invalid-signature` and nothing is stored; its signer is checked
  * against that account and a mismatch is only a warning. A stored secret is never replaced: when a well-formed one was
  * stored while the prompt was open (another page session of this browser), that one is returned, with no warning, and
- * the new signature is not stored.
+ * the new signature is not stored. Not re-exported by core/index.ts: the lab proof imports it from this file.
  */
 export async function obtainSaltSecret(
   session: VoteSession,
@@ -464,7 +446,11 @@ export type VotePlanResult =
 export const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** Every check of a vote, before any wallet interaction (M-G1). No wallet is passed: it cannot ask one. */
+/**
+ * Every check of a vote, before any wallet interaction (M-G1). No wallet is passed: it cannot ask one. It applies
+ * neither the justification rule nor the look-alike numbers; core/vote-flow.ts prepareVote adds both. Not re-exported
+ * by core/index.ts: the lab proof imports it from this file.
+ */
 export async function planVote(session: VoteSession, request: VotePlanRequest): Promise<VotePlanResult> {
   try {
     return await plan(session, request, undefined);
@@ -763,7 +749,10 @@ export function chainNumber(value: unknown): number | undefined {
 
 /**
  * Sends a plan (see the module comment for the order). Never rejects; every outcome is a value. The lock for the
- * plan's chain, account and dispute is held from the first step to the result.
+ * plan's chain, account and dispute is held from the first step to the result. It applies neither the justification
+ * rule nor the look-alike numbers; core/vote-flow.ts submitVote applies the rule for a vote or reveal and adds the
+ * look-alike numbers to a `confirm-again` plan. Not re-exported by core/index.ts: the lab proof imports it from this
+ * file.
  */
 export async function sendVote(
   session: VoteSession,

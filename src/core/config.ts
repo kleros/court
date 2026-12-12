@@ -5,18 +5,6 @@ import type { CourtChainId } from "./chains.ts";
  * What the core needs to read a chain: its read RPC and the court's contract addresses. Core never reads
  * import.meta.env; the app builds this in src/env.ts from the same REACT_APP_* names as the previous app, and the
  * lab builds it from a session.
- *
- * Exports and the screens that use them:
- * - CourtConfig, CourtContracts, ContractName: every core read; its displaySubgraphUrls: the display subgraph queries
- *   (core/subgraph.ts); its ipfsGateway: IPFS URLs and gateway files (core/ipfs.ts, policy.ts, evidence.ts,
- *   casefile.ts, and the reward snapshot files of claims.ts and apy.ts; later scripts); its metaEvidenceUrl: the case
- *   file service GET (core/casefile.ts, 02.3.3); its justificationsUrl: the vote panel's justification POST and round
- *   history's justifications (core/justification.ts, 07.2-07.3, 06.10.5).
- * - readRpcUrl: core/client.ts readClient, core/binding.ts logClient and the configuration checks of core/casefile.ts
- *   and core/evidence.ts; later the dynamic-script runner's per-chain RPC (02.1, 02.3.4).
- * - contractAddress: every core read and wallet action (setStake 05.4, votes 07, deposit 05.9, Convert 08.9, Buy PNK
- *   08.2, reward claims 04.11).
- * - MERKLE_REDEEM_ADDRESSES: src/env.ts courtConfig (the reward claims' contract per chain, 04.1.6, 04.11).
  */
 
 /** Contract slots, named after the previous app's env names (KLEROS_LIQUID*, KLEROS_LIQUID_EXTRA_VIEWS*, PINAKION*,

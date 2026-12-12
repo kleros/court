@@ -57,18 +57,6 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
  * - Evidence: the case page alone reads it: at most 2 attempts of 1 eth_getLogs.
  * Then unverifiable (`cap-reached` once the caller's attempts are spent). A provider range error ends the read at
  * once as unverifiable: no windowed or chunked scan (within these caps a scan cannot cover the range).
- *
- * Exports and the screens that use them:
- * - createCaseFileSession, CaseFileSession, CaseFileStorage, CaseFileClock: one per page session, passed to
- *   loadCaseFile (case page 06.5, case cards 06.2, Ongoing Cases 04.7, round history 06.10) and loadBoundEvidence
- *   (case page Evidence card 06.8).
- * - BindingFacts, LogPosition, UnverifiableReason, ReadContext: their results.
- * - readBinding, readEvidenceLogs, cachedEntry, writeCachedEntry, BindingRead, DisputeLogFacts, EvidenceRead,
- *   EvidenceLog: used by core/casefile.ts and core/evidence.ts only (not re-exported by core/index.ts).
- * - EVIDENCE_URI_MAX_LENGTH: core/evidence.ts (re-exported there).
- * - rangeLimitSeen: core/evidence.ts only (the list's "possibly incomplete" mark; not re-exported).
- * - logClient, classifyLogError: also the appeal reads (core/appeal-rpc.ts) and the Reality question lookup
- *   (core/reality-question.ts); isHexData: also the Reality question lookup. None is re-exported.
  */
 
 const DISPUTE_TOPIC: Hex = "0x74baab670a4015ab2f1b467c5252a96141a2573f2908e58a92081e80d3cfde3d";
@@ -734,7 +722,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Case-file cache entries (T10#0, T16#5). Written by core/casefile.ts only for ruled disputes whose binding read and
 // whose file passed every check; read only for ruled disputes. Never the previous app's
 // `@@kleros/court/metaevidence/v2`.

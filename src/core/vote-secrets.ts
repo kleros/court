@@ -32,22 +32,6 @@ import { toIpfsPath } from "./ipfs.ts";
  *   only when it is the salt just signed and that signature does not recover to the plan's account, or asked a second
  *   time does not come back as the same bytes (core/vote.ts `salt-not-stored`: signing again may not give the same
  *   salt).
- *
- * Exports and the screens that use them:
- * - VoteStorage: core/vote.ts createVoteSession (the app passes window.localStorage).
- * - SALT_MESSAGE: the salt signature request (07.2, 07.3) and the D-12 vote check's signature notice.
- * - voteSalt, commitHash: core/vote.ts send step (07.2, 07.3) and the lab proof (M-CUT functions half).
- * - readStoredVote, StoredVote: the case page's recovery trigger ("committed, not voted, nothing stored", 07.3).
- * - readCommitRecord, committedCaseFile, CommitRecord, CommitRecordInput, CommittedCaseFile: the vote panel's choice
- *   of case file during the reveal period (S-B-freeze, 07.3).
- * - writeCommitRecord: core/vote.ts, and the page after a commit that came back pending is seen on chain (07.2).
- * - VoteWarning, StoredItem, StoredShape: core/vote.ts results.
- * - DERIVED_KEY_MESSAGE: the derived-key signature request (07.2, 07.3) and the D-12 vote check's notice (D-50).
- * - readJustificationDraft, writeJustificationDraft, clearJustificationDraft: the vote panel's justification box
- *   (07.2, 07.3): kept per chain, account and dispute as typed, cleared once the vote lands.
- * Internal to core (not re-exported by core/index.ts): readStoredSaltSecret, writeSaltSecret, isSecretShape,
- * writeStoredVote, storedVoteText, storedShapeOf, saltStorageKey, storedVoteKey, commitRecordKey,
- * readStoredDerivedSecret, writeDerivedSecret, isDerivedSecretShape, derivedKeyStorageKey, justificationDraftKey.
  */
 
 /** The previous app's salt signature message, verbatim. */

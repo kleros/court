@@ -66,7 +66,7 @@ export interface ThemeStore {
 }
 
 /**
- * Boot step 6: the page's theme over the boot's storage, applied as the pre-paint script applied it. Other tabs follow a
+ * The page's theme over the boot's storage, applied as the pre-paint script applied it. Other tabs follow a
  * toggle through the storage event; a value there that is no theme is ignored. Never throws for storage that is
  * missing, full or throws: the theme then holds for this page only.
  */

@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saltStorageKey, storedVoteKey } from "../core/vote-secrets.ts";
+import { deferred } from "../test/deferred.ts";
 import { renderRouting, settle, testStorage, urlOf } from "../test/routing/renderRouting.tsx";
 import { framedRoutes } from "../test/shell/framedRoutes.tsx";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
@@ -43,16 +44,6 @@ afterEach(() => {
   reads.native.mockReset();
   reads.pnk.mockReset();
 });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((settleOk, settleError) => {
-    resolve = settleOk;
-    reject = settleError;
-  });
-  return { promise, resolve, reject };
-}
 
 async function openConnected(path: string, walletChain: number, storage?: Storage) {
   const wallet = await createConnectedTestWallet({ chainId: walletChain, accounts: [TEST_ACCOUNT, OTHER_ACCOUNT] });

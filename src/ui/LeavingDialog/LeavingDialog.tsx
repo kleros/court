@@ -19,11 +19,10 @@ const REASON: Record<LeavingWarning, string> = {
 };
 
 /**
- * The warning before a link in creator text leaves the court: core Modal with the Facet head, why it warns, the whole
- * address in its own block (wrapping anywhere, never cut, where it goes in semibold), then Cancel, which holds the
- * focus when it opens, and Continue. Cancel, Escape and a press outside close it with nothing opened. The address is
- * the URL parser's text, in which every non-ASCII character, direction marks included, is percent-encoded, so what it
- * shows is what opens.
+ * The warning before a link in creator text leaves the court. The whole address shows in its own block, wrapping
+ * anywhere and never cut. Cancel holds the focus when it opens; Cancel, Escape and a press outside close it with
+ * nothing opened. The address is the URL parser's text, which is ASCII only (a web address's host in Punycode, other
+ * non-ASCII characters percent-encoded), so no direction mark can change how it reads, and what it shows is what opens.
  */
 export function LeavingDialog({ href, warning, isOpen, onCancel, onContinue }: Readonly<LeavingDialogProps>) {
   const { before, where, after } = addressParts(href);

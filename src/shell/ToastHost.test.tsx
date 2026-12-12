@@ -4,6 +4,7 @@ import { chainName } from "../core/index.ts";
 import { JUROR, OTHER } from "../core/testing/staking-fixture.ts";
 import { deliver, startSend } from "../data/sends/outcomes.ts";
 import { fillClasses, stockRender } from "../test/ui/libraryLook.tsx";
+import { setHidden } from "../test/viewport.ts";
 import { ToastStack } from "../ui/index.ts";
 import { ToastHost } from "./ToastHost.tsx";
 
@@ -21,12 +22,6 @@ const press = () =>
     value: 1500n * 10n ** 18n,
     base: 0n,
   });
-
-/** Sets document.hidden as a browser does when the tab is left, and tells the page. */
-function setHidden(hidden: boolean) {
-  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-  document.dispatchEvent(new Event("visibilitychange"));
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -99,7 +94,11 @@ describe("ToastHost's outcome toasts", () => {
     expect(screen.getByRole("status").textContent).toContain("You rejected the request in your wallet.");
     act(() => {
       setHidden(false);
-      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(9_999);
+    });
+    expect(screen.getByRole("status").textContent).toContain("You rejected the request in your wallet.");
+    act(() => {
+      vi.advanceTimersByTime(1);
     });
     expect(screen.getByRole("status").textContent).toBe("");
   });

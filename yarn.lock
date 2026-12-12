@@ -4477,7 +4477,6 @@ __metadata:
     react-aria-components: "npm:1.22.1"
     react-dom: "npm:18.3.1"
     react-is: "npm:18.3.1"
-    react-markdown: "npm:9.1.0"
     react-router: "npm:7.18.4"
     remark-parse: "npm:11.0.0"
     remark-rehype: "npm:11.1.2"
@@ -7980,7 +7979,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-markdown@npm:9.1.0, react-markdown@npm:^9.0.1":
+"react-markdown@npm:^9.0.1":
   version: 9.1.0
   resolution: "react-markdown@npm:9.1.0"
   dependencies:

@@ -1,7 +1,8 @@
 import { vi } from "vitest";
 
-// Test support only (no app code imports it): stubs fetch for the case file service, the IPFS gateway and the display
-// subgraph, and records every request. An unplanned URL fails the test.
+// Stubs fetch for the case file service, the IPFS gateway and the display
+// subgraph, and records every planned request. An unplanned URL is not in `seen` and rejects the mocked fetch, which
+// fails the test only when the rejection goes unhandled or changes what the test asserts.
 
 export type HttpAnswer =
   { readonly status?: number; readonly body: unknown; readonly text?: boolean } | "network error";

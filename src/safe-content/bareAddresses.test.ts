@@ -1,24 +1,9 @@
 // @vitest-environment node
-import type { Element, ElementContent, Root, RootContent } from "hast";
+import type { Element, Root } from "hast";
 import { describe, expect, it } from "vitest";
+import { elements, tree, wordsOf } from "../test/safe-content/hastTree.ts";
 import { PLAIN_RUN } from "./formatProtocol.ts";
-import { formatMarkdown, MAX_NESTING } from "./markdownParse.ts";
-
-function tree(text: string): Root {
-  const answer = formatMarkdown(1, text);
-  if (!("tree" in answer)) throw new Error("not formatted");
-  return answer.tree;
-}
-
-function wordsOf(node: Root | RootContent | ElementContent): string {
-  if (node.type === "text") return node.value;
-  if (node.type !== "element" && node.type !== "root") return "";
-  return node.children.map((child: RootContent) => wordsOf(child)).join("");
-}
-
-function elements(node: Root | Element): Element[] {
-  return node.children.flatMap((child) => (child.type === "element" ? [child, ...elements(child)] : []));
-}
+import { MAX_NESTING } from "./markdownParse.ts";
 
 const anchors = (node: Root | Element) => elements(node).filter((element) => element.tagName === "a");
 

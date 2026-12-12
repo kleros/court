@@ -330,7 +330,6 @@ describe("draws failures on every draws-based read (T03-draws-failure-spinner, P
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
 // Voting Performance
 
 /** A paid one-round dispute where the juror votes `mine` and the two others vote 1 (the winner). */
@@ -656,7 +655,6 @@ describe("readVotingPerformance (D-39, C3, C4)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
 // Cases card and Ongoing Cases
 
 const TIMES = [100n, 200n, 300n, 400n] as const;
@@ -975,7 +973,6 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
 // Case results (D-40)
 
 describe("readCaseResults (My Cases cards, D-40)", () => {
@@ -1184,7 +1181,6 @@ describe("readCaseHeader (case header, D-40)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
 // Request counts
 
 /** A made-up juror with 300 disputes, 350 case-rounds and 525 seats (one subgraph page), every round paid, two
@@ -1256,7 +1252,6 @@ describe("request counts (bounded reads)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
 // Late answers
 
 describe("an answer that comes back after the session names no account (C3-account-switch)", () => {

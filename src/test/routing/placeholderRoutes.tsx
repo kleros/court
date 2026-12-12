@@ -1,7 +1,7 @@
 import { createAppRoutes, type CasePageProps, type PageProps } from "../../routing/index.ts";
 import { PageHead, ScreenPage } from "../../ui/index.ts";
 
-// Test support only: the app's routes with every page a placeholder that shows its name and chain, for tests of
+// The app's routes with every page a placeholder that shows its name and chain, for tests of
 // routing itself, so a page's own reads and controls (and the providers they need) are not part of what they check.
 
 function placeholder(name: string) {

@@ -28,7 +28,7 @@ async function openFramed(entries: readonly string[], options: { walletChain?: n
     ...(options.storage === undefined ? {} : { storage: options.storage }),
   });
   await settle();
-  return { wallet, view };
+  return { view };
 }
 
 const header = (options: { hidden?: boolean } = {}) => screen.getByRole("banner", options);

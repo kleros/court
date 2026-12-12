@@ -183,7 +183,6 @@ describe("tallySeats against the contract's counter, every vote order (C3)", () 
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
 // readRoundCause
 
 interface Vector {
@@ -584,7 +583,6 @@ describe("readSeatTally", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------
 // decisionFacts
 
 const POSITION = { blockNumber: 1, logIndex: 0 };

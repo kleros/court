@@ -1,7 +1,7 @@
 import type { Hex } from "viem";
 import { addresses, calldata, words, type Answer, type Word } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it): KlerosLiquid answers for the decision facts and the period sends,
+// KlerosLiquid answers for the decision facts and the period sends,
 // written word by word from the contract source (KlerosLiquid.sol), never with the ABI under test.
 
 const ZERO_COMMIT = `0x${"00".repeat(32)}` as Hex;

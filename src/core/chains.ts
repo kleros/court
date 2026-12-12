@@ -1,14 +1,5 @@
 /**
  * The chains Court V1 runs on, their names and block explorers.
- *
- * Exports and the screens that use them:
- * - courtChainIds, isCourtChainId: chain in the URL and the wallet's chain (01.6 routes, 01.7 chain gate).
- * - chainName: "Switch to {name}" modal and its button (01.7, 05.10), "Court on {name}" offers (05.10),
- *   "does not exist on {name}" on the case page (06.3).
- * - chainShortName: network badge (01.8) and the unsupported-chain fallback list (01.4).
- * - explorerAddressUrl: address links (01.16 EthAddress, 06.8 evidence submitter).
- * - explorerTransactionUrl: "View details" on transaction steps (05.9).
- * - explorerBaseUrl: Gnosis blockExplorerUrls in the add-chain request (05.10).
  */
 
 /** The previous app's supportedChainIds order (Object.keys of a numeric-keyed object: ascending). */

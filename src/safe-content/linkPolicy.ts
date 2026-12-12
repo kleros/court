@@ -15,8 +15,8 @@ export type LeavingWarning = "site" | "mail" | "phone" | "file-page" | "file-unc
  * - `check`: a file on a Kleros file server: in a new tab with no warning when the server's answer for that exact address
  *   says it is no page, else after the warning;
  * - `warn`: after the warning, for every other address: http on any host, mailto, tel and every other https origin.
- * A site or file server matches only by its whole origin (https, host, no port) and with no user part, so a look-alike
- * host, an added port or a trailing dot warns.
+ * An address matches a site or file server only when it has no user part and its https origin (host and port) equals a
+ * listed origin exactly: a look-alike host, another port or a trailing dot makes another origin.
  */
 export type LeavingRoute =
   | { readonly kind: "open" }

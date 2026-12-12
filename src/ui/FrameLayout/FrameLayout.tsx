@@ -18,8 +18,7 @@ export interface FrameLayoutProps {
 }
 
 /**
- * The page frame: the ground under everything, then the header, the banner region, the screen and the footer, all on
- * the same 1152 px grid. The header stacks above the screen, so what drops from it paints over the cards.
+ * The page frame. The header stacks above the screen, so what drops from it paints over the cards.
  */
 export function FrameLayout({ header, banner, children, footer, className }: Readonly<FrameLayoutProps>) {
   return (

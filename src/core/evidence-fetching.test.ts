@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { getAddress } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { lazyBody } from "../test/gateway-double.ts";
 import { createCaseFileSession } from "./binding.ts";
 import type { CourtConfig } from "./config.ts";
 import {
@@ -120,21 +121,6 @@ function hang(signal: AbortSignal): Promise<Response> {
   return new Promise((_resolve, reject) =>
     signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }),
   );
-}
-
-/** A lazy body of `total` bytes of "a" in 4 KiB chunks; `pulled` counts the bytes the reader took. */
-function lazyBody(total: number) {
-  const chunk = new Uint8Array(4096).fill(0x61);
-  const counter = { pulled: 0 };
-  const body = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (counter.pulled >= total) return controller.close();
-      const part = chunk.subarray(0, Math.min(chunk.length, total - counter.pulled));
-      counter.pulled += part.length;
-      controller.enqueue(part);
-    },
-  });
-  return { body, counter };
 }
 
 const pageUrls = (from: number, to: number) =>

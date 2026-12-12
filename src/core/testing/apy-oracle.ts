@@ -6,7 +6,7 @@
 // APY from the previous app's code (commit 6df637a) under ethers 5.7.2 and web3 1.5.2: rewards.js:9-198,
 // claim-modal.js:155-187, home.js:121, titled-list-card.js:128-130 and :147; per vector: its inputs and its result.
 // A vector's files are FILES with its own `files` over them; `manifest` names one of `manifests`.
-// Every account, amount, file and block is made up. Test support only; do not edit by hand.
+// Every account, amount, file and block is made up. Do not edit by hand.
 export const apyOracle = {
   meta: {
     master: "6df637a",

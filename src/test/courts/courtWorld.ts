@@ -9,11 +9,14 @@ import { stubOfflineFetch } from "../wallet/appKitEnvironment.ts";
 import { createConnectedTestWallet, createTestWallet, TEST_ACCOUNT } from "../wallet/testWallet.ts";
 import { core, mocks, reports, type CourtReadMocks } from "./coreMocks.ts";
 
-// Test support only: court data per chain for the Courts pages' tests, answered by stand-ins of core's reads, which the
+// Court data per chain for the Courts pages' tests, answered by stand-ins of core's reads, which the
 // test file's vi.mock of the core barrel puts in place (installCourtWorld). Every read the world has no answer for
 // fails with SENTINEL, which a test proves never reaches the page.
 
 export const SENTINEL = "SENTINEL-read-error-text";
+
+/** The pages' line under a Stake press whose token balances read failed. */
+export const TOKENS_FAILED = "Your token balances could not load.";
 
 /** An 18-decimal amount from its decimal text. */
 export const amount = (text: string) => parseEther(text);
@@ -21,13 +24,13 @@ export const amount = (text: string) => parseEther(text);
 /** A policy address of the world: the tag names it (no real content id). */
 export const policyUri = (tag: string) => `/ipfs/Qm${tag.padEnd(44, "x")}/policy.json`;
 
-export interface WorldCourt {
+interface WorldCourt {
   readonly children: readonly bigint[];
   readonly uri: string;
   readonly params: CourtParams;
 }
 
-export interface WorldChain {
+interface WorldChain {
   readonly courts: Map<bigint, WorldCourt>;
   /** By lowercased account. */
   readonly jurors: Map<string, Juror>;
@@ -39,7 +42,7 @@ export interface WorldChain {
   readonly tokens?: Map<string, GnosisTokens["balances"]>;
 }
 
-export interface CourtWorld {
+interface CourtWorld {
   readonly chains: Record<number, WorldChain>;
   /** loadPolicy's answer by address. */
   readonly policies: Map<string, PolicyLoad>;
@@ -132,7 +135,7 @@ const LONG_SUMMARY = `**Policies:**\n\n${"- Jurors read the whole case before vo
  * Español (2, hidden votes) under the General Court; the juror (TEST_ACCOUNT) stakes in 3 then 2. Gnosis: other names
  * for the same numbers, and the juror stakes in 1 then 0.
  */
-export function standardWorld(): CourtWorld {
+function standardWorld(): CourtWorld {
   const mainnet: WorldChain = {
     courts: new Map([
       [0n, { children: [1n, 2n], uri: policyUri("m0"), params: params({ minStake: amount("3000.9") }) }],
@@ -252,7 +255,7 @@ export async function openConnected(path: string, chainId = 1) {
   const wallet = await createConnectedTestWallet({ chainId });
   const view = renderRouting(framedRoutes(), { config: wallet.config, entries: [path] });
   await settle();
-  return { wallet, view };
+  return { view };
 }
 
 /**

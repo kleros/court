@@ -1,14 +1,9 @@
 // @vitest-environment node
-import type { Element, ElementContent, Root, RootContent } from "hast";
+import type { Element, Root } from "hast";
 import { describe, expect, it } from "vitest";
+import { wordsOf } from "../test/safe-content/hastTree.ts";
 import { addressRuns, type AddressSource } from "./addressRuns.ts";
 import { formatMarkdown } from "./markdownParse.ts";
-
-function wordsOf(node: Root | RootContent | ElementContent): string {
-  if (node.type === "text") return node.value;
-  if (node.type !== "element" && node.type !== "root") return "";
-  return node.children.map((child: RootContent) => wordsOf(child)).join("");
-}
 
 function anchors(node: Root | Element): Element[] {
   return node.children.flatMap((child) =>

@@ -11,10 +11,7 @@ export interface SectionBarProps {
   className?: string;
 }
 
-/**
- * The head of a section inside a card, or of a dialog: the Facet tab with the section's icon, then its title (h2) at
- * 18/28. A hairline under it starts the section's body.
- */
+/** The head of a section inside a card, or of a dialog. */
 export function SectionBar({ icon, title, className }: Readonly<SectionBarProps>) {
   return (
     <div

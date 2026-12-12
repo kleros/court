@@ -61,12 +61,6 @@ import { callWallet, chainCheck, walletAccount, within, type WalletError } from 
  *   next to the outcome. Every receipt's block is recorded at once (noteClaimReceipt): from then on the fresh read of
  *   any later send, the balance reads and core/claims.ts's readClaims for this chain and account read at that block or
  *   later (a head below it is asked again, at most CLAIM_HEAD_TRIES times, then `read-failed`).
- *
- * Exports and the screens that use them:
- * - planClaim, ClaimPlan, ClaimPlanWeek, ClaimPlanResult: the claim window's Claim button (04.11; C2).
- * - sendClaim, ClaimSendResult, ClaimSendError, ClaimOutcome, ClaimChange: its send and result text (P2).
- * - claimInFlight: the button's lock and progress, also after the window closes (T29#4): the send in flight for a chain
- *   and account, whatever its action (StakeInFlight.action names it).
  */
 
 export interface ClaimPlanWeek {

@@ -6,28 +6,6 @@ import type { CourtConfig } from "./config.ts";
  * or formed by `%2f`) is not content-addressed (see isContentAddressed). The gateway is CourtConfig ipfsGateway (the
  * app's value, set in src/env.ts); core never falls back to it, so a config without one (a lab run) cannot reach the
  * production gateway by accident.
- *
- * Exports and the screens that use them:
- * - DEFAULT_IPFS_GATEWAY: src/env.ts courtConfig (the app's gateway).
- * - toHttpUrl: the evidence card attachment href and its "flagged as unsafe" tooltip (06.7, 06.8), the case file
- *   attachment (06.5), the evidence display URL and "Go to the Arbitrable Application" link (06.6, 02.2);
- *   core/policy.ts loadPolicy, core/evidence.ts loadEvidence, the case file GET (core/casefile.ts, 02.3.3) and the
- *   reward snapshot files (core/claims.ts, core/apy.ts); later the dynamic script GET (02.3.4).
- * - isContentAddressed: the attachment enable rule (06.7, with isSafeNavigationUrl); loadPolicy (05.6), loadEvidence
- *   (06.8), the case file and dynamic script URI checks (core/casefile.ts, 02.3.3, 02.3.4) and the Courts card's policy
- *   check (core/dashboard.ts).
- * - isSafeNavigationUrl: the attachment enable rule (06.7); the evidence display iframe and arbitrable link (06.6,
- *   02.2).
- * - fetchFile, GatewayFile, MAX_FILE_BYTES: the case file service GET (core/casefile.ts, 02.3.3); later the dynamic
- *   script GET (02.3.4).
- * - fetchConfirmedFile: the gateway file GETs of core/policy.ts's loadPolicy, the case file
- *   (core/casefile.ts, 02.3.3) and the evidence files (core/evidence.ts, with their own cap and timeout); D-58.
- * - parseJsonLikeAxios: the evidence file parse (core/evidence.ts).
- * - AXIOS_ACCEPT, readCapped, and parseJsonLikeAxios again: core/atlas.ts's request header, its bounded read of a
- *   reply and the reply's parse.
- * - isFileTooLarge: the case file GET's stop on a file above the cap (core/casefile.ts); the evidence too-large item
- *   (core/evidence.ts).
- * - toIpfsPath: the pointer comparison of core/casefile.ts (S-B-bind, 02.3.3).
  */
 
 /** The app's CourtConfig ipfsGateway. */

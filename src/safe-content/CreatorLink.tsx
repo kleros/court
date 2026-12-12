@@ -54,12 +54,12 @@ function useFileType(href: string | undefined): FileTypeAnswer | undefined {
 }
 
 /**
- * The page's link policy for a link in creator text that leaves the court (SafeMarkdown's LeavingLink):
- * - a Kleros site, or a file on a Kleros file server whose server answered that it is no page: a browser link that
- *   opens in a new tab with no opener and no referrer;
- * - every other address, and a file whose answer has not arrived: a link with no browser address (no `href`), so a
- *   middle press, Ctrl or Cmd with a press, and "open in new tab" open nothing; a press or Enter shows the warning,
- *   whose Continue opens the address.
+ * A link in creator text that leaves the court (SafeMarkdown's LeavingLink). linkPolicy's leavingRoute decides whether
+ * an address opens directly, shows the warning, or depends on its file server's answer; the address opens directly
+ * when fileTypeCheck classes that answer as `file` (not a page). A link that opens directly is a browser link
+ * to a new tab with no opener and no referrer. Any other link, a file whose answer has not arrived included, has no
+ * browser address (no `href`), so a middle press, Ctrl or Cmd with a press, and "open in new tab" open nothing; a press
+ * or Enter shows the warning, whose Continue opens the address.
  * Both are one element whose attributes change, so a link that holds the focus keeps it when the answer arrives, and
  * the warning gives it back on Cancel. A warning belongs to the address it was opened for: it closes, with nothing
  * opened, when the link's address changes.

@@ -6,12 +6,6 @@ import { FAMILIES, RECOGNISED_CODE, type Family, type FamilyRules } from "./appe
  * the previous app has them, with rulings and times as bigint (C13): recognition from code hashes (families by code
  * hash, never by address), the ruling an arbitrable applied, whether a funding list confirms it, and the losing side's
  * deadline. Chain reads: core/appeal-reads.ts.
- *
- * Exports and their consumers (none is re-exported by core/index.ts):
- * - cloneTarget, isRecognisedProxy, familyOf: core/appeal-reads.ts recognition (timeline notice 06.9, decision box
- *   06.12).
- * - appliedRuling, AppliedRuling, isReasonConfirmed: core/appeal-reads.ts readExecutedRuling (decision box 06.12).
- * - loserDeadline: core/appeal-reads.ts readLoserDeadline (timeline notice 06.9).
  */
 
 const EIP1167_CLONE = /^0x363d3d373d3d3d363d73([0-9a-f]{40})5af43d82803e903d91602b57fd5bf3$/i;

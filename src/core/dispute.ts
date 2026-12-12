@@ -13,34 +13,6 @@ import type { Subcourt } from "./courts.ts";
  * functions. No event-log reads. Amounts are wei, times are seconds (bigint) except where a name says ms; the period is
  * a number (the previous app compares strings). `at.blockNumber` reads at that block (core/vote-state.ts reads a
  * dispute, its rounds, its court and the slots at one block); absent = latest.
- *
- * Exports and the screens that use them:
- * - Period: every period branch: My Cases tabs (06.1.4), case card period block (06.2.5), case header (06.4),
- *   timeline (06.9), round history (06.10), vote panel (07.1-07.3), dashboard Cases and Ongoing Cases (04.5, 04.7).
- * - readDispute: case page 404 on any failure (06.3.1), header phase, deadline, Pass Period, Execute Ruling,
- *   Resolved (06.4), breadcrumb start court (06.5.1), timeline (06.9), round history (06.10), vote panel (07.1),
- *   case card (06.2), My Cases tabs (06.1.3-4), dashboard Cases card (04.5), Ongoing Cases card (04.7).
- * - readDisputeRounds: header PNK Locked (06.4.1), case card Coherence Reward and Stake locked (06.2.3-4), current
- *   round of the list screens (06.1.4, 04.5, 04.7), round history rounds and turnout (06.10.1, 06.10.4), vote panel
- *   current round (07.1).
- * - readCurrentRuling: vote panel loading and decision box (06.11, 06.12), evidence "Jurors ruled" pill (06.8.3-4),
- *   round history default vote (06.10.2).
- * - readVote: list classification by the kept draw's vote (06.1.4, 04.5, 04.7), round history justifications grouped
- *   by on-chain choice (06.10.5).
- * - readAccountVoteSlots (S-A5 / D-15): the account's vote slots from the chain: vote panel drawn or not, vote IDs,
- *   committed, voted, and "success only when every slot is cast" (06.11, 07.1) with "current"; header PNK Locked
- *   (06.4.1) with "all"; core/vote-state.ts readVoteState (D-15: the vote panel's seats, re-read when drawing
- *   completes, at each period change and right before a commit or vote is sent). The list screens keep readDraws
- *   (core/subgraph.ts).
- * - readVoteCounter: round history vote counts (06.10.4); gated as the previous app gates it, so a call that would
- *   revert is never sent.
- * - isRoundTallyFinal: round history "<cast> of <drawn> votes cast" (06.10.4).
- * - periodDeadline: header deadline (06.4.2), case card period block (06.2.5), dashboard "Next voting deadline"
- *   (04.5), timeline countdown (06.9.1); Ongoing Cases order (D-48, core/dashboard-rules.ts ongoingOrder).
- * - showPassPeriod: header Pass Period and Execute Ruling buttons (06.4.3-4).
- * - Dispute, DisputeRounds, Vote, VoteSlot, VoteCounter: the values of the above.
- * - MULTICALL3: the Multicall3 address per chain, for these reads and the bundled reads of core/staking-read.ts
- *   (Courts page and stake form, 05.1-05.4), staking-send.ts, tokens.ts, buy-pnk.ts, claim-send.ts and dashboard.ts.
  */
 
 /** KlerosLiquid.Period (KlerosLiquid.sol:37-43), the number disputes(id).period decodes to. */

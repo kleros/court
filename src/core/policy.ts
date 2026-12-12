@@ -5,19 +5,12 @@ import { fetchConfirmedFile, isContentAddressed, toHttpUrl } from "./ipfs.ts";
  * Court policies: the previous app's loadPolicy (spec 02.5, 05.6) for a URI from readPolicyUri (core/courts.ts), plus a
  * schema check of the policy body (C3). The check only reports: it never changes the policy value (the two rules below
  * can); what a screen does with a problem is the page's decision.
- * Memoizing per session (02.4, quirk DATA-QM1: no retry until reload) and any retry are the page hook's: an automatic
- * retry passes `{ cache: "reload" }`.
+ * Memoizing per session (02.4, quirk DATA-QM1) and a retry of a failed load are the page hook's: an automatic retry
+ * passes `{ cache: "reload" }`.
  *
  * Two rules of this module's own: a body that is not an object, or whose name is present and not a string, is
  * downloaded once more before it counts (D-58, core/ipfs.ts fetchConfirmedFile); and one call, both downloads and
- * their bodies included, ends after POLICY_TIMEOUT_MS (T01#8) with axios's timeout text. Limit: a body cut at the
- * same byte twice with no declared length, or a short one, still reads as that body (D-58).
- *
- * Exports and the screens that use them:
- * - loadPolicy: the court name on the court card (05.2), the stake modal title (05.4), the dashboard Courts card
- *   (04.4); Join Court labels, Description, Summary and Required Skills (05.3); Court Details drawer breadcrumbs,
- *   Description and Summary (05.5); the case page court breadcrumbs and Policies drawer (06.5).
- * - PolicyLoad, PolicyProblem, PolicyField: its result.
+ * their bodies included, ends after POLICY_TIMEOUT_MS (T01#8) with axios's timeout text.
  */
 
 /** The longest one loadPolicy call may take, both downloads and their bodies included. */
@@ -45,8 +38,7 @@ export interface PolicyLoad {
   /**
    * Why the value is `Invalid Court Data` or undefined: `No URI provided`, the URI check's text, a failed GET's own
    * text (download 1's or download 2's, a status other than 200 included), axios's timeout text after
-   * POLICY_TIMEOUT_MS, or `Network Error` when both bodies are judged broken and their bytes differ or an answer
-   * declares more bytes than it delivered; absent when the gateway answered.
+   * POLICY_TIMEOUT_MS, or fetchConfirmedFile's `Network Error`; absent when a 200 body is the value.
    */
   readonly error?: string;
 }
@@ -65,11 +57,10 @@ function invalidCourtData() {
  * The previous app's loadPolicy: an empty URI logs `No URI provided` and gives undefined; a URI that is not
  * content-addressed (core/ipfs.ts, T33#1 included), a failed GET, a status other than 200 or a call over
  * POLICY_TIMEOUT_MS gives `Invalid Court Data`; otherwise the body, unvalidated. A body judged broken (brokenFromBytes)
- * is downloaded once more with cache mode 'reload': a body that passes is used; the same bytes, when neither answer
- * declares a Content-Length larger than the bytes it delivered, give the second body's value and problems; a broken
- * second body with different bytes, or an answer declaring more bytes than it delivered, is a failed GET
- * (`Network Error`), and a failed second download keeps its own error text (for example `Request failed with status
- * code 404`). Only `options.cache` is read: the first download's cache mode. The gateway is resolved before the catch,
+ * is downloaded once more (D-58, core/ipfs.ts fetchConfirmedFile, whose rule decides whether the second body stands):
+ * a second body that stands gives its value and problems, a broken one included, not `Invalid Court Data`; anything
+ * else is a failed GET (PolicyLoad.error).
+ * Only `options.cache` is read: the first download's cache mode. The gateway is resolved before the catch,
  * so a config without one rejects instead of showing `Invalid Court Data`.
  */
 export async function loadPolicy(

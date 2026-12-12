@@ -2,7 +2,7 @@ import { vi } from "vitest";
 import type { Address, Hex } from "viem";
 import { addresses, calldata, stringResult, words, type Answer, type Word } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it): KlerosLiquid answers for the dashboard reads, written word by word from
+// KlerosLiquid answers for the dashboard reads, written word by word from
 // the contract source (KlerosLiquid.sol: disputes :78-97, getDispute :1028-1044, getVote :981-992, getVoteCounter
 // :1004-1015, courts, getSubcourt), never with the ABI under test; and a display subgraph that answers the draws and
 // shifts queries from row lists.

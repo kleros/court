@@ -7,7 +7,7 @@
 // src/components/claim-modal.js lines 131-146, 202, 234-253, 262-270 and 378 (copied verbatim), with the claimWeeks
 // calldata as web3 encodes it with the ABI of the package deployment it imports. Trees, leaves, proofs and the
 // per-week verdicts: web3 1.5.2's keccak, pairs hashed smaller word first. Accounts and files are made up.
-// Test support only; do not edit by hand.
+// Do not edit by hand.
 export const claimsOracle = {
   meta: {
     master: "6df637a",

@@ -4,15 +4,16 @@ import type { ComponentType } from "react";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { AppRoutingProps } from "../../routing/index.ts";
 import { markingConnectPresses, type ConnectResult, type WalletConnect } from "../../wallet/index.ts";
+import { deferred } from "../deferred.ts";
 import { renderRouting, settle } from "../routing/renderRouting.tsx";
 import { READ_METHODS } from "../routing/walletRequests.ts";
 import { createReturningTestWallet, createTestWallet } from "../wallet/testWallet.ts";
 import { framedRoutes } from "./framedRoutes.tsx";
 
-// Test support only: the rows every Connect Wallet control passes, the header's and each page's, because they are one
+// The rows every Connect Wallet control passes, the header's and each page's, because they are one
 // Connect for the document (the wallet layer's useConnect). The test file mocks the shell's reporter and passes it in.
 
-export interface ConnectSuiteOptions {
+interface ConnectSuiteOptions {
   /** The control under test: where it is, and its routes (the app's by default). */
   readonly control: () => HTMLElement;
   /** The control or null, also behind a dialog that hides the page from assistive technology. */
@@ -30,14 +31,6 @@ export interface ConnectSuiteOptions {
   readonly whenConnected?: () => void;
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settleOk) => {
-    resolve = settleOk;
-  });
-  return { promise, resolve };
-}
-
 const isDisabled = (button: HTMLElement) =>
   button.hasAttribute("disabled") || button.getAttribute("aria-disabled") === "true";
 
@@ -49,13 +42,13 @@ export function describeConnect(name: string, options: ConnectSuiteOptions): voi
   async function openFramed(at: string, connect: Partial<WalletConnect> = {}, canConnect = true) {
     const wallet = createTestWallet({ chainId: 100 });
     const open = vi.fn<WalletConnect["open"]>(connect.open ?? (() => Promise.resolve({ ok: true })));
-    const view = renderRouting(routes(), {
+    renderRouting(routes(), {
       config: wallet.config,
       entries: [at],
       wallet: { canConnect, connect: { open, hasEmbeddedWallet: () => Promise.resolve(false) } },
     });
     await settle();
-    return { wallet, view, open };
+    return { wallet, open };
   }
 
   describe(name, () => {

@@ -1,7 +1,7 @@
 import { vi, type Mock } from "vitest";
 import type { CourtParams, Juror, PolicyLoad, StakingReadResult, Subcourt, TokenReadResult } from "../../core/index.ts";
 
-// Test support only: the Courts pages' tests' mocks of core and Sentry, and the modules their vi.mock factories return.
+// The Courts pages' tests' mocks of core and Sentry, and the modules their vi.mock factories return.
 // It imports nothing of the app at run time, because a factory loads it while the core barrel is being mocked. The
 // mocks are this module's, so one set per test file (vitest runs each file on its own), shared by the file's tests and
 // its vi.mock factories.

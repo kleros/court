@@ -1,5 +1,6 @@
 import { AlertMessage, Button } from "@kleros/ui-components-library";
 import { cn } from "@kleros/ui-components-library/kit";
+import { StrokeIcon } from "../StrokeIcon/index.ts";
 
 export interface ContractWalletBannerProps {
   /** The user closed the warning. */
@@ -26,16 +27,7 @@ export function ContractWalletBanner({ onClose, className }: Readonly<ContractWa
         onPress={onClose}
         className="hover:bg-klerosUIComponentsMediumBlue absolute top-2 right-2 size-8 bg-transparent p-0"
       >
-        <svg
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-          focusable="false"
-          className="stroke-klerosUIComponentsSecondaryText size-4 fill-none"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        >
-          <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
-        </svg>
+        <StrokeIcon name="cross" className="text-klerosUIComponentsSecondaryText size-4" />
       </Button>
     </section>
   );

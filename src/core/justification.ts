@@ -52,17 +52,6 @@ import {
  *   whose tally is final (core/dispute.ts isRoundTallyFinal; else nothing is requested); rows checked one by one, at
  *   most one per seat (the latest by created_at, every digit of its fraction); an error is a value distinct from an
  *   empty round.
- *
- * Exports and the screens that use them:
- * - REQUIRE_JUSTIFICATION, REQUIRE_TEXT_FOR_REFUSE, MIN_JUSTIFICATION_LENGTH, justificationRule, JustificationRule,
- *   JustificationRules: the vote panel's Vote, Reveal and Refuse buttons (disabled with a reason while the text is
- *   missing or short), its counter (counted characters and the minimum) and core/vote-flow.ts.
- * - JUSTIFICATION_TIMEOUT_MS, JustificationResult, JustificationStep, JustificationError: the panel's warning after a
- *   vote whose justification was not sent (07.2, 07.3).
- * - readRoundJustifications, RoundJustification, RoundJustificationsRead: round history's justifications, filed by the
- *   page under each seat's on-chain choice (core/dispute.ts readVote) (06.10.5).
- * - Internal to core (core/vote-flow.ts, not re-exported by core/index.ts): derivedAccount, justificationJson,
- *   postJustification, registrationMessage, SENDER_MISMATCH.
  */
 
 /** D-51: a vote or reveal needs a justification. One-line switch. */

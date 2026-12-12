@@ -2,7 +2,7 @@ import { custom, toFunctionSelector, type Hex, type Transport } from "viem";
 import type { CourtConfig, CourtContracts } from "../config.ts";
 import type { CourtChainId } from "../chains.ts";
 
-// Test support only (no app code imports it). Answers are written out word by word from the contract source,
+// Answers are written out word by word from the contract source,
 // never encoded with the ABIs under test, so a wrong ABI copy cannot agree with its own fixture.
 
 export type Word = bigint | number | boolean | Hex;

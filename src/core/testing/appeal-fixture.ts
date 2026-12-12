@@ -1,7 +1,7 @@
 import { custom, keccak256, toBytes, type Hex, type Transport } from "viem";
 import type { CourtConfig } from "../config.ts";
 
-// Test support only (no app code imports it). A fake chain for the appeal reads (block headers at fixed seconds per
+// A fake chain for the appeal reads (block headers at fixed seconds per
 // block, logs with a largest eth_getLogs range, code, storage and eth_call answers), and a transport that replays the
 // requests the oracle recorded from the previous app's code, in order or by request. topic0 values are hashed here from
 // the event signatures (ERC-792 IArbitrable / IArbitrator, the Dispute Resolver's and Reality proxies' RulingFunded),
@@ -45,7 +45,6 @@ export const appealErrors = {
   reverted: () => rpcError(3, "execution reverted"),
 };
 
-// ---------------------------------------------------------------------------------------------------------------
 // Replay of the oracle's recorded requests
 
 interface Recorded {
@@ -93,10 +92,9 @@ export function replayTransport(recorded: readonly string[], mode: "sequence" | 
         return entry.answer.result;
       },
     });
-  return { transport, sent, mismatches, entries };
+  return { transport, sent, mismatches };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // A fake chain
 
 export interface RawLog {

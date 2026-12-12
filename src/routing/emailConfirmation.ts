@@ -23,11 +23,10 @@ let held: { readonly entryId: string; params?: EmailConfirmationParams } | undef
 let started: Promise<EmailConfirmationOutcome> | undefined;
 
 /**
- * Boot step 2, before anything reads the address bar: when the hash carries a confirmation link, reads its address and
- * token (holding them when the link opens the home page), then removes both from the address bar, the hash whole. An
- * `address` and `token` pair in the search without the link's hash is removed too, because the wallet's analytics
- * event records the page URL. Other search parameters stay. Throws when the address bar cannot be cleaned, so boot can
- * stop before anything reads it.
+ * Before anything reads the address bar: a confirmation link in the hash is removed whole, after its address and
+ * token are parsed and the result held when the link opens the home page. The search's `address` and `token` go too,
+ * with the link or as a pair on their own, because the wallet's analytics event records the page URL. Other search
+ * parameters stay. Throws when the address bar cannot be cleaned, so boot can stop before anything reads it.
  */
 export function captureEmailConfirmation(win: Window): void {
   const { location, history } = win;

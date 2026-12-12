@@ -30,7 +30,7 @@ import {
   TermsBand,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
-import { numberedCourt } from "./courtLabel.ts";
+import { numberedCourt, POLICY_ERROR } from "./courtLabel.ts";
 import { PolicyLink, RouterLink, usePolicyNavigate } from "./links.tsx";
 import { useStakePress } from "./stakePress.tsx";
 import { useStakeWindow } from "./stakeWindow.tsx";
@@ -58,8 +58,6 @@ const ALPHA_DIVISOR = 10_000n;
 
 /** Past this many characters of Required Skills, description and summary together, Stake shows again at the end. */
 const LONG_TEXT = 1_000;
-
-const POLICY_ERROR = "The court policy could not load.";
 
 const VOTES_HELP = {
   hidden: "Jurors in this court must commit their vote first and reveal it later.",
@@ -144,7 +142,6 @@ function StakePlace({ atEnd = false, onStake }: { readonly atEnd?: boolean; read
   );
 }
 
-/** The policy's texts that are shown, in order: Required Skills apart, then description and summary. */
 function policyTexts(policy: CourtPolicy | undefined) {
   if (policy?.kind !== "loaded") return { skills: "", texts: [] };
   const texts = (["description", "summary"] as const).flatMap((id) => {
@@ -302,12 +299,9 @@ export function JoinCourtPage({ chainLabel, courtId, selectCourt, onError }: Rea
   const tree = useCourtTree(subject, "The courts could not load.");
   const levels = useCourtTreeLevels(subject);
   const names = usePolicies(subject, tree.data?.courts.map((court) => court.policyUri) ?? [], POLICY_ERROR, openedAt);
-  // The courts known so far: the whole tree once read, else the walk's levels read until now.
   const known: readonly TreeCourt[] = tree.data?.courts ?? levels;
   const knownPlaces = treePlaces({ courts: known });
   const places = tree.data === undefined ? undefined : knownPlaces;
-  // The address's court once the walk has found it; the General Court for one the whole tree does not have; undefined
-  // while the walk may still find it.
   let picked: bigint | undefined;
   if (known.some((court) => court.id === courtId)) picked = courtId;
   else if (tree.data !== undefined) picked = GENERAL_COURT;

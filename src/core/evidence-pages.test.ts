@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { getAddress } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { lazyBody } from "../test/gateway-double.ts";
 import { createCaseFileSession } from "./binding.ts";
 import type { CourtConfig } from "./config.ts";
 import {
@@ -14,11 +15,6 @@ import {
 import { fakeClock } from "./testing/http-fixture.ts";
 import { disputeLog, evidenceLog, logChain, metaEvidenceLog, type RawLog } from "./testing/log-fixture.ts";
 import { addresses, word } from "./testing/rpc-fixture.ts";
-
-// Expected values are written from core/evidence.ts's page rules:
-// pages of 100 newest first, only the shown page's files fetched and held, a 65,536-byte evidence file cap (11x the
-// largest real court evidence file, 5,871 bytes), every log an item with its state, 6 GETs at a time, each URI once per
-// page, 20 s per file, items settling one by one, the 8,192-character URI limit, and reloads kept only when loaded.
 
 const KL = addresses[1].klerosLiquid;
 const ARBITRABLE = getAddress("0x00000000000000000000000000000000000ab1e0");
@@ -103,22 +99,7 @@ function world(
   const session = createCaseFileSession({ clock: fakeClock() });
   const load = (options?: Parameters<typeof loadBoundEvidence>[5]) =>
     loadBoundEvidence(config, session, 1, 7n, { arbitrated: ARBITRABLE, ruled: false }, options);
-  return { chain, config, http, session, load, getLogs: () => chain.count("eth_getLogs") };
-}
-
-/** A lazy body of `total` bytes of "a" in 4 KiB chunks; `pulled` counts the bytes the reader took. */
-function lazyBody(total: number) {
-  const chunk = new Uint8Array(4096).fill(0x61);
-  const counter = { pulled: 0 };
-  const body = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (counter.pulled >= total) return controller.close();
-      const part = chunk.subarray(0, Math.min(chunk.length, total - counter.pulled));
-      counter.pulled += part.length;
-      controller.enqueue(part);
-    },
-  });
-  return { body, counter };
+  return { config, http, load, getLogs: () => chain.count("eth_getLogs") };
 }
 
 /** A JSON object body of exactly `bytes` bytes: {"title":"aaa..."}. */

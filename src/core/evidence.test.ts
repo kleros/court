@@ -47,7 +47,7 @@ function serve(rows: unknown[], files: Record<string, Answer> = {}) {
     return new Response(status === 204 ? null : answer.body, { status });
   });
   vi.stubGlobal("fetch", fetch);
-  return { fetch, gets };
+  return { gets };
 }
 
 const file = (body: unknown, status?: number) => ({ status, body: JSON.stringify(body) });

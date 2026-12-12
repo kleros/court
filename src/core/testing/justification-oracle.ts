@@ -4,7 +4,7 @@
 // Values from the previous app's functions (commit 6df637a: src/bootstrap/api.js postJustification,
 // src/temp/web3-derive-account.js) under web3 1.5.2 and axios 1.5.1 (its pins): the derived key, its storage
 // key and value, the signature of each justification and the request bodies axios built. Signatures come from two
-// throwaway keys; only their addresses and signatures are here. Test support only; do not edit by hand.
+// throwaway keys; only their addresses and signatures are here. Do not edit by hand.
 export const justificationOracle = {
   meta: {
     master: "6df637a",

@@ -12,6 +12,7 @@ import {
   params,
   policyUri,
   SENTINEL,
+  TOKENS_FAILED,
   warmedJoinClient,
 } from "../../test/courts/courtWorld.ts";
 import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
@@ -586,8 +587,6 @@ describe("Join a Court's loading and failure", () => {
     expect(connects()).toHaveLength(0);
   });
 });
-
-const TOKENS_FAILED = "Your token balances could not load.";
 
 describe("Join a Court's Stake on Gnosis", () => {
   beforeEach(() => {

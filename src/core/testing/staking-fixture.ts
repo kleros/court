@@ -2,7 +2,7 @@ import { toEventSelector, type Hex } from "viem";
 import type { QueuedStake, StakingCourt, StakingRead } from "../staking.ts";
 import { addresses, calldata, word, words, type Answer, type Word } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it): a juror's staking state as readStaking reads it, answered word by word
+// A juror's staking state as readStaking reads it, answered word by word
 // from the contract source (never encoded with the ABIs under test), and StakingRead values for the pure rules.
 
 export const E18 = 10n ** 18n;

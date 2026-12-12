@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { lazyBody, rejection } from "../test/gateway-double.ts";
 import { fetchConfirmedFile, isFileTooLarge, MAX_FILE_BYTES } from "./ipfs.ts";
 
 // fetchConfirmedFile's opt-in limits: `maxBytes` caps a successful body (a declared length over it refused before
@@ -7,21 +8,6 @@ import { fetchConfirmedFile, isFileTooLarge, MAX_FILE_BYTES } from "./ipfs.ts";
 // Without them the GET is fetchFile's (ipfs.test.ts, ipfs-size.test.ts). Each body is judged valid: one GET per call.
 
 const LIMIT = 65_536;
-
-/** A lazy body of `total` bytes of "a" in 4 KiB chunks; `pulled` counts what the reader took. */
-function lazy(total: number) {
-  const chunk = new Uint8Array(4096).fill(0x61);
-  const counter = { pulled: 0 };
-  const body = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (counter.pulled >= total) return controller.close();
-      const part = chunk.subarray(0, Math.min(chunk.length, total - counter.pulled));
-      counter.pulled += part.length;
-      controller.enqueue(part);
-    },
-  });
-  return { body, counter };
-}
 
 function serve(response: () => Response) {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => response());
@@ -33,15 +19,6 @@ function serve(response: () => Response) {
 const fetchOne = (options: { maxBytes?: number; signal?: AbortSignal }) =>
   fetchConfirmedFile("u", options, (file) => ({ value: file, invalid: false }));
 
-async function rejection(promise: Promise<unknown>): Promise<Error> {
-  try {
-    await promise;
-  } catch (error) {
-    return error as Error;
-  }
-  throw new Error("the call resolved");
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -49,7 +26,7 @@ afterEach(() => {
 
 describe("fetchConfirmedFile options", () => {
   it("maxBytes caps a 2xx body: the size error names that cap, is final, and the stream stops near it", async () => {
-    const { body, counter } = lazy(MAX_FILE_BYTES);
+    const { body, counter } = lazyBody(MAX_FILE_BYTES);
     serve(() => new Response(body, { status: 200 }));
     const error = await rejection(fetchOne({ maxBytes: LIMIT }));
     expect(error.message).toBe(`File larger than ${LIMIT} bytes`);
@@ -63,7 +40,7 @@ describe("fetchConfirmedFile options", () => {
   });
 
   it("a 2xx answer declaring a length above maxBytes is refused before any byte is read", async () => {
-    const { body, counter } = lazy(LIMIT + 1);
+    const { body, counter } = lazyBody(LIMIT + 1);
     serve(() => new Response(body, { status: 200, headers: { "Content-Length": String(LIMIT + 1) } }));
     const error = await rejection(fetchOne({ maxBytes: LIMIT }));
     expect(error.message).toBe(`File larger than ${LIMIT} bytes`);

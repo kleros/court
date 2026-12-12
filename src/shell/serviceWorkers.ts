@@ -1,12 +1,12 @@
 /**
- * The script paths of the workers Kleros Court registered: Create React App's caching worker until mid-2020, then an
- * empty one. The app registers none now.
+ * The script paths of the workers Kleros Court registered. Browsers can still have them installed, so they need
+ * retiring: a registration is removed only when its worker's script is at one of these paths. The app registers none.
  */
 const COURT_WORKERS: ReadonlySet<string> = new Set(["/service-worker.js", "/sw.js"]);
 
 /**
- * Boot step 5: removes this origin's registrations of Court's own workers and leaves any other. Not awaited: the app
- * starts at once, and a browser without the API, or one that refuses, keeps what it has. public/sw.js and
+ * Removes this origin's registrations of Court's own workers and leaves any other. Not awaited: the app starts at
+ * once, and a browser without the API, or one that refuses, keeps what it has. public/sw.js and
  * public/service-worker.js retire the same workers from their side when the browser checks them for an update.
  */
 export function retireServiceWorkers(win: Window): void {

@@ -34,10 +34,9 @@ function useFocusKeptIn(inside: RefObject<HTMLElement>) {
 }
 
 /**
- * The head of a window: the Facet tab with the window's icon, then its title at 18/28, a hairline under them, and,
- * when the window has one, the X as a 40 px square 8 px from the top and right edge. SectionBar draws the same bar
- * for a card's sections; a window's title can hold a loading name and leaves room for the X. It keeps focus in the
- * window when the control that had it is disabled or removed (useFocusKeptIn).
+ * The head of a window. SectionBar draws the same bar for a card's sections; a window's title can hold a loading name
+ * and leaves room for the X. It keeps focus in the window when the control that had it is disabled or removed
+ * (useFocusKeptIn).
  */
 export function WindowHead({ icon, title, titlePending = false, onClose, className }: Readonly<WindowHeadProps>) {
   const head = useRef<HTMLDivElement>(null);

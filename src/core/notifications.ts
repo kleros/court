@@ -295,7 +295,6 @@ export interface NotificationSession {
   markAllRead(result: NotificationsResult): MarkResult;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Blocks, positions and rows
 
 /** Blocks from..to, both included. */
@@ -367,7 +366,6 @@ const showsAppeals = (filter: NotificationFilter) => filter === "all" || filter 
 
 const byNewest = (a: NotificationRow, b: NotificationRow) => b.blockNumber - a.blockNumber || b.logIndex - a.logIndex;
 
-// ---------------------------------------------------------------------------------------------------------------
 // Storage records
 
 interface DrawLogEntry {
@@ -942,7 +940,6 @@ function evict(storage: VoteStorage | undefined, at: number, keep: ReadonlySet<s
   return trimmedSubjects;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Session
 
 interface Subject {

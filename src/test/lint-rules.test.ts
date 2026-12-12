@@ -290,9 +290,13 @@ const CASES: readonly RuleCase[] = [
 ];
 
 describe("lint rules of the import table", () => {
+  let relativeChecks = 0;
   for (const { name, fixture, extension = "ts", reports, at, allowedAt, alsoInTests = false } of CASES) {
     const fail = `${fixture}.fail.${extension}`;
     const pass = `${fixture}.pass.${extension}`;
+    const imports = [fail, pass].flatMap((file) =>
+      relativeSources(fixtureText(file)).map((source) => ({ file, source })),
+    );
     describe(name, () => {
       it(`reports each break in ${fail}`, async () => {
         expect(await reported(fail, at)).toEqual(reports);
@@ -302,15 +306,16 @@ describe("lint rules of the import table", () => {
         expect(await reported(pass, at)).toEqual([]);
       });
 
-      it(`resolves every relative import of ${fail} and ${pass} to a file under src from ${at}`, () => {
-        for (const file of [fail, pass]) {
-          for (const source of relativeSources(fixtureText(file))) {
+      if (imports.length > 0) {
+        relativeChecks += 1;
+        it(`resolves every relative import of ${fail} and ${pass} to a file under src from ${at}`, () => {
+          for (const { file, source } of imports) {
             const target = path.resolve(ROOT, path.dirname(at), source);
             expect(`${source} -> ${path.relative(ROOT, target)}`).toMatch(/ -> src\//);
             expect(existsSync(target), `${file}: ${source}`).toBe(true);
           }
-        }
-      });
+        });
+      }
 
       for (const allowed of allowedAt) {
         it(`accepts ${fail} in ${allowed}`, async () => {
@@ -327,6 +332,11 @@ describe("lint rules of the import table", () => {
       });
     });
   }
+
+  // A pair still counts when the pattern misses some of its relative imports, as long as it finds one.
+  it("checks the relative imports of the 16 fixture pairs that have any", () => {
+    expect(relativeChecks).toBe(16);
+  });
 
   it("judges core and test-support imports written from the project root as the relative ones", async () => {
     const at = NO_ROW;

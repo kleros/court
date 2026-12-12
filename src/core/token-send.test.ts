@@ -59,7 +59,7 @@ function setup(spec: GnosisSpec) {
   const chain = gnosisChain(spec);
   const receipts = new Map<string, Receipt>();
   const flags = { failReads: false };
-  const { config, calls } = fixtureConfig(chain.answers, {
+  const { config } = fixtureConfig(chain.answers, {
     handle: ({ method, params }) =>
       method === "eth_getTransactionReceipt" ? (receipts.get(String(params[0])) ?? null) : undefined,
     failAggregate: () => flags.failReads,
@@ -92,7 +92,7 @@ function setup(spec: GnosisSpec) {
     }
     return id;
   };
-  return { chain, config, calls, receipts, flags, session, clock, send, status, unmined };
+  return { chain, config, flags, session, send, status, unmined };
 }
 
 async function read(t: ReturnType<typeof setup>): Promise<GnosisTokens> {

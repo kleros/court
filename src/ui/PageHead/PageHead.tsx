@@ -11,26 +11,19 @@ export interface PageHeadProps {
   children?: ReactNode;
   /** The page's actions, right of the title (under it on a phone). */
   actions?: ReactNode;
-  /** A row under the title at the head's full width (Join a Court's court field). */
+  /** A row under the title at the head's full width. */
   below?: ReactNode;
-  /**
-   * The card's lower part at its full width, edge to edge: the Courts page's balance band; Join a Court's terms, Stake
-   * and texts.
-   */
+  /** The card's lower part at its full width, edge to edge. */
   lower?: ReactNode;
   /**
-   * On a phone, the description hidden and the actions on the chain's line, so the row under the title (a field whose
-   * popover opens downward) starts as high as the head allows (Join a Court).
+   * On a phone, the description hidden and the actions on the chain's line when both fit, so the row under the title
+   * (a field whose popover opens downward) starts as high as the head allows.
    */
   compactOnPhone?: boolean;
   /** Extra classes, merged last. */
   className?: string;
 }
 
-/**
- * The first card of every page: the title in wide caps, then the chain badge and the page's description; the page's
- * actions beside them; then, when given, a row under the title and the card's lower part.
- */
 export function PageHead({
   title,
   chain,
@@ -46,7 +39,6 @@ export function PageHead({
       <div
         className={cn(
           "flex gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:p-6",
-          // A compact phone head: the title alone on its line, then the chain and the actions on the next.
           compactOnPhone ? "max-sm:flex-wrap max-sm:items-center max-sm:gap-y-1" : "flex-col",
         )}
       >

@@ -2,6 +2,7 @@ import { Spinner, cn } from "@kleros/ui-components-library/kit";
 import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { POPOVER_SURFACE } from "../HeaderPopover/index.ts";
 import { HeaderTrigger } from "../HeaderTrigger/index.ts";
+import { StrokeIcon } from "../StrokeIcon/index.ts";
 
 export interface ChainMenuItem {
   readonly chainId: number;
@@ -44,20 +45,13 @@ export function ChainMenu({
         {isPending ? (
           <Spinner size={12} label="Switching network" className="ml-auto" />
         ) : (
-          <svg
-            viewBox="0 0 12 12"
-            aria-hidden="true"
-            focusable="false"
+          <StrokeIcon
+            name="chevronDown"
             className={cn(
-              "stroke-klerosUIComponentsPrimaryText ml-auto size-3 shrink-0 fill-none",
+              "text-klerosUIComponentsPrimaryText ml-auto size-3 shrink-0",
               "motion-safe:transition-transform group-aria-expanded:rotate-180",
             )}
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M2.5 4.5L6 8l3.5-3.5" />
-          </svg>
+          />
         )}
       </HeaderTrigger>
       <Popover

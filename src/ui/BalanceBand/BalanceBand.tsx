@@ -88,8 +88,8 @@ function TotalFace({
 /**
  * The juror's PNK as the Courts page head's lower part: three faces of one solid. Light = the wallet's balances,
  * violet = staked, dark = locked; side by side and at least 112 px high from 900 px, a failed balance included, and
- * below it the light face a full-width strip with the other two sharing the next row. From 640 px the wallet's two
- * figures stand side by side; on a phone the native balance goes to the right edge.
+ * below it the light face a full-width strip with the other two sharing the next row. On a phone the native balance
+ * sits at the right edge when both figures fit on one row.
  */
 export function BalanceBand({ wallet, staked, locked, stakedHelp, lockedHelp, className }: Readonly<BalanceBandProps>) {
   return (

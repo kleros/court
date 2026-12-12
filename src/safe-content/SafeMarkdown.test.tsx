@@ -264,10 +264,8 @@ describe("SafeMarkdown pictures", () => {
 
 describe("SafeMarkdown off the page's main thread", () => {
   it("formats in the worker, one module worker from its own file, never on the page", async () => {
-    const before = markdownWorkers().length;
     await formatted("*worker*");
     const worker = markdownWorkers().at(-1);
-    expect(markdownWorkers().length).toBeGreaterThanOrEqual(before);
     expect(worker?.options).toEqual({ type: "module" });
     expect(worker?.url).toMatch(/\/markdown\.worker\.ts(?:\?|$)/);
     expect(worker?.texts).toContain("*worker*");

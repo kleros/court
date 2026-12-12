@@ -3,7 +3,7 @@ import type { CourtConfig } from "../config.ts";
 import { ARBITRABLE } from "./dashboard-fixture.ts";
 import { addresses, rpcFixture, word, type Answer } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it): a fake chain for the notification scan. KlerosLiquid's Draw,
+// A fake chain for the notification scan. KlerosLiquid's Draw,
 // TokenAndETHShift and AppealDecision logs with block headers at fixed seconds per block, a largest eth_getLogs range
 // (larger ranges get -32005), the transactions of the payouts, and eth_call answers (rpc-fixture form, Multicall3
 // included). topic0 values and the execute selector are hashed here from the signatures in KlerosLiquid.sol (:132,

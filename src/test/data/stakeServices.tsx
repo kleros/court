@@ -19,7 +19,7 @@ import { coreWalletDouble, type CoreWalletAnswers } from "../wallet/coreWalletDo
 // clock.fireLong(), a shorter one by itself. Receipts are answered from a map the test fills.
 
 /** A receipt as eth_getTransactionReceipt answers it; null = not mined yet; a promise = an answer the test holds. */
-export type ReceiptAnswer = { status: string; blockNumber: string; logs: unknown[] } | null | Promise<unknown>;
+type ReceiptAnswer = { status: string; blockNumber: string; logs: unknown[] } | null | Promise<unknown>;
 
 /** The block the tests' receipts are mined in. */
 export const RECEIPT_BLOCK = 0x101n;

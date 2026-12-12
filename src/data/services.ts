@@ -58,7 +58,7 @@ export function createServices(config: CourtConfig, storage: VoteStorage | undef
 }
 
 /**
- * The boot's step 8: the document's sessions over the app's config (by identity) and core's wallet over the document's
+ * The document's sessions over the app's config (by identity) and core's wallet over the document's
  * wagmi config, made once, after the wallet and before the QueryClient.
  */
 export function createAppServices(wallet: Pick<Wallet, "config">, storage: VoteStorage | undefined): Services {

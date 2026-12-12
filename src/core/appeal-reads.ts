@@ -60,17 +60,6 @@ import { Period, type Dispute } from "./dispute.ts";
  * read. Nothing is kept across page sessions: every applied ruling comes from a full read of the chain in the page
  * session, and the page's storage is never read or written. The funding confirmation is never kept: when the applied
  * ruling differs from the court's it is read again on every call.
- *
- * Exports and the screens that use them:
- * - createAppealSession, AppealSession: one per page session, passed to both reads (case page).
- * - readLoserDeadline, LoserDeadlineInput, LoserDeadlineResult: the losing side's deadline notice below the timeline
- *   during the appeal period (06.9).
- * - readExecutedRuling, ExecutedRulingInput, ExecutedRulingResult, FundingReason, RulingPosition: the decision box in
- *   the execution period (06.12) and its spinner (it waits for this read).
- * - AppealReadError, AppealUnreadable, ReadErrorKind, UnreadableReason, Family: their result values.
- * - readAppealRules, AppealRules: readLoserDeadline only (not re-exported by core/index.ts).
- * - blockAtTime, systemClock: also the notification scan's first block and default clock (core/notifications.ts; not
- *   re-exported by core/index.ts).
  */
 
 const RULING_TOPIC: Hex = keccak256(toBytes("Ruling(address,uint256,uint256)"));
@@ -96,7 +85,6 @@ export type AppealUnreadable = {
   readonly what?: string;
 };
 
-// ---------------------------------------------------------------------------------------------------------------
 // Session
 
 /** One page session: the clock of the reads, and (internally) its verified rulings and reads in flight. */
@@ -138,7 +126,6 @@ export function createAppealSession(options: { readonly clock?: AppealClock } = 
 
 const lower = (address: string) => address.toLowerCase() as Address;
 
-// ---------------------------------------------------------------------------------------------------------------
 // Recognition and the appeal-period rules
 
 const EIP1967_IMPLEMENTATION_HEX = 40;
@@ -234,7 +221,6 @@ export async function readLoserDeadline(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Executed ruling
 
 export interface ExecutedRulingInput {
@@ -458,7 +444,6 @@ async function executionBlocks(rpc: Rpc, start: number, head: BlockHeader): Prom
   return { from: from.number, to: to.number };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Verified rulings: the full reads of this page session
 
 const sessionKey = (request: RulingRequest) => `${request.chainId}/${request.arbitrator}/${request.disputeId}`;

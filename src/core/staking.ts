@@ -23,18 +23,6 @@ import type { CourtChainId } from "./chains.ts";
  * - Every passing result carries warnings about this account's pending queued set-stakes: one that will replace this
  *   stake when executed (the simulated final stake differs from the value sent; this includes leaving a court whose
  *   only stake is still queued), and one that the simulation drops.
- *
- * Exports and the screens that use them:
- * - availableToStake: stake form "Available to Stake" and rule 2's bound (05.4).
- * - meetsMinStake: stake form rule 1 (05.4), with D-42's 0.
- * - withinAvailable: stake form rule 2 (05.4).
- * - stakePathCapReached: the four-court condition over a court list. The stake form's D-26 decision is checkStake's,
- *   which counts KlerosLiquid's applied list and exempts a court with an applied stake, as the contract does.
- * - checkStake, StakeCheck, StakeBlock, StakeDrop, StakePrediction, StakeWarning: the stake form's Stake button, its
- *   messages and warnings, and the per-court Unstake All (05.2, 05.4); core/staking-send.ts plans and re-checks with
- *   it.
- * - parsePnkAmount, newStakeFrom, AmountResult, AmountError: the stake form's typed change, exact to the wei (05.4).
- * - STAKING_PHASE, StakingRead, StakingCourt, StakeTotals, StakingQueue, QueuedStake: readStaking's value.
  */
 
 /** KlerosLiquid.phase() value of the staking phase (Phase.staking, KlerosLiquid.sol:30-34). */

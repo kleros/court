@@ -6,7 +6,7 @@
 // and src/temp/appeal-display-reads.js evaluated as written on an in-process stub chain, the second with one appended
 // line returning its internal readers (meta.exportLine). Every request it sent and its answer is recorded in order.
 // pure.loserDeadline: court ruling 1 on the whole grid of each family, the other rulings at one grid point.
-// Test support only; do not edit by hand.
+// Do not edit by hand.
 export const appealOracle = {
   meta: {
     master: "6df637a",

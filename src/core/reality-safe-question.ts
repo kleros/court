@@ -21,9 +21,6 @@
  * - anywhere else (i.e. inside an object key): rejected.
  * The result is then parsed with a strict parser that rejects duplicate keys and checked against the template's keys
  * and type.
- *
- * Exports and the screens that use them (spec 03.3): every export here is used by
- * core/reality-ruling-options.ts (the case page's options, question line and notice, 06.5, 03.7) and its tests.
  */
 
 export const QUESTION_PARAMS_DELIMITER = "␟";

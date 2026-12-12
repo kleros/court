@@ -5,7 +5,7 @@
 // soliditySha3 commit, src/helpers/array.js, src/helpers/reality-answer-format.js) under web3 1.5.2, bignumber.js 9.0.1
 // and use-persisted-state 0.3.3 (its pins), and web3 1.5.2 calldata on its KlerosLiquid ABI. Signatures come
 // from two throwaway keys; only their addresses and signatures are here. Only rows a test compares with our code are
-// here. Test support only; do not edit by hand.
+// here. Do not edit by hand.
 export const voteOracle = {
   meta: {
     master: "6df637a",

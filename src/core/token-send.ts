@@ -36,15 +36,6 @@ import { callWallet, chainCheck, walletAccount, type WalletError } from "./vote.
  *   is sent; the receipt is watched until confirmTimeoutMs (none = `pending`, check again; status 0 = `reverted`; any
  *   other status = `unknown` with the receipt). After the last request, readTokens again (D-33); a failed re-read is a
  *   value next to the outcome.
- *
- * Exports and the screens that use them:
- * - planDeposit, DepositPlan, DepositPlanResult: the Gnosis deposit window's Deposit button (05.9; D-49).
- * - sendDeposit: its send; planConvert, ConvertPlan, ConvertPlanResult, sendConvert: the Convert card's button
- *   (08.9.2).
- * - TokenSendResult, TokenSendError, TokenStep, TokenStepName, TokenStepOutcome: their steps and result text (P2).
- * - tokenInFlight, TokenAction: each button's lock and progress (P2, T27#1): the send in flight for a chain and
- *   account, whatever its action (TokenAction names the token sends).
- * Internal to core (core/buy-pnk.ts; not re-exported by core/index.ts): sendStep.
  */
 
 /** The token sends, as StakeInFlight.action names them. */

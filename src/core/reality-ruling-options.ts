@@ -23,10 +23,6 @@ import {
  * `invalid-text-encoding`; `derivation-error` = an error was thrown inside the derivation (any class, an engine's own
  * included): unresolvable, so the derivation never throws. `divergent` = the comparison render (unsafePopulate below)
  * gives other ruling options than the derivation's, or options too deeply nested to compare; never for unresolvable.
- *
- * Exports and the screens that use them (spec 03.3, 03.7):
- * - deriveRealityRulingOptions, RealityDerivation, RealityQuestionInfo, RealityQuestionSource: core/casefile.ts (the
- *   case page's options 06.5, its question line 06.5 and the notice 03.7; round history option labels 06.10).
  */
 
 export type RealityQuestionSource = "question" | "best-effort" | "template";

@@ -9,7 +9,7 @@
 // ongoing-cases-card.js:68-139 (its three status elements as text), :142 and :157, case-card.js:177-212 and
 // src/containers/case.js:65-101. Every row, account and amount is made up (seeded).
 // shifts and cases: the named vectors and a fixed choice of the seeded ones.
-// Test support only; do not edit by hand.
+// Do not edit by hand.
 export const dashboardOracle = {
   meta: {
     master: "6df637a",

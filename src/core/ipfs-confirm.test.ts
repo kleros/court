@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { answer, stubGateway, utf16le, utf8, type GatewayAnswer } from "../test/gateway-double.ts";
+import { answer, rejection, stubGateway, utf16le, utf8, type GatewayAnswer } from "../test/gateway-double.ts";
 import { fetchConfirmedFile, fetchFile, isFileTooLarge, parseJsonLikeAxios } from "./ipfs.ts";
 
 // D-58: fetchConfirmedFile downloads a file judged invalid from its bytes once more with cache mode 'reload'. A body
@@ -35,15 +35,6 @@ function judge(rule: "200" | "2xx" = "200") {
 /** Serves the two downloads of one call. */
 function serve(first: () => GatewayAnswer, second = first) {
   return stubGateway((_url, n) => (n === 0 ? first() : second()));
-}
-
-async function rejection(promise: Promise<unknown>): Promise<Error> {
-  try {
-    await promise;
-  } catch (error) {
-    return error as Error;
-  }
-  throw new Error("the call resolved");
 }
 
 afterEach(() => {

@@ -1,5 +1,3 @@
-// The sends of the stake family: the outcome store, its words, the one send hook, the controls' disabled rule, and the
-// exhaustive-switch default the stake surfaces share.
 export {
   dismissResult,
   useSendingCourts,

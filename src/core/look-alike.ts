@@ -67,14 +67,6 @@ import { compareBigInt } from "./bigint-order.ts";
  * keys are looked up in maps (no pairwise comparison), so the work is linear in what is produced, which the work bound
  * caps. Never throws: any failure, and a table that does not load (reject, hang past LOOK_ALIKE_LOAD_TIMEOUT_MS,
  * malformed data), give "every ruling shows its number", never "none".
- *
- * Exports and the screens that use them:
- * - classifyLookAlikes, LookAlikeResult, LOOK_ALIKE_LOAD_TIMEOUT_MS: every read-only echo of a ruling ("You voted
- *   for", "You committed to", the decision box, the evidence timeline, round history; 03.6, 06.8, 06.10-06.12) on the
- *   final options each time they load (not stored with the case file), and core/vote-flow.ts for the D-12 vote check.
- * - needsNumber: the same echoes, per ruling.
- * - lookAlikes, parseConfusables, ConfusablesTable, LOOK_ALIKE_LIMITS: the same classification with a table in hand
- *   (unit tests, the lab proof).
  */
 
 export const LOOK_ALIKE_LIMITS = {
@@ -564,7 +556,8 @@ async function loadTable(settings: LookAlikeSettings): Promise<ConfusablesTable 
 
 /**
  * The classification for these options: loads the table (once per page, on first use), then lookAlikes. Never
- * rejects; when the table cannot be had, every ruling shows its number.
+ * rejects; when the table cannot be had, every ruling shows its number. The result is not cached or stored with the
+ * case file.
  */
 export async function classifyLookAlikes(
   options: AnswerOptions,

@@ -1,7 +1,7 @@
 import { toFunctionSelector, type Hex } from "viem";
 import { addresses, calldata, word, words, type Answer, type Word } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it): an account's tokens as readTokens and readBuyPnkQuote read them,
+// An account's tokens as readTokens and readBuyPnkQuote read them,
 // answered word by word from the contract sources (never encoded with the ABIs under test), and the calldata of the
 // token sends written from their signatures.
 

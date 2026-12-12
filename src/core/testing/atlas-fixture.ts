@@ -3,7 +3,7 @@ import type { AtlasFetch } from "../atlas.ts";
 import type { CaseFileStorage } from "../binding.ts";
 import type { CourtConfig } from "../config.ts";
 
-// Test support only (no app code imports it): an Atlas whose answers a test scripts and that records every request,
+// An Atlas whose answers a test scripts and that records every request,
 // made-up tokens, and a second tab's view of one storage.
 
 export const ATLAS_CONFIG: CourtConfig = { rpcUrls: {}, contracts: {}, atlasUrl: "atlas" };

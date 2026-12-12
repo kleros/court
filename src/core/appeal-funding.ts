@@ -19,11 +19,6 @@ import {
  * round the arbitrable's rule() used; a failed check is unreadable (`unexpected` with the previous app's name for it),
  * never "nobody funded". Function fragments are the previous app's human-readable ones, copied verbatim and parsed with
  * viem; outputs are read by position. Every call is at the latest block.
- *
- * Exports (internal; not re-exported by core/index.ts):
- * - FUNDING_READERS, FundingInput, FundingReader: core/appeal-reads.ts readExecutedRuling (decision box 06.12).
- * - FUNDING_FRAGMENTS: the fragment test (selectors against the previous app's, as ethers computes them).
- * - pohV2Slots: the PoH v2 slot test.
  */
 
 export interface FundingInput {
@@ -93,7 +88,6 @@ const contract =
   (name: string, ...args: unknown[]): Promise<readonly unknown[]> =>
     callFunction(rpc, address, fn(abi, name), args);
 
-// ---------------------------------------------------------------------------------------------------------------
 // Shapes
 
 /** hasPaid of a two-sided contract, where side 1 is ruling 1 and side 2 is ruling 2. Both sides funded would have
@@ -108,7 +102,6 @@ function sideFundedRulings(side: bigint): bigint[] {
   return side === 0n ? [] : [side];
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Fragments (verbatim)
 
 const requestFragments = (key: string, extra = "") => [
@@ -194,7 +187,6 @@ const ABIS = Object.fromEntries(
   Object.entries(FUNDING_FRAGMENTS).map(([family, fragments]) => [family, parseAbi(fragments as readonly string[])]),
 ) as Record<keyof typeof FUNDING_FRAGMENTS, Abi>;
 
-// ---------------------------------------------------------------------------------------------------------------
 // T2CR and Curate classic/light: dispute -> item -> the one disputed request of this dispute -> its last round.
 
 /** `countAt`: the position of numberOfRequests in the item getter's outputs. */

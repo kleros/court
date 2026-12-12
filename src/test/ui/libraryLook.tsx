@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { expect } from "vitest";
 import { InfoCard } from "../../ui/index.ts";
 
-// Test support only: the UI library's parts (AlertMessage, InfoCard, StatusBadge, PushMessage) show app-wide as the
+// The UI library's parts (AlertMessage, InfoCard, StatusBadge, PushMessage) show app-wide as the
 // library ships them, so nothing on them or around them recolours their words or their fill or gives their controls a
 // focus ring of the app's own; the app's own lines carry their colour themselves. These checks read the Tailwind
 // classes in className: the app's lint forbids colour set any other way, and the computed look is measured in real
@@ -17,7 +17,7 @@ interface Colour {
   readonly utility: string;
   /** The library token it sets ("Warning" for the library's Warning colour); null for any other value. */
   readonly token: string | null;
-  /** Under a child or arbitrary variant ("*:", "[&_small]:", "[&>p]:"): it applies to the elements inside. */
+  /** Under a child or arbitrary variant ("*:", "[&_small]:", "[&>p]:"). */
   readonly inside: boolean;
 }
 
@@ -46,7 +46,6 @@ function splitClass(name: string): { readonly variants: string[]; readonly utili
   return { variants, utility: name.slice(start) };
 }
 
-/** Under a child or arbitrary variant ("*:", "[&_small]:", "[&>p]:"): the class applies to the elements inside. */
 const appliesInside = (variants: readonly string[]) =>
   variants.some((variant) => variant.startsWith("[&") || variant === "*" || variant === "**");
 
@@ -63,13 +62,10 @@ const coloursOf = (element: Element) => [...element.classList].flatMap((name) =>
 const byCodeUnit = (a: string, b: string) => Number(a > b) - Number(a < b);
 const names = (colours: readonly Colour[]) => colours.map((colour) => colour.name).sort(byCodeUnit);
 
-/** Words in the Warning or Error colour. */
 const isToneText = (colour: Colour) => colour.utility === "text" && /^(?:Warning|Error)$/.test(colour.token ?? "");
-/** Words or a drawing in the Warning, Error or Success colour, or their light forms. */
 const isToneInk = (colour: Colour) =>
   ["text", "fill", "stroke"].includes(colour.utility) &&
   /^(?:Warning|Error|Success)(?:Light)?$/.test(colour.token ?? "");
-/** Words or a drawing in a library colour. */
 const isInk = (colour: Colour) => ["text", "fill", "stroke"].includes(colour.utility) && colour.token !== null;
 /** A text colour that can recolour words inside: from the library's tokens, or any under a child or arbitrary variant. */
 const isRecolour = (colour: Colour) => colour.utility === "text" && (colour.token !== null || colour.inside);
@@ -81,7 +77,10 @@ function around(element: Element): Element[] {
   return found;
 }
 
-/** The colour classes that elements around `element` apply to the elements inside them, so to `element` too. */
+/**
+ * The colour classes of the elements around `element` that may reach an element inside them (a child or arbitrary
+ * variant); whether a variant's selector matches `element` is not checked.
+ */
 const reachingIn = (element: Element) =>
   around(element)
     .flatMap(coloursOf)

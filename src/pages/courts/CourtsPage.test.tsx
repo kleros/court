@@ -13,6 +13,7 @@ import {
   openWithoutWallet,
   policyUri,
   SENTINEL,
+  TOKENS_FAILED,
 } from "../../test/courts/courtWorld.ts";
 import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
 import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
@@ -539,8 +540,6 @@ async function stakeOn(name: string) {
   const index = cards().findIndex((card) => card.textContent === name);
   return page().getAllByRole("button", { name: "Stake" })[index] as HTMLElement;
 }
-
-const TOKENS_FAILED = "Your token balances could not load.";
 
 describe("a card's Stake", () => {
   it("opens the stake window on the card's court on Gnosis when the account holds stPNK", async () => {

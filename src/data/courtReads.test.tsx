@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CourtParams, Juror, PolicyLoad, Subcourt } from "../core/index.ts";
 import { courtConfig } from "../env.ts";
+import { deferred } from "../test/deferred.ts";
 import { answer, stubGateway } from "../test/gateway-double.ts";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import type { ReadSubject } from "./courtReads.ts";
@@ -75,16 +76,6 @@ const JUROR: Juror = { courtIds: [2n], stakedTokens: 5n, lockedTokens: 1n };
 const NOBODY: ReadSubject = { chainId: 1, account: undefined };
 const loaded = (policy: unknown): PolicyLoad => ({ policy, problems: [] });
 const failed: PolicyLoad = { policy: { name: "Invalid Court Data" }, problems: [], error: `${SENTINEL} ${URI_A}` };
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((settle, fail) => {
-    resolve = settle;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
 
 let client: QueryClient;
 const wrapper = ({ children }: { children?: ReactNode }) => (

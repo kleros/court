@@ -891,10 +891,10 @@ describe("watchStakeReceipt: a stake send's outcome after the send returned, wit
   });
 });
 
-describe("sendStake: a plan with a base is refused when the court's stake moved since its read (state-changed)", () => {
-  /** Court 7 applied at MIN; the change typed on it asks for 3 MIN. */
-  const withSeven = (): [bigint, bigint][] => [...threeCourts.slice(0, 2), [7n, MIN]];
+/** The first two of threeCourts, and court 7 applied at MIN. */
+const withSeven = (): [bigint, bigint][] => [...threeCourts.slice(0, 2), [7n, MIN]];
 
+describe("sendStake: a plan with a base is refused when the court's stake moved since its read (state-changed)", () => {
   it("refuses a moved stake with the check otherwise equal: zero requests, the fresh read as its state", async () => {
     const t = setup(stakingSpec(1, withSeven()));
     const planned = await plan(t, 7n, 3n * MIN, { base: true });
@@ -990,20 +990,6 @@ describe("sendStake: a plan with a base is refused when the court's stake moved 
     expect(sends(log)).toHaveLength(1);
   });
 
-  it("sends nothing when every read stays older than the plan's (read-failed)", async () => {
-    const t = setup(stakingSpec(1, withSeven()));
-    t.flags.blocks = [0x105n];
-    const planned = await plan(t, 7n, 3n * MIN, { base: true });
-    t.flags.blocks = [0x104n];
-    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(67) });
-    expect(await sendStake(t.session, t.config, wallet, planned)).toEqual({
-      ok: false,
-      error: "read-failed",
-      state: { ok: false, error: "read-failed" },
-    });
-    expect(log).toEqual([]);
-  });
-
   it("is no plan when the base or the block it carries is not one", async () => {
     const t = setup(stakingSpec(1, withSeven()));
     const planned = await plan(t, 7n, 3n * MIN, { base: true });
@@ -1044,17 +1030,23 @@ describe("sendStake: every plan is compared only on a read at least as new as th
     ]);
   });
 
-  it("sends nothing for Unstake All's 0 when every read stays older than the plan's (read-failed)", async () => {
-    const t = setup(stakingSpec(1, threeCourts));
-    t.flags.blocks = [0x105n];
-    const unstakeAll = await plan(t, 5n, 0n);
-    t.flags.blocks = [0x104n];
-    const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(70) });
-    expect(await sendStake(t.session, t.config, wallet, unstakeAll)).toEqual({
-      ok: false,
-      error: "read-failed",
-      state: { ok: false, error: "read-failed" },
-    });
-    expect(log).toEqual([]);
+  it("sends nothing for a typed stake or Unstake All's 0 when every read stays older than the plan's (read-failed)", async () => {
+    const presses = [
+      { spec: stakingSpec(1, withSeven()), court: 7n, value: 3n * MIN, options: { base: true } },
+      { spec: stakingSpec(1, threeCourts), court: 5n, value: 0n, options: {} },
+    ];
+    for (const { spec, court, value, options } of presses) {
+      const t = setup(spec);
+      t.flags.blocks = [0x105n];
+      const planned = await plan(t, court, value, options);
+      t.flags.blocks = [0x104n];
+      const { wallet, log } = recordingWallet(JUROR, { send: async () => hash(67) });
+      expect(await sendStake(t.session, t.config, wallet, planned)).toEqual({
+        ok: false,
+        error: "read-failed",
+        state: { ok: false, error: "read-failed" },
+      });
+      expect(log).toEqual([]);
+    }
   });
 });

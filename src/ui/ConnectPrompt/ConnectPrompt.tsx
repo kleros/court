@@ -1,7 +1,5 @@
-import { Card } from "@kleros/ui-components-library";
-import { cn, EmptyState } from "@kleros/ui-components-library/kit";
 import { ConnectButton } from "../ConnectButton/index.ts";
-import { StrokeIcon } from "../StrokeIcon/index.ts";
+import { EmptyCard } from "../EmptyCard/index.ts";
 
 export interface ConnectPromptProps {
   /** The document's Connect is busy (its window is opening): shown as "Connecting" and not pressable. */
@@ -21,16 +19,15 @@ export interface ConnectPromptProps {
  */
 export function ConnectPrompt({ busy, isDisabled, onPress, className }: Readonly<ConnectPromptProps>) {
   return (
-    <Card fluid className={cn("relative min-w-0 overflow-hidden", className)}>
-      <EmptyState
-        icon={<StrokeIcon name="wallet" className="text-klerosUIComponentsSecondaryPurple size-8" />}
-        title="Connect your wallet"
-        action={
-          <div className="pt-2">
-            <ConnectButton busy={busy} isDisabled={isDisabled} onPress={onPress} />
-          </div>
-        }
-      />
-    </Card>
+    <EmptyCard
+      icon="wallet"
+      title="Connect your wallet"
+      action={
+        <div className="pt-2">
+          <ConnectButton busy={busy} isDisabled={isDisabled} onPress={onPress} />
+        </div>
+      }
+      className={className}
+    />
   );
 }

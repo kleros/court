@@ -3,8 +3,8 @@ import type { VoteStorage } from "../vote-secrets.ts";
 import type { VoteClock, VoteWallet } from "../vote.ts";
 import { addresses, calldata, word, words, type Answer, type Word } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it): a chain whose vote state tests can change between reads, Web Storage,
-// a clock and a wallet that record what they are asked. Calldata is written word by word from the contract source,
+// A chain whose vote state tests can change between reads, Web Storage,
+// a clock, and a wallet that records what it is asked. Calldata is written word by word from the contract source,
 // never with the ABI under test.
 
 /** A Web Storage stand-in with key enumeration; `failWrites` makes setItem throw (a full or blocked storage). */

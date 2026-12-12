@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import { createConfig, createStorage, mock, type Connector } from "wagmi";
 import { connect, disconnect, reconnect, watchConnections } from "wagmi/actions";
 import { memoryStorage, rejection } from "../../core/testing/vote-fixture.ts";
+import { deferred } from "../deferred.ts";
 
 export const TEST_ACCOUNT = "0x00000000000000000000000000000000000A11cE";
 export const OTHER_ACCOUNT = "0x0000000000000000000000000000000000000B0b";
@@ -255,14 +256,6 @@ async function createReturningConfig(
     if (config.state.current === null) throw new Error("wagmi has not read the stored connection yet.");
   });
   return config;
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
 }
 
 /**

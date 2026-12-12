@@ -8,18 +8,8 @@ import { contractAddress, type CourtConfig } from "./config.ts";
  * address and its own eth_call, so one failing or unconfigured read does not fail the others. Fetching and checking the
  * policy JSON behind the URI: core/policy.ts.
  *
- * Exports and the screens that use them:
- * - readCourtParams: court card Coherence Reward feeForJuror (05.2); stake modal minStake (05.4); Join Court
- *   footer minStake, alpha, hiddenVotes, feeForJuror (05.3); Court Details parent walk (05.5); the vote panel's
- *   hiddenVotes of the dispute's current court (core/vote-state.ts, 07).
- * - readSubcourt: Join Court children per selected level (05.3); later the case page timesPerPeriod deadlines
- *   (04.5, 06, 07).
- * - readPolicyUri: the court name on the court card (05.2), stake modal (05.4), dashboard Courts card (04.4),
- *   Join Court (05.3) and Court Details (05.5).
- * - GENERAL_COURT: the tree's root (05.3 selection starts at court 0; 05.5 walk ends there).
- * Screens read the tree per court: Join Court per selected level, Court Details by walking courts(id).parent, both with
- * the per-court reads above. There is no whole-tree read here (it would cost far more RPC calls than the per-court
- * reads). The lab proof's whole-tree walk is in testing/court-tree.ts.
+ * There is no whole-tree read here (it would cost far more RPC calls than the per-court reads). The lab proof's
+ * whole-tree walk is in testing/court-tree.ts.
  */
 
 /** Court 0, the root; its parent is itself. */

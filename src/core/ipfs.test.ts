@@ -95,7 +95,7 @@ describe("isContentAddressed", () => {
   });
 });
 
-// ---- T33#1: a URI whose path after the CID holds a dot-segment is not content-addressed. A dot-segment is `.` or
+// T33#1: a URI whose path after the CID holds a dot-segment is not content-addressed. A dot-segment is `.` or
 // `..`, with `%2e` (any case) for a dot; segments are separated by `/` and `\`; tabs and newlines are dropped, then
 // trailing controls and spaces, and the path ends at the first `?` or `#`.
 
@@ -180,7 +180,7 @@ describe("isContentAddressed: T33#1 dot-segments", () => {
   });
 });
 
-// ---- T33#1, `%2f` (any case) as a separator too: a dot-segment formed with it is not content-addressed. Not refused:
+// T33#1, `%2f` (any case) as a separator too: a dot-segment formed with it is not content-addressed. Not refused:
 // `%5c` (any case), `%252e`, `..;`, and `%2f` without a dot-segment.
 
 describe("isContentAddressed: T33#1 dot-segments formed by %2f", () => {

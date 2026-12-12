@@ -7,20 +7,6 @@ import { contractAddress, type CourtConfig } from "./config.ts";
 /**
  * A juror's courts, stakes, locked tokens and PNK balances. Amounts are wei (bigint). The previous app reads with
  * 0x000…0 when no wallet is connected (02.9); callers pass that address the same way.
- *
- * Exports and the screens that use them:
- * - readJuror: Courts page list and empty state (05.1), dashboard Courts card (04.4), stake modal "Total
- *   Staked" and "Available to Stake" (05.4), PNK balance card Staked and Locked (05.7), four-court cap (D-26).
- * - readCourtStake: court card "Current Stake" (05.2), dashboard Courts card rows (04.4), stake modal current
- *   court stake (05.4).
- * - readMaxStakePaths: KlerosLiquid's MAX_STAKE_PATHS. The stake form's four-court decision (D-26, 05.4) is
- *   core/staking.ts checkStake's.
- * - readPnkBalance: PNK balance card wallet balance (05.7), stake modal "Available to Stake" and the Gnosis
- *   zero-stPNK branch (05.4); on Gnosis this is stPNK (05.9 stakeable balance).
- * - SIDE_CHAIN_ID, readXPnkBalance: Gnosis deposit button and window (05.9), Mainnet "Court on Gnosis" offer
- *   reading Gnosis balances (05.10).
- * - readSideChainTokenStats: the side-chain token stats (05.12). The Convert card's amount (08.9) is core/tokens.ts
- *   convertAvailable.
  */
 
 export interface Juror {

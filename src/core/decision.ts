@@ -33,15 +33,6 @@ import { needsNumber, type LookAlikeResult } from "./look-alike.ts";
  *   court's, the funding reason, whether Court has the case's options to name a ruling with (optionsKnown), the cause,
  *   and the box's rulings that show their number (D-11 (b), needsNumber).
  * Neither throws or rejects; every result keeps "not final", unreadable and error apart (P21).
- *
- * Exports and the screens that use them:
- * - readRoundCause, RoundCauseInput, RoundCauseResult, RoundCause: the decision box's cause sentence (06.12, D-31 (b),
- *   (c)) and the evidence timeline's "Jurors ruled" or "Court's ruling" pill (06.8.3-4, D-31 (a)).
- * - decisionFacts, DecisionFactsInput, DecisionFacts, DecisionExecution: the decision box in the execution period
- *   (06.12).
- * Internal to core (not re-exported by core/index.ts): tallySeats, readSeatTally, SeatVote, SeatTally,
- * SeatTallyResult, MAX_TALLY_SEATS (readRoundCause; core/dashboard.ts's Voting Performance uses readSeatTally,
- * SeatTally and MAX_TALLY_SEATS above 512 choices), optionsKnown (decisionFacts).
  */
 
 /** Seats of one round the seat tally reads at most (10 getVote reads per eth_call); more = unreadable. */
@@ -157,7 +148,6 @@ export async function readSeatTally(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // The last round's cause (D-31)
 
 export interface RoundCauseInput {
@@ -345,7 +335,6 @@ export async function readRoundCause(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Decision box facts
 
 /**

@@ -24,19 +24,6 @@ import { realityPrecision } from "./reality-safe-question.ts";
  *   multiple-select bits past the list named by option number, ruling 1 of a multiple-select = "None of the options",
  *   and 2^256 - 1 with both its echo text and the reserved label, when the options reserve it (the page picks).
  * answerOptions reads the ruling options that the case file load returns (core/casefile.ts), for display and voting.
- *
- * Exports and the screens that use them:
- * - answerOptions, AnswerOptions, AnswerOption, ReservedAnswer, InputType, AnswerOptionsProblem, DroppedReserved: the
- *   case page vote form (option buttons, checkboxes, number, date and hash inputs, reserved buttons, the unsupported
- *   and Refuse-only cases; 07.1-07.3, 03.5), round history option labels (06.10).
- * - encodeAnswer, AnswerInput, AnswerResult, AnswerError: the vote form's send step and its pre-send check dialog
- *   (07.1-07.3, A5); the commit and cast (core/vote.ts).
- * - checkRuling: the vote form's per-answer bound (M-A1: an answer above numberOfChoices is not offered); the final
- *   check on a stored or recovered vote before reveal (07.3).
- * - decodeRuling, DecodedRuling, NumberDisplay: every vote echo ("You voted for", "You committed to", the decision box,
- *   the evidence timeline; 03.6, 06.8, 06.11-06.12), round history (06.10, A7), the check dialog (A5).
- * - parseRuling: the commit hash over canonical values (M-R3) and stored votes.
- * - REFUSE_LABEL, NONE_OF_THE_OPTIONS_LABEL: the vote form's Refuse and "None of the options" buttons (07.1, A6).
  */
 
 export const REFUSE_LABEL = "Refuse to Arbitrate / Invalid";

@@ -6,7 +6,7 @@
 // (requests as axios built them, storage, answers), src/components/notification-settings.js:94-99, :148-149 (through
 // async-validator 1.11.5), :295-297 and :411, src/components/email-confirmation.js:31-43 and :51-68. Only rows where
 // our code gives the same value are here. Tokens are header.<base64url of the payload>.signature, written here as
-// payloads or markers. Every account, email, nonce, code and signature is made up. Test support only; do not edit by
+// payloads or markers. Every account, email, nonce, code and signature is made up. Do not edit by
 // hand.
 export const atlasOracle = {
   meta: {

@@ -1,4 +1,4 @@
-// Test support only: addresses creator text (court policies, case descriptions) may hold, by what the court does with
+// Addresses creator text (court policies, case descriptions) may hold, by what the court does with
 // them. Hosts are on the reserved .invalid domain; the page itself is at PAGE_ORIGIN.
 
 /** The page's origin in tests that pass it: https, as the court is served. */

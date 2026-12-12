@@ -1,7 +1,9 @@
 import { vi } from "vitest";
 
-// Test support only: a fetch stand-in for gateway files that answers with any status, headers and bytes, records each
-// request's init, and ends a request or its body when the request's signal aborts, as fetch does.
+// A fetch stand-in for gateway files that answers with any status, headers and bytes, and records each request's init.
+// A request's signal is watched from when the stand-in resumes after the plan resolves: then a "never" request and a
+// streamed body end when it aborts, as fetch does; an abort before that is missed. A supplied Response is returned as
+// it is, its body not tied to the signal.
 
 /**
  * One answer: a Response (made fresh per request by the plan), a failed request, a request that never answers, or a
@@ -76,6 +78,31 @@ function streamed(
       );
     },
   });
+}
+
+/** A lazy body of `total` bytes of "a" in chunks of up to 4 KiB; `pulled` counts the bytes the stream has enqueued. */
+export function lazyBody(total: number) {
+  const chunk = new Uint8Array(4096).fill(0x61);
+  const counter = { pulled: 0 };
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (counter.pulled >= total) return controller.close();
+      const part = chunk.subarray(0, Math.min(chunk.length, total - counter.pulled));
+      counter.pulled += part.length;
+      controller.enqueue(part);
+    },
+  });
+  return { body, counter };
+}
+
+/** The error `promise` rejects with; throws when it resolves. */
+export async function rejection(promise: Promise<unknown>): Promise<Error> {
+  try {
+    await promise;
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error("the call resolved");
 }
 
 /** UTF-8 bytes of a text. */

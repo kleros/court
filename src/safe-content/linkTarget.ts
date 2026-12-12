@@ -1,10 +1,9 @@
 /**
- * Where a link written in creator text (a court policy, later a case description) goes, by the URL parser's reading of
- * it against the page's address:
+ * Where a link written in creator text goes, by the URL parser's reading of it against the page's address:
  * - `app`: the court's own origin (a path, a relative path, a `#fragment`, or an http(s) address on the page's origin):
  *   shown in the app, in the same tab, through the router (`to` is the path, search and fragment);
- * - `leave`: an http or https address on another origin, a protocol-relative `//host`, mailto or tel: it leaves the
- *   court, so the page's link policy decides how it opens (`href` is the parsed address);
+ * - `leave`: an http or https address on another origin, mailto or tel: it leaves the court, so the page's link
+ *   policy decides how it opens (`href` is the parsed address);
  * - `text`: every other scheme (javascript:, data:, vbscript:, blob:, file:, ...), a path of the court's origin that
  *   starts with two slashes, and anything the parser refuses: the link's words show as text and nothing opens.
  * The scheme is the parser's, never read from the text, so entity-encoded, mixed-case or space-padded schemes are judged

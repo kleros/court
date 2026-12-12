@@ -19,13 +19,6 @@ import { commitHash, type StoredShape } from "./vote-secrets.ts";
  * recovered in this browser (C5 row). Above the bound a commit the search does not find is entered again by the
  * juror (core/vote.ts checks it against the commit before any transaction), never "cannot be recovered". Options that
  * count as not loaded (loadedOptions) only order the search: a commit it does not find is `no-case-file`.
- *
- * Exports and the screens that use them:
- * - RECOVERY_MASK_LIMIT: the vote panel's re-entry notice (07.3).
- * - RevealGroup, RecoveredValue: core/vote.ts results (recoverCommittedVote, reveal plans), the panel's per-group
- *   status (07.3).
- * - Internal to core (not re-exported by core/index.ts): searchCommits, resolveRevealGroups, loadedOptions
- *   (core/vote.ts).
  */
 
 /** C8: multiple-select sets tried at most (2^16: every set of up to 16 options); D-13: every ruling up to

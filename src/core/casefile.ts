@@ -47,11 +47,10 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  *
  * D-58: a body the load steps or the schema flag (`schema`, `script-uri-not-content-addressed`) is downloaded once
  * more in the same attempt, with cache mode 'reload', ended after CONFIRM_TIMEOUT_MS or at the window's end
- * (core/ipfs.ts fetchConfirmedFile): a body that passes is used; the same bytes, when neither answer declares a
- * Content-Length larger than the bytes it delivered, give the second body's fallback at once; anything else is a
- * failed GET for the loop. A verdict reached once the window is spent gets no second download: a failed GET.
- * The second download sends no service GET and reuses the load's one Reality step. A later GET of a file URL the load
- * already requested (a retry) also uses 'reload'.
+ * (T01#8; core/ipfs.ts fetchConfirmedFile): a body that passes is used; bytes fetchConfirmedFile confirms as equal
+ * give the second body's fallback at once; any other outcome but an over-cap file (above) is a failed GET for the
+ * loop. A broken verdict reached once the window is spent gets no second download: a failed GET. The load has one
+ * Reality step: the first body that reaches it starts it, a second download's included, and later bodies reuse it.
  *
  * Load steps (02.3.3, 02.3.4 row 1), as in the previous app: the content-address check (core/ipfs.ts, T33#1 included;
  * not content-addressed = the tamper notice at once), the gateway GET (any 2xx body), the legacy key moves, the
@@ -84,17 +83,6 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * same steps, sanitize and schema as a fresh one (finishCaseFile: M-B3 for fresh, cached and merged files alike). The
  * logs themselves are not read again: the stored facts are what this code wrote after reading them; the read checks
  * them against the dispute, it does not prove them.
- *
- * Exports and the screens that use them:
- * - loadCaseFile, CaseFileRequest, CaseFileLoad, CaseFileStatus, CaseFileFallback, ScriptStep, RealityStep: the case
- *   page title, question, description, attachment, ruling options, Reality notice inputs, evidence display and
- *   arbitrable link (06.5, 06.6, 06.11, 03.7), case cards (06.2), the Ongoing Cases card (04.7), round history option
- *   labels (06.10).
- * - finishCaseFile, CaseFileProblem: here, and the dynamic-script runner and the Reality step on their merged result
- *   (T01#0, T13#3).
- * - TAMPER_NOTICE_TITLE: the case page's tamper-notice check (02.3.7).
- * - isWithinTextCap: the description (S-A6; the limit is open decision D7, so no default here) and, later, policy
- *   text.
  */
 
 /** D-14 "Service requests unchanged." The loop below repeats the service GET only while unverifiable; true = in every
@@ -261,7 +249,7 @@ export async function loadCaseFile(
   // D-58: a GET of a file URL this load already requested is a retry of that download and uses cache mode 'reload';
   // a URL's first GET in the load keeps the browser's default mode.
   const requested = new Set<string>();
-  // The load's one Reality step; a second download of the file reuses its outcome.
+  // The load's one Reality step, started by the first downloaded body that reaches it; a later body reuses its outcome.
   let step: ReturnType<typeof realityStep> | undefined;
   // The load steps and the schema on one downloaded body; invalid = a fallback drawn from its bytes (D-58).
   const judgeFile = async ({ data }: { readonly data: unknown }): Promise<{ value: LoadFields; invalid: boolean }> => {
@@ -316,8 +304,6 @@ export async function loadCaseFile(
           url,
           {
             ...(retry ? { cache: "reload" as const } : {}),
-            // The second download (D-58) ends after CONFIRM_TIMEOUT_MS or at the window's end, whichever comes first
-            // (T01#8); once the window is spent there is none, and the attempt fails.
             confirmSignal: () => {
               const left = start + RETRY_WINDOW_MS - clock.now();
               if (left <= 0) throw new Error("The retry window ended before the case file could be downloaded again");

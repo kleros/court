@@ -9,18 +9,20 @@
  * - a chunk bundles a worker inlined into the page (Vite's `?worker&inline`), which starts as a blob: worker that the
  *   app's policy refuses;
  * - a chunk of the page (not a worker's) bundles a module of a package whose exports map gives "worker" and "browser"
- *   different files anywhere in it (reached by import, require or any other condition), or gives the "worker"
- *   condition another file than the page's own conditions (its worker entries tried first, wherever they stand):
- *   vite.config.mts puts "worker" first for every bundle, so such a package could load its worker file on the page;
+ *   different entries anywhere in it, or, with "worker" tried before its other keys, gives another entry than the
+ *   page's own conditions: vite.config.mts puts "worker" first for every bundle, so such a package could load its
+ *   worker file on the page;
  * - dist/index.html has an inline script, or a script, module preload, stylesheet or font from another origin, or does
  *   not load /theme-init.js as a classic script in <head> before its module scripts;
  * - dist/theme-init.js, dist/sw.js or dist/service-worker.js is missing or is no classic script (an import or export
  *   statement, or an import() call), or one of the two workers has a fetch handler;
  * - a stylesheet in dist imports a stylesheet, or loads a font, from another origin; or dist holds a font file;
- * - a chunk or source map holds text of package.json other than its version (the release name takes the version only);
- * - dist/_headers is missing, still holds the policy placeholder, has a rule other than /*, or its /* rule lacks the
- *   app's policy (exactly one), X-Frame-Options DENY, nosniff or the referrer policy, or the policy allows
- *   'unsafe-eval'.
+ * - a chunk or source map holds a fingerprint of package.json: its description, its repository, or the quoted text
+ *   "devDependencies" or "packageManager";
+ * - dist/_headers is missing, still holds the policy placeholder, has a rule other than /*, or its /* rule does not
+ *   give each of X-Frame-Options, X-Content-Type-Options and Referrer-Policy as exactly one field with its value (DENY,
+ *   nosniff, the referrer policy), or gives other than one nonempty Content-Security-Policy policy (its field values
+ *   split at commas), or a policy holds 'unsafe-eval'.
  * It also fails when dist/ or dist/index.html is missing, or when the module list that vite-plugins/moduleIds.ts writes
  * is missing, unreadable or not a module list, because then there is nothing to check (so a build without the plugin
  * cannot pass); and when the list is not this build's: it names a chunk the dist directory lacks, or leaves out a module

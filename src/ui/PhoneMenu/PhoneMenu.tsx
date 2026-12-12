@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { HeaderPopover } from "../HeaderPopover/index.ts";
 import { MenuLinks, type MenuLink, type MenuLinkComponentProps } from "../MenuLinks/index.ts";
+import { StrokeIcon } from "../StrokeIcon/index.ts";
 
 export interface PhoneMenuProps {
   /** The same links the header shows from 900 px. */
@@ -19,18 +20,7 @@ export function PhoneMenu({ links, linkAs }: Readonly<PhoneMenuProps>) {
       trigger={{
         variant: "icon",
         label: "Open menu",
-        children: (
-          <svg
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            focusable="false"
-            className="stroke-klerosUIComponentsPrimaryText size-5 fill-none"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          >
-            <path d="M4 7h16M4 12h16M4 17h16" />
-          </svg>
-        ),
+        children: <StrokeIcon name="menu" className="text-klerosUIComponentsPrimaryText size-5" />,
       }}
       label="Menu"
       placement="end"

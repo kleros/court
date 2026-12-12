@@ -1,6 +1,7 @@
 import type { CoreWallet, OpenRequest, SettledRequest } from "../../wallet/index.ts";
+import { deferred } from "../deferred.ts";
 
-// Test support only: core's wallet as the adapter gives it (src/wallet/adapter.ts), with answers the test sets. It
+// Core's wallet as the adapter gives it (src/wallet/adapter.ts), with answers the test sets. It
 // marks a signature or transaction request from the call until its answer settles, refuses a transaction for an
 // account it does not show before marking it, never marks the chain read, and reads `account` live.
 
@@ -93,12 +94,4 @@ export function coreWalletDouble(account: string, answers: CoreWalletAnswers = {
 }
 
 /** A promise the test settles: what a wallet request answers once the user acts. */
-export function heldAnswer() {
-  let resolve!: (value: unknown) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<unknown>((onValue, onError) => {
-    resolve = onValue;
-    reject = onError;
-  });
-  return { promise, resolve, reject };
-}
+export const heldAnswer = () => deferred<unknown>();

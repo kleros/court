@@ -3,9 +3,6 @@ import { readRpcUrl, type CourtConfig } from "./config.ts";
 
 /**
  * One viem read client per config and chain, on the chain's configured read RPC.
- *
- * Exports and the screens that use them:
- * - readClient: court tree 05.1-05.5, juror 05.1-05.7, balances 05.7-05.10, token stats 05.12, the case reads 06, 07.
  */
 
 const clients = new WeakMap<CourtConfig, Map<number, PublicClient>>();

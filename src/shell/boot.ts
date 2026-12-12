@@ -31,7 +31,7 @@ interface BootFactories<T extends ThemeSource, W extends { setThemeMode(mode: Th
   ) => void;
 }
 
-/** Step 1. True when the page is inside a frame, or when the browser will not say. */
+/** True when the page is inside a frame, or when the browser will not say. */
 function isFramed(win: Window): boolean {
   try {
     return win.top !== win.self;
@@ -41,9 +41,10 @@ function isFramed(win: Window): boolean {
 }
 
 /**
- * Step 3. A first path segment written percent-encoded (`/%31%30%30/courts`) that decodes to a court chain is rewritten
- * to its plain form, the rest of the URL byte for byte, so the chain segment the app swaps is the one the router reads.
- * A segment that does not decode is left to the router.
+ * A first path segment written percent-encoded (`/%31%30%30/courts`) that decodes to a court chain is rewritten to its
+ * plain form, with the rest of the path, the query and the fragment as `location` gives them (an empty `?` or `#` is
+ * dropped), so the chain segment the app swaps is the one the router reads. A segment that does not decode is left to
+ * the router.
  */
 function plainChainSegment(win: Window): void {
   const { pathname, search, hash, origin } = win.location;

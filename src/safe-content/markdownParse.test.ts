@@ -1,14 +1,9 @@
 // @vitest-environment node
 import type { Element, Root } from "hast";
 import { describe, expect, it } from "vitest";
+import { elements, tree } from "../test/safe-content/hastTree.ts";
 import { PLAIN_RUN } from "./formatProtocol.ts";
 import { formatMarkdown, MAX_NESTING } from "./markdownParse.ts";
-
-function tree(text: string): Root {
-  const answer = formatMarkdown(1, text);
-  if (!("tree" in answer)) throw new Error("not formatted");
-  return answer.tree;
-}
 
 /** The deepest element nesting of a tree. */
 function depth(node: Root | Element): number {
@@ -17,22 +12,20 @@ function depth(node: Root | Element): number {
   return deepest;
 }
 
-function elements(node: Root | Element): Element[] {
-  return node.children.flatMap((child) => (child.type === "element" ? [child, ...elements(child)] : []));
-}
-
 describe("formatMarkdown (the worker's formatting)", () => {
   it("answers with the id it was given and react-markdown's tree, without positions", () => {
     const answer = formatMarkdown(41, "# Title\n\nSome *text*.");
     expect(answer.id).toBe(41);
-    const root = tree("# Title\n\nSome *text*.");
-    expect(elements(root).map((element) => element.tagName)).toEqual(["h1", "p", "em"]);
-    expect(JSON.stringify(root)).not.toContain('"position":{');
+    if (!("tree" in answer)) throw new Error("not formatted");
+    expect(elements(answer.tree).map((element) => element.tagName)).toEqual(["h1", "p", "em"]);
+    expect(JSON.stringify(answer.tree)).not.toContain('"position":{');
   });
 
   it("keeps raw HTML as raw nodes, never as elements", () => {
     const root = tree('<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n<!-- note -->');
-    expect(elements(root).map((element) => element.tagName)).not.toEqual(expect.arrayContaining(["script", "img"]));
+    const tags = elements(root).map((element) => element.tagName);
+    expect(tags).not.toContain("script");
+    expect(tags).not.toContain("img");
     expect(root.children.filter((child) => child.type === "raw")).toHaveLength(3);
   });
 

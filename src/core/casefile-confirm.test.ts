@@ -9,11 +9,6 @@ import { fakeClock, memoryStorage } from "./testing/http-fixture.ts";
 import { disputeLog, logChain, metaEvidenceLog, type RawLog } from "./testing/log-fixture.ts";
 import { addresses } from "./testing/rpc-fixture.ts";
 
-// The case file's second download (D-58): a body flagged from its bytes (`schema`, `script-uri-not-content-addressed`)
-// is downloaded once more in the same attempt with cache mode 'reload', bounded by 20 s or the window's end; a later
-// GET of a file URL the load already requested uses 'reload' too. Expected values follow core/casefile.ts's rules.
-// Small hand-written bodies; a fresh Response per GET.
-
 const KL = addresses[1].klerosLiquid;
 const ARBITRABLE = getAddress("0x00000000000000000000000000000000000ab1e0");
 const RPC = "http://rpc.invalid/1";

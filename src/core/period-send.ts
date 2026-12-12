@@ -34,14 +34,6 @@ import { callWallet, chainCheck, walletAccount, within, type WalletError } from 
  *   `reverted`); then the outcome at the receipt's block from disputes(id): `advanced` (Pass Period: a later period
  *   than the plan's), `ruled` (Execute Ruling: ruled), else `unknown` with the receipt; then disputes(id) again at the
  *   latest block (D-33). A failed re-read is a value next to the outcome.
- *
- * Exports and the screens that use them:
- * - planPeriodAction, PeriodPlanRequest, PeriodPlan, PeriodPlanResult, PeriodAction: the header's Pass Period and
- *   Execute Ruling buttons (06.4.3-4).
- * - sendPeriodAction, PeriodSendResult, PeriodSendError, PeriodOutcome, DisputeReadResult: their sends and result
- *   text (P2).
- * - periodActionInFlight: the buttons' lock and progress: the send in flight for a chain and account, whatever its
- *   action (StakeInFlight.action and disputeId name it).
  */
 
 export type PeriodAction = "pass-period" | "execute-ruling";

@@ -33,13 +33,6 @@ import { walletAccount } from "./vote.ts";
  *   was made from are sent as they are (C10): no fresh quote before the request; the 0.5% buffer and the router decide.
  *   The wallet's account is checked again after the WETH read (C9). The receipt is watched as for the Gnosis sends
  *   (core/token-send.ts); then the PNK balance and the quote are read again (D-33).
- *
- * Exports and the screens that use them:
- * - readBuyPnkQuote, BuyPnkQuote, BuyPnkQuoteResult, BUY_PNK_CHAIN_ID: the Buy PNK card's price box and ETH field
- *   (08.3).
- * - checkBuyPnk, BuyPnkCheck, BuyPnkError: its field rules and Buy button (08.4, 08.5).
- * - planBuyPnk, BuyPnkPlan, BuyPnkPlanResult, sendBuyPnk, BuyPnkSendResult: its Buy button and result (08.5; P2).
- * - BUY_PNK_MAX_COST_PER_MILLE, BUY_PNK_DEADLINE_SECONDS: the buffer and deadline, for the page's wording.
  */
 
 /** Buy PNK runs on Ethereum only. */

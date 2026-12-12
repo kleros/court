@@ -3,9 +3,8 @@ import { useLocation, useNavigate } from "react-router";
 import { chainShortName, isCourtChainId, type CourtChainId } from "../core/index.ts";
 import { samePageOn, writeFallbackChain, type FrameChains } from "../routing/index.ts";
 import { ChainMenu } from "../ui/index.ts";
-import { networkSwitch, useWallet, type Wallet } from "../wallet/index.ts";
+import { networkSwitch, useWallet, useWalletWaits, type Wallet } from "../wallet/index.ts";
 import { useToasts } from "./ToastHost.tsx";
-import { useWalletWaits } from "./walletWaits.ts";
 
 /** The chains the menu offers; testnets are never listed. */
 const MENU_CHAINS: readonly CourtChainId[] = [1, 100];

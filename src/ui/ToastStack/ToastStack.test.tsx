@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { explorerTransactionUrl } from "../../core/index.ts";
 import { fillClasses, recolouringAround, ringClasses, stockRender, surfaceOf } from "../../test/ui/libraryLook.tsx";
+import { setHidden } from "../../test/viewport.ts";
 import { ToastStack } from "./ToastStack.tsx";
 import { createToastStore, type ToastStore } from "./toastStore.ts";
 
@@ -47,12 +48,6 @@ function showEveryKind() {
     small: toastTitled(`Small ${variant}.`),
     message: toastTitled(`With a message, ${variant}`),
   }));
-}
-
-/** Sets document.hidden as a browser does when the tab is left, and tells the page. */
-function setHidden(hidden: boolean) {
-  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-  document.dispatchEvent(new Event("visibilitychange"));
 }
 
 beforeEach(() => {

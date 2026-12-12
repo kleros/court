@@ -33,10 +33,10 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * answer over EVIDENCE_FILE_MAX_BYTES), not-json, invalid (not an evidence object the court's card can show) or failed
  * (the previous app's error text; EVIDENCE_STOPPED_ERROR when its page load stopped first, below). A not-json or
  * invalid body is downloaded once more in the same queue slot and time limit before it counts (D-58, core/ipfs.ts
- * fetchConfirmedFile): a body that passes loads; the same bytes, when neither answer declares a Content-Length larger
- * than the bytes it delivered, take the second download's state (its own charset can change it); different bytes or an
- * answer declaring more bytes than it delivered fail (`Network Error`), a failed second download fails with its own
- * error text, and a 200-range second download over EVIDENCE_FILE_MAX_BYTES, declared or delivered, is too-large.
+ * fetchConfirmedFile): a body that passes loads; bytes fetchConfirmedFile confirms as equal take the second download's
+ * state (its own charset can change it); a 200-range second download over EVIDENCE_FILE_MAX_BYTES, declared or
+ * delivered, is too-large; a failed second download, or bytes fetchConfirmedFile does not confirm (`Network Error`),
+ * fail the item with that error's text.
  * Items settle one by one (`onItem`), so no file holds the others. A loaded item keeps only the card's fields
  * (EvidenceCardFields).
  *
@@ -55,15 +55,6 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * binding or evidence read of the dispute hit the provider's range limit in this page session (later loads keep the
  * mark) or the subgraph answered a full first page (SUBGRAPH_FIRST_PAGE rows). A ruled dispute with a case-file cache
  * entry takes its facts from the entry (core/binding.ts). No block is read: times are the subgraph rows'.
- *
- * Exports and the screens that use them:
- * - readBoundEvidence, loadBoundEvidence, loadEvidencePage, EvidenceList, BoundEvidenceLoad, EvidenceEntry,
- *   EvidenceItem, EvidenceCardFields, EvidenceItemListener, EvidencePageOptions, EVIDENCE_PAGE_SIZE: the case page
- *   Evidence card, its count, timeline, evidence cards and item states (06.8).
- * - loadEvidence: the subgraph list (the unverifiable list), one page.
- * - reloadEvidenceItem, createEvidenceReloads, EvidenceReloads: the reload of a failed item (page rules).
- * - EVIDENCE_FILE_MAX_BYTES, EVIDENCE_FILE_TIMEOUT_MS, EVIDENCE_URI_MAX_LENGTH: the limits above.
- * - EVIDENCE_STOPPED_ERROR: the error of an item a stopped page load did not settle.
  */
 
 /** Entries per page: every real court list (31 logs at most) fits one. */

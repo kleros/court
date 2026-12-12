@@ -1,7 +1,16 @@
 import { cn } from "@kleros/ui-components-library/kit";
 
-/** The drawings, each on a 24 px grid but the help, close and info marks (16) and the back chevron (12), drawn with a
- * heavier line. */
+interface Drawing {
+  box: number;
+  d: string;
+  stroke?: number;
+  circle?: { cx: number; cy: number; r: number };
+}
+
+/**
+ * The drawings. `cross` has longer arms and a lighter line than `close`, so neither stands in for the other. The sun's
+ * disc is a `circle` element, because arcs drawn as a path render differently from a circle.
+ */
 const ICONS = {
   scales: { box: 24, d: "M12 3v18M7 21h10M4 7h16M5.5 7l-3 7a3 3 0 0 0 6 0zM18.5 7l-3 7a3 3 0 0 0 6 0z" },
   wallet: { box: 24, d: "M17.5 8.5v-3H6a2 2 0 0 0 0 4h13.5v10H6a2 2 0 0 1-2-2v-10M15.5 14.5h1" },
@@ -19,7 +28,16 @@ const ICONS = {
   back: { box: 12, d: "M7.5 2.5L4 6l3.5 3.5" },
   close: { box: 16, d: "M4 4l8 8M12 4l-8 8" },
   info: { box: 16, d: "M8 1.4a6.6 6.6 0 1 0 0 13.2a6.6 6.6 0 1 0 0-13.2M8 7.3v3.9M8 4.8v.3" },
-} as const;
+  menu: { box: 24, d: "M4 7h16M4 12h16M4 17h16" },
+  chevronDown: { box: 12, d: "M2.5 4.5L6 8l3.5-3.5", stroke: 1.6 },
+  cross: { box: 16, d: "M3.5 3.5l9 9M12.5 3.5l-9 9", stroke: 1.6 },
+  sun: {
+    box: 24,
+    d: "M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M4.9 19.1l2.2-2.2M16.9 7.1l2.2-2.2",
+    circle: { cx: 12, cy: 12, r: 4 },
+  },
+  moon: { box: 24, d: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" },
+} satisfies Record<string, Drawing>;
 
 export interface StrokeIconProps {
   /** Which drawing. */
@@ -30,17 +48,18 @@ export interface StrokeIconProps {
 
 /** One of the court's line icons, in the text colour; decorative, so the control or text beside it names it. */
 export function StrokeIcon({ name, className }: Readonly<StrokeIconProps>) {
-  const { box, d } = ICONS[name];
+  const { box, d, stroke, circle }: Drawing = ICONS[name];
   return (
     <svg
       viewBox={`0 0 ${String(box)} ${String(box)}`}
-      strokeWidth={box === 24 ? 1.6 : 1.8}
+      strokeWidth={stroke ?? (box === 24 ? 1.6 : 1.8)}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
       className={cn("size-full flex-none fill-none stroke-current", className)}
     >
+      {circle === undefined ? null : <circle cx={circle.cx} cy={circle.cy} r={circle.r} />}
       <path d={d} />
     </svg>
   );

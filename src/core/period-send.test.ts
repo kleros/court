@@ -84,7 +84,7 @@ function setup(spec: Partial<DisputeSpec> = {}) {
     }
     return id;
   };
-  return { dispute, times, extra, refresh, config, calls, receipts, flags, clock, session, send };
+  return { dispute, times, extra, refresh, config, calls, flags, clock, session, send };
 }
 
 type Setup = ReturnType<typeof setup>;

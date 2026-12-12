@@ -7,7 +7,7 @@
 // src/components/buy-pnk-card.js lines 41-51, 55-76, 94-100 and 107-152 (copied verbatim), and
 // src/helpers/get-token-symbol.js. Gate rows: xKlerosLiquid.sol:1766-1771 and WrappedPinakion._burn transcribed.
 // stats: the states with no queued stake change.
-// Test support only; do not edit by hand.
+// Do not edit by hand.
 export const tokenOracle = {
   meta: {
     master: "6df637a",

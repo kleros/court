@@ -466,7 +466,12 @@
         "skills icon",
         "alert icon",
         "help mark",
-        "back chevron"
+        "back chevron",
+        "menu icon",
+        "chevron down",
+        "cross",
+        "sun icon",
+        "moon icon"
       ],
       "importPath": "./ui/StrokeIcon",
       "createdWith": "3.11.0-beta.1"
@@ -601,6 +606,21 @@
         "loading line"
       ],
       "importPath": "./ui/BusyLine",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "EmptyCard",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "empty card",
+        "empty state card",
+        "card with icon and title",
+        "nothing here card",
+        "no courts card",
+        "connect your wallet card"
+      ],
+      "importPath": "./ui/EmptyCard",
       "createdWith": "3.11.0-beta.1"
     }
   ]

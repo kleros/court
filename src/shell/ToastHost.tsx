@@ -70,7 +70,7 @@ export function ToastHost({ children }: { readonly children?: ReactNode }) {
   );
 }
 
-/** The toast store, for the code that shows an outcome as a toast. */
+/** The frame's toast store, for the shell's own toasts. */
 export function useToasts(): ToastStore {
   const store = useContext(ToastContext);
   if (store === null) throw new Error("useToasts is used outside ToastHost.");

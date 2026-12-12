@@ -2,7 +2,7 @@ import { toEventSelector, type Hex } from "viem";
 import type { CourtConfig } from "../config.ts";
 import { addresses, calldata, fixtureConfig, word, words, type Answer, type FixtureOptions } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it): MerkleRedeem's answers for the reward claim reads, written word by word
+// MerkleRedeem's answers for the reward claim reads, written word by word
 // from the contract source (MerkleRedeem.sol: claimStatus :127-142 and merkleRoots :149-163 return arrays with both
 // ends inclusive; weekMerkleRoots :34 and claimed :37 are public getters), never encoded with the ABI under test; a
 // snapshot fetch that serves files by URL and records every request; the Claimed log and the claimWeeks calldata

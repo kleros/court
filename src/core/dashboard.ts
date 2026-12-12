@@ -83,22 +83,6 @@ import type { VoteAction } from "./vote-state.ts";
  * Time limits: subgraph requests SUBGRAPH_TIMEOUT_MS each (core/subgraph.ts); chain requests the read transport's
  * (viem http: 10 s per request); an Ongoing title load DASHBOARD_TITLE_TIMEOUT_MS (then `unavailable`; the case file
  * GET it started is not cancelled); policy files DASHBOARD_POLICY_TIMEOUT_MS.
- *
- * Exports and the screens that use them:
- * - createDashboardSession, DashboardSession: one per page session (Dashboard 04, My Cases 06.1-06.2, case page 06.4).
- * - readRewards, RewardsResult: Coherence Rewards card totals (04.3).
- * - readVotingPerformance, VotingPerformanceResult: Voting Performance card (04.6, D-39).
- * - readCasesCard, CasesCardResult: Cases card counts and Next voting deadline (04.5, D-38).
- * - readOngoingCases, OngoingResult, OngoingCard, loadOngoingTitle, OngoingTitleResult: Ongoing Cases card (04.7,
- *   D-48, P36).
- * - readCaseResults, CaseResultsResult, CaseResult: My Cases cards' Coherence Reward and Stake locked, or the result
- *   or "Payout pending" in the execution period (06.2, D-40).
- * - readCaseHeader, CaseHeaderResult: the case header's locked PNK, or its result or "Payout pending" (06.4, D-40).
- * - readCourtsCard, CourtsCardResult, CourtsCardRow, CourtName: Courts card (04.4, P27, P28).
- * - DashboardFailure, DashboardErrorKind, PAID_ROUNDS_KEPT, DASHBOARD_POLICY_TIMEOUT_MS, DASHBOARD_TITLE_TIMEOUT_MS:
- *   their values and bounds.
- * - CASE_HEADER_SLOT_LIMIT: the case header's bound (internal to core; the tests read it).
- * - Kept: also core/notifications.ts's payout transaction calls (internal to core).
  */
 
 /** Paid-round verdicts a session keeps (T09#5). */
@@ -265,8 +249,6 @@ export interface DashboardSession {
   readCaseHeader(chainId: unknown, account: unknown, disputeId: unknown): Promise<CaseHeaderResult>;
   readCourtsCard(chainId: unknown, account: unknown): Promise<CourtsCardResult>;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
 
 interface Subject extends Named {
   readonly key: string;
@@ -578,7 +560,7 @@ export function createDashboardSession(
     return result;
   }
 
-  // ---- Coherence Rewards ----------------------------------------------------------------------------------------
+  // Coherence Rewards
 
   async function readRewards(chainId: unknown, account: unknown): Promise<RewardsResult> {
     const subject = begin(chainId, account);
@@ -596,7 +578,7 @@ export function createDashboardSession(
     }
   }
 
-  // ---- Voting Performance -----------------------------------------------------------------------------------------
+  // Voting Performance
 
   const keptKey = (subject: Subject, disputeId: bigint, round: bigint) => `${subject.key}:${disputeId}:${round}`;
 
@@ -782,7 +764,7 @@ export function createDashboardSession(
     return verdicts;
   }
 
-  // ---- Cases card and Ongoing Cases -------------------------------------------------------------------------------
+  // Cases card and Ongoing Cases
 
   /** `close` is called before the block number is asked: no call joins the read after that. */
   async function caseFacts(subject: Subject, close: () => void): Promise<{ blockNumber: bigint; cases: CaseFacts[] }> {
@@ -979,7 +961,7 @@ export function createDashboardSession(
     });
   }
 
-  // ---- Case results (D-40) ----------------------------------------------------------------------------------------
+  // Case results (D-40)
 
   async function readCaseResults(chainId: unknown, account: unknown): Promise<CaseResultsResult> {
     const subject = begin(chainId, account);
@@ -1085,7 +1067,7 @@ export function createDashboardSession(
     }
   }
 
-  // ---- Courts card ------------------------------------------------------------------------------------------------
+  // Courts card
 
   async function courtName(chainId: CourtChainId, courtId: bigint): Promise<CourtName> {
     let uri: string;

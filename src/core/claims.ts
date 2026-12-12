@@ -69,21 +69,6 @@ import { toHttpUrl } from "./ipfs.ts";
  *   shares the read in flight, unless a claim receipt was recorded for them after that read started: that read is
  *   then stopped the same way (`superseded`) and a new one starts, at the receipt's block or later. Every result names
  *   its chain and account.
- *
- * Exports and the screens that use them:
- * - CLAIM_CHAIN_IDS, isClaimChainId: the dashboard's claim window and Claim PNK button mount only on these (04.1.6,
- *   04.11; C14).
- * - createClaimSession, ClaimSession, ClaimSessionOptions, ClaimStorage, SnapshotFetch: one per page session (dashboard
- *   and claim window).
- * - readClaims, ClaimReadResult, ClaimView, ClaimWeek, ClaimWeekState, UnclaimableReason, UncheckedReason: the claim
- *   window's amounts (Total Rewarded, Unclaimed), its "could not be checked" notice (`incomplete`), the months it names
- *   as not claimable, and its Claim button (`canClaim`) (04.11); after a claim, read again (status and balances, C10):
- *   that read is at the claim's receipt block or later.
- * - showClaimButton: the dashboard's Claim PNK button (04.1.6, A4).
- * Internal to core (core/claim-send.ts and tests; core/apy.ts also uses snapshotManifest; not re-exported by
- * core/index.ts): CLAIM_MINIMUM, claimLeaf, verifyClaimProof, snapshotManifest, CLAIM_READ_WEEKS,
- * CLAIM_FETCH_TIMEOUT_MS, CLAIM_FETCH_CONCURRENCY, CLAIM_CACHE_LIMIT, CLAIM_CACHE_KEY, CLAIM_HEAD_TRIES,
- * CLAIM_HEAD_RETRY_MS, noteClaimReceipt, claimReadFloor, atLeastBlock.
  */
 
 /** The chains with reward claims (C14). */
@@ -136,7 +121,6 @@ const isBytes32 = (value: unknown): value is Hex => typeof value === "string" &&
 
 const lower = (value: Hex): Hex => value.toLowerCase() as Hex;
 
-// ---------------------------------------------------------------------------------------------------------------
 // Manifest
 
 export interface SnapshotEntry {
@@ -175,7 +159,6 @@ export function snapshotManifest(chainId: unknown, manifest: unknown = bundledMa
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Proofs (MerkleRedeem.verifyClaim: keccak256(abi.encodePacked(account, balance)); OpenZeppelin 3.4 MerkleProof.verify)
 
 /** The leaf MerkleRedeem checks for `account` and `value`. */
@@ -196,7 +179,6 @@ export function verifyClaimProof(proof: readonly Hex[], root: Hex, leaf: Hex): b
   return computed === target;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Receipt floor
 
 /** Per config (one read client per config and chain, core/client.ts): the newest claim receipt block seen, by
@@ -252,7 +234,6 @@ export async function atLeastBlock<T>(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Session
 
 /** The get/set/remove part of the Web Storage API (the app passes window.localStorage). */
@@ -360,7 +341,6 @@ export function createClaimSession(options: ClaimSessionOptions = {}): ClaimSess
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Results
 
 export type ClaimWeekState =
@@ -467,7 +447,6 @@ export function showClaimButton(result: ClaimReadResult): boolean {
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Files
 
 /** What one file says about the account. */
@@ -580,7 +559,6 @@ async function fetchFact(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Chain
 
 interface ChainState {
@@ -647,7 +625,6 @@ async function readChainState(
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Cache
 
 /** The one storage key of the claim cache: a JSON list of records { v: 1, c: chain, a: EIP-55 account, w: weeks by
@@ -809,7 +786,6 @@ function remember(session: ClaimSession, key: string, weeks: Map<string, HeldWee
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Read
 
 /**

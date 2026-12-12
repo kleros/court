@@ -1,7 +1,7 @@
 import { custom, keccak256, toBytes, type Hex, type Transport } from "viem";
 import { stringResult, word, type Answer } from "./rpc-fixture.ts";
 
-// Test support only (no app code imports it). A chain of raw ERC-1497 logs behind a viem `custom` transport with no
+// A chain of raw ERC-1497 logs behind a viem `custom` transport with no
 // retry settings of its own, so every request the code under test sends is counted here as it reaches the transport.
 // topic0 values are hashed here from the event signatures written from kleros/erc-792 contracts/erc-1497/IEvidence.sol
 // (:22, :31-36, :45-50), not taken from the code under test.

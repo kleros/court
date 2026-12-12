@@ -3,8 +3,8 @@
 //   then node_modules/.bin/prettier --write src/core/testing/staking-oracle.ts (layout only).
 // Values from the previous app's stake form rules (commit 6df637a: src/components/stake-modal.js, lines
 // 28, 66, 162-176, 188-204, 209-215 and 100, copied verbatim) under web3 1.5.2 (its pin). Rule rows:
-// [typed text, rule 1 passes, rule 2 passes, value sent (null: toWei throws)]; true/false or "throws". Test support
-// only; do not edit by hand.
+// [typed text, rule 1 passes, rule 2 passes, value sent (null: toWei throws)]; true/false or "throws". Do not edit
+// by hand.
 export const stakingOracle = {
   meta: {
     master: "6df637a",
