@@ -1,0 +1,6 @@
+# Netlify response headers: one rule for every response. vite-plugins/headers.ts fills in the app's policy at build.
+/*
+  Content-Security-Policy: __APP_CSP__
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

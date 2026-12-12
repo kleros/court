@@ -1,0 +1,627 @@
+{
+  "componentsDir": "src/ui",
+  "cssEntry": "src/index.css",
+  "theme": "src/theme.css",
+  "components": [
+    {
+      "name": "ThemeButton",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "theme button",
+        "dark mode switch",
+        "light mode switch",
+        "theme toggle",
+        "moon",
+        "sun"
+      ],
+      "importPath": "./ui/ThemeButton",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "HeaderTrigger",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "header trigger",
+        "plate",
+        "chain plate",
+        "account plate",
+        "icon button",
+        "menu button",
+        "popover trigger"
+      ],
+      "importPath": "./ui/HeaderTrigger",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "HeaderPopover",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "header popover",
+        "menu",
+        "dropdown panel",
+        "account menu",
+        "phone menu",
+        "popover"
+      ],
+      "importPath": "./ui/HeaderPopover",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ChainMenu",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "chain menu",
+        "network menu",
+        "change chain",
+        "switch network menu",
+        "dropdown menu"
+      ],
+      "importPath": "./ui/ChainMenu",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "MenuLinks",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "menu links",
+        "navigation",
+        "nav bar",
+        "route links",
+        "main menu",
+        "phone menu links"
+      ],
+      "importPath": "./ui/MenuLinks",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CourtLogo",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "court logo",
+        "brand",
+        "logo",
+        "kleros mark"
+      ],
+      "importPath": "./ui/CourtLogo",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "FacetGround",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "ground drawing",
+        "page background",
+        "facets",
+        "ground",
+        "diamonds"
+      ],
+      "importPath": "./ui/FacetGround",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "Identicon",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "identicon",
+        "account picture",
+        "address avatar"
+      ],
+      "importPath": "./ui/Identicon",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "AmountText",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "amount",
+        "balance",
+        "eth amount",
+        "pnk amount",
+        "native balance",
+        "formatted amount"
+      ],
+      "importPath": "./ui/AmountText",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "PageHead",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "page head",
+        "page title",
+        "chain badge",
+        "page header card"
+      ],
+      "importPath": "./ui/PageHead",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ScreenPage",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "screen page",
+        "page container",
+        "page layout",
+        "frame page",
+        "main"
+      ],
+      "importPath": "./ui/ScreenPage",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SwitchButtons",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "switch buttons",
+        "switch network",
+        "switch chain buttons",
+        "network switch"
+      ],
+      "importPath": "./ui/SwitchButtons",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ContractWalletBanner",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "contract wallet banner",
+        "smart contract wallet warning",
+        "dismissible warning",
+        "banner"
+      ],
+      "importPath": "./ui/ContractWalletBanner",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ToastStack",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "toast stack",
+        "toasts",
+        "push messages",
+        "snackbar",
+        "toast store"
+      ],
+      "importPath": "./ui/ToastStack",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SectionBoundary",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "section boundary",
+        "error boundary",
+        "retry",
+        "section fallback"
+      ],
+      "importPath": "./ui/SectionBoundary",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SiteHeader",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "site header",
+        "header",
+        "app header",
+        "top bar",
+        "header layout",
+        "tray"
+      ],
+      "importPath": "./ui/SiteHeader",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SiteFooter",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "site footer",
+        "footer",
+        "page footer"
+      ],
+      "importPath": "./ui/SiteFooter",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "FrameLayout",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "frame layout",
+        "app frame",
+        "page shell",
+        "layout",
+        "banner region"
+      ],
+      "importPath": "./ui/FrameLayout",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "AccountPanel",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "account panel",
+        "account details",
+        "address and balances",
+        "disconnect"
+      ],
+      "importPath": "./ui/AccountPanel",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CrashScreen",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "crash screen",
+        "root error fallback",
+        "reload screen"
+      ],
+      "importPath": "./ui/CrashScreen",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "LiveNotice",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "live notice",
+        "status message",
+        "alert in live region",
+        "announced notice",
+        "status line"
+      ],
+      "importPath": "./ui/LiveNotice",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "PhoneMenu",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "phone menu",
+        "menu button",
+        "hamburger menu",
+        "navigation popover",
+        "burger"
+      ],
+      "importPath": "./ui/PhoneMenu",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ConnectButton",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "connect wallet button",
+        "connect button",
+        "wallet connect",
+        "connecting",
+        "sign in with wallet"
+      ],
+      "importPath": "./ui/ConnectButton",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ConnectPrompt",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "connect prompt",
+        "no wallet card",
+        "connect your wallet",
+        "wallet prompt",
+        "connect card"
+      ],
+      "importPath": "./ui/ConnectPrompt",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "FacetSeam",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "facet seam",
+        "band seam",
+        "slanted divider",
+        "face edge",
+        "diagonal edge"
+      ],
+      "importPath": "./ui/FacetSeam",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "FacetTab",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "facet tab",
+        "corner cut",
+        "card tab",
+        "icon tab",
+        "slanted tab"
+      ],
+      "importPath": "./ui/FacetTab",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "SectionBar",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "section bar",
+        "section heading",
+        "card head",
+        "section title with icon",
+        "card section header"
+      ],
+      "importPath": "./ui/SectionBar",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "BalanceBand",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "balance band",
+        "your pnk",
+        "wallet balance",
+        "staked and locked",
+        "facet band",
+        "pnk balances"
+      ],
+      "importPath": "./ui/BalanceBand",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "TermsBand",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "court terms",
+        "terms band",
+        "min stake",
+        "stake per vote",
+        "votes",
+        "reward per coherent vote",
+        "part of",
+        "figures row"
+      ],
+      "importPath": "./ui/TermsBand",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CourtCard",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "court card",
+        "court row",
+        "joined court",
+        "current stake",
+        "coherence reward",
+        "court details"
+      ],
+      "importPath": "./ui/CourtCard",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "PageLink",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "page link",
+        "route link",
+        "back link",
+        "back to courts",
+        "court details link",
+        "in-app text link"
+      ],
+      "importPath": "./ui/PageLink",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "LeavingDialog",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "leaving warning",
+        "leaving dialog",
+        "external link warning",
+        "confirm leaving",
+        "outside site warning",
+        "you are leaving"
+      ],
+      "importPath": "./ui/LeavingDialog",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "StrokeIcon",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "icon",
+        "stroke icon",
+        "scales icon",
+        "wallet icon",
+        "policy document icon",
+        "skills icon",
+        "alert icon",
+        "help mark",
+        "back chevron",
+        "menu icon",
+        "chevron down",
+        "cross",
+        "sun icon",
+        "moon icon"
+      ],
+      "importPath": "./ui/StrokeIcon",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "PolicySection",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "policy section",
+        "text section",
+        "required skills",
+        "court policy",
+        "markdown section",
+        "creator text section"
+      ],
+      "importPath": "./ui/PolicySection",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "FailedFigure",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "failed value",
+        "balance not loaded",
+        "inline error",
+        "retry"
+      ],
+      "importPath": "./ui/FailedFigure",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "TxLink",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "tx hash",
+        "transaction link",
+        "explorer",
+        "etherscan link"
+      ],
+      "importPath": "./ui/TxLink",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "StakeAmountField",
+      "status": "local",
+      "kind": "form",
+      "intent": [
+        "stake amount",
+        "unstake amount",
+        "signed pnk change",
+        "token amount text field"
+      ],
+      "importPath": "./ui/StakeAmountField",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "StakeWindow",
+      "status": "local",
+      "kind": "form",
+      "intent": [
+        "stake window",
+        "stake form",
+        "set stake",
+        "unstake"
+      ],
+      "importPath": "./ui/StakeWindow",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "WindowHead",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "window head",
+        "dialog title",
+        "modal header",
+        "close button"
+      ],
+      "importPath": "./ui/WindowHead",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ClosableAlert",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "closable alert",
+        "dismissible alert",
+        "alert with close button",
+        "send result",
+        "tip"
+      ],
+      "importPath": "./ui/ClosableAlert",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "UnstakeWindow",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "unstake all",
+        "unstake confirm",
+        "confirm window",
+        "leave court"
+      ],
+      "importPath": "./ui/UnstakeWindow",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "ButtonLabel",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "button label",
+        "wrapping button label",
+        "long button text"
+      ],
+      "importPath": "./ui/ButtonLabel",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "BusyLine",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "busy line",
+        "updating text",
+        "spinner with text",
+        "loading line"
+      ],
+      "importPath": "./ui/BusyLine",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "EmptyCard",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "empty card",
+        "empty state card",
+        "card with icon and title",
+        "nothing here card",
+        "no courts card",
+        "connect your wallet card"
+      ],
+      "importPath": "./ui/EmptyCard",
+      "createdWith": "3.11.0-beta.1"
+    }
+  ]
+}
