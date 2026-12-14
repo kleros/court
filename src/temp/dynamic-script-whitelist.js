@@ -61,6 +61,7 @@ const SEPOLIA = [
   "QmUzmW5FUGKw4Lo8BgUxCYCNhoSyKCBZarEfAiQotcK1Na",
   "QmRqZ56yvPeWR42RqobUqHpxMixV5kfqrEEpBYuMSgKqoa",
   "QmdVnfWp5gicN1rR5YDPSc23PHW7nEwbaJmwfZwCWGbak5",
+  "QmakfDSvTqvAfrUsMQ3NMcAcUQvphASUjrb6F9TCTfDu77",
   //Curate test lists
   "QmZ8gHDHenMHZ6WWCHTF3tn2NEhiP15Q5JK7kSCq1SM8x6",
   "QmVmXuzGMapNGkpS2zyT8PCKd1qMFCSGUoEUQgfzpxJhZc",
