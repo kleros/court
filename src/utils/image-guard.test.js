@@ -969,3 +969,43 @@ describe("checkDataImage", () => {
     atob.mockRestore();
   });
 });
+
+describe("image structure edge cases", () => {
+  const bytes = (...parts) => Uint8Array.from(parts.flat());
+  const u32 = (v) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+  const ascii = (text) => Array.from(text, (c) => c.charCodeAt(0));
+  const chunk = (type, length, data = []) => [...u32(length), ...ascii(type), ...data, 0, 0, 0, 0];
+  const pngStart = [
+    ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    ...chunk("IHDR", 13, [...u32(100), ...u32(100), 8, 6, 0, 0, 0]),
+  ];
+  const gif = (looping) =>
+    bytes(
+      [71, 73, 70, 56, 57, 97, 10, 0, 10, 0, 0, 0, 0],
+      [0x21, 0xff, 11, ...ascii("NETSCAPE2.0"), ...looping],
+      [0x2c, 0, 0, 0, 0, 10, 0, 10, 0, 0, 2, 2, 0x44, 1, 0, 0x3b]
+    );
+  const sof = (w, h) => [0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 0, 0, 0];
+  const sos = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x12, 0x34];
+  const jpeg = (...parts) => [0xff, 0xd8, ...parts.flat(), 0xff, 0xd9];
+  const checkJpeg = (file) => checkDataImage(`data:image/jpeg;base64,${Buffer.from(file).toString("base64")}`);
+
+  it("rejects a PNG that reaches IEND without IDAT, and keeps one whose IDAT is past the bytes read", () => {
+    expect(readImageSize(bytes(pngStart, chunk("IEND", 0)))).toBeNull();
+    expect(readImageSize(bytes(pngStart, [...u32(100_000), ...ascii("tEXt"), 1, 2, 3]))).not.toBeNull();
+  });
+
+  it("rejects a GIF looping block with more than one sub-block", () => {
+    expect(readImageSize(gif([3, 1, 0, 0, 0]))).not.toBeNull();
+    expect(readImageSize(gif([3, 1, 0, 0, 1, 2, 0]))).toBeNull();
+  });
+
+  it("counts a JPEG stored inside a segment of an appended image", () => {
+    const inner = jpeg(sof(30000, 30000), sos);
+    const segment = [0xff, 0xef, (inner.length + 2) >> 8, (inner.length + 2) & 255, ...inner];
+    expect(checkJpeg([...jpeg(sof(640, 480), sos), ...jpeg(segment, sof(16, 16), sos)])).toBeNull();
+    expect(
+      checkJpeg([...jpeg(sof(640, 480), sos), ...jpeg([0xff, 0xef, 0, 4, 1, 2], sof(16, 16), sos)])
+    ).not.toBeNull();
+  });
+});
