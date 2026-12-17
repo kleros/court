@@ -63,6 +63,10 @@ export const BASE_SEPOLIA_REALITY_ADDRESSES = [
   "0x7331A1512DBe2d77bc19e8D2b923fD76214c0F77", //BaseSepolia-Sepolia RealitioForeignProxyBaseSepoila (no identification)
 ].map((address) => address.toLowerCase());
 
+export const BSC_TESTNET_REALITY_ADDRESSES = [
+  "0x9f58f9bF79f6E82C0737f69a7f0F2ee7e5d788a0", //BSC Testnet-Sepolia Foreign Proxy
+].map((address) => address.toLowerCase());
+
 export const UNICHAIN_REALITY_ADDRESSES = [
   "0x8FeAB350A304140b1593A38a13607d122BEC44b6", //Unichain-Ethereum RealitioHomeProxyUnichain (no identification)
   "0x3FB8314C628E9afE7677946D3E23443Ce748Ac17", //Unichain-Ethereum RealitioForeignProxyUnichain (no identification)
