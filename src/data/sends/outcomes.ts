@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useSyncExternalStore } from "react";
-import type { CourtChainId, StakeCheck, StakingReadResult } from "../../core/index.ts";
+import type { CourtChainId } from "../../core/index.ts";
 
 /** What a stake send ended with, as one code per text: core's outcomes and errors, and the late stages. */
 export type StakeResultCode =
@@ -19,15 +19,17 @@ export type StakeResultCode =
   /** The wallet answered the request after core stopped waiting; its receipt is watched. */
   | "late-waiting"
   | "rejected"
-  /** wallet-error, failed and invalid-plan: no reason the app can name. */
+  /** wallet-error after the transaction request, and failed: the app cannot tell whether anything was sent. */
   | "failed"
   | "wrong-account"
   | "wrong-chain"
+  /** The fresh read failed, the wallet's chain read ended in a wallet error, or core refused the plan: nothing sent. */
   | "read-failed"
   | "blocked"
   /** The fresh check differs from the plan's. */
   | "changed"
-  /** The stake the change was typed on moved. */
+  /** The stake the change was typed on moved (core baseMoved), whether the fresh check blocks or passes: nothing
+   * sent. */
   | "base-changed"
   | "in-flight";
 
@@ -43,10 +45,6 @@ export interface SendSubject {
 
 export interface SendResult {
   readonly code: StakeResultCode;
-  /** blocked, changed, base-changed: the fresh check. */
-  readonly check?: StakeCheck;
-  /** The fresh state the send ended with, when it read one. */
-  readonly state?: StakingReadResult;
   /** Chosen once, when the result arrived: the surface that pressed, or the shell's toast. */
   readonly delivery: "origin" | "toast";
   /** The wallet showed another account when the result arrived, so its label names the send's account. */
@@ -123,7 +121,7 @@ export function sendProgress(id: string, phase: SendPhase, hash?: `0x${string}`)
  */
 export function deliver(
   id: string,
-  result: Pick<SendResult, "code" | "check" | "state">,
+  result: Pick<SendResult, "code">,
   current: { readonly account: string; readonly hash?: `0x${string}` },
 ): void {
   const delivered = change(id, (entry) => {
@@ -153,18 +151,16 @@ export function dismissResult(id: string): void {
 /**
  * A surface that sends: its origin, for each press it makes, and the entries of its own presses for the subject it
  * presents now, but for one whose latest result went to a toast (shown once: a surface that comes back to the subject
- * does not show it again). While mounted with a subject it is where those presses' results show.
+ * does not show it again). While mounted and presenting a send's chain, account and court, it is where that send's
+ * result shows.
  */
-export function useSendOrigin(subject: SendSubject | undefined): {
+export function useSendOrigin(subject: SendSubject): {
   readonly origin: string;
   readonly entries: readonly SendEntry[];
 } {
   const origin = useId();
-  const chainId = subject?.chainId;
-  const account = subject?.account;
-  const court = subject?.court;
+  const { chainId, account, court } = subject;
   useEffect(() => {
-    if (chainId === undefined || account === undefined || court === undefined) return undefined;
     origins.set(origin, { chainId, account, court });
     return () => {
       origins.delete(origin);
@@ -173,14 +169,12 @@ export function useSendOrigin(subject: SendSubject | undefined): {
   const all = useSyncExternalStore(subscribeSends, () => entries);
   const own = useMemo(
     () =>
-      chainId === undefined || account === undefined || court === undefined
-        ? []
-        : all.filter(
-            (entry) =>
-              entry.origin === origin &&
-              entry.result?.delivery !== "toast" &&
-              sameSubject(entry, { chainId, account, court }),
-          ),
+      all.filter(
+        (entry) =>
+          entry.origin === origin &&
+          entry.result?.delivery !== "toast" &&
+          sameSubject(entry, { chainId, account, court }),
+      ),
     [all, origin, chainId, account, court],
   );
   return { origin, entries: own };
@@ -224,7 +218,7 @@ export function useUnstakingCourts(chainId: number, account: string | undefined)
   return useOpenSendCourts(chainId, account, (entry) => entry.base === undefined);
 }
 
-/** Calls `onToast` with each result delivered to the toast from now on (the shell's ToastHost). */
+/** Calls `onToast` with each result delivered to the toast from now on. */
 export function useSendToasts(onToast: (entry: SendEntry) => void): void {
   useEffect(() => {
     toastListeners.add(onToast);

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { nativeCoin, stakeTokenId, type StakeCheck, type StakingRead } from "../../core/index.ts";
+import { baseTotal, nativeCoin, stakeTokenId, type StakeCheck, type StakingRead } from "../../core/index.ts";
 import {
   BASE_CHANGED,
+  REQUEST_IN_FLIGHT,
   showsFailure,
   useContractWallet,
   useSendLock,
@@ -15,7 +16,7 @@ import {
 import {
   BusyLine,
   ClosableAlert,
-  FailedFigure,
+  FailedLine,
   InfoCard,
   StakeAmountField,
   StakeWindow,
@@ -25,27 +26,34 @@ import {
 import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
 import { useCourtWindow, useSwitchAnswer, type CourtWindowProps } from "./courtWindow.tsx";
 import { Receipt } from "./receipt.tsx";
-import { availableOf, capWhilePaused, courtEntry, fieldBlock, prefillText, review, showsTip } from "./stakeForm.ts";
+import {
+  availableOf,
+  capWhilePaused,
+  courtEntry,
+  fieldBlock,
+  prefillText,
+  review,
+  sendableOf,
+  showsTip,
+} from "./stakeForm.ts";
 import { CheckBlock, QueueWarnings, RETRY_FIGURES, SendProgress } from "./stakeNotes.tsx";
 import {
-  CAP_WHILE_PAUSED,
+  balanceForecast,
+  capForecast,
+  CHECKING_FIGURES,
   contractWallet,
-  FIGURES_FAILED,
   FIGURES_STALE,
   overwritten,
-  prediction,
-  predictionAfterCap,
   pressLabel,
-  QUEUE_UNKNOWN,
+  QUEUED_FORECAST,
   REFUSED_TEXT,
-  STAKE_IN_FLIGHT,
+  STAKE_NOT_CHECKED,
   switchLabel,
   TIP_TITLE,
   tipAdvice,
   tipRisk,
   title,
   titleBeforeName,
-  UPDATING,
 } from "./stakeWindowWords.ts";
 
 /** The field's name in the form, so a press reads the input's own text. */
@@ -53,27 +61,28 @@ const FIELD_NAME = "amount";
 /** How long Stake stays disabled after a refused press, so a double click's second press sends nothing. */
 const REFUSAL_HOLD_MS = 1_000;
 
-/** A refused press: the field's text was not the one shown, or the stake it was typed on moved. */
+/** A refusal with the field's own line: the field's text was not the one shown, or the stake it was typed on moved
+ * (baseRefused). */
 type Refusal = "text" | "base";
 const REFUSAL_LINES: Record<Refusal, string> = { text: REFUSED_TEXT, base: BASE_CHANGED };
 
-/** The court's view stake in a result's fresh state, when it read one. */
-function freshBase(entry: SendEntry, result: SendResult): bigint | undefined {
-  return result.state?.ok ? courtEntry(result.state.read, entry.court)?.view : undefined;
-}
+/**
+ * The window's press was refused because the stake its change was typed on moved (core baseMoved; the result's code
+ * says so whether the fresh check passed or blocked): the window shows the change on the new stake with one line, or
+ * the block of that new amount, never a receipt, because it redraws the text on the new stake and shows what that
+ * amount gets.
+ */
+const baseRefused = (result: SendResult) => result.code === "base-changed";
+
+/** The window's press was refused because the fresh check, on the stake as shown, blocks it or decides it otherwise:
+ * its receipt says so, and the window shows what the check found. */
+const checkRefused = (result: SendResult) => result.code === "blocked" || result.code === "changed";
 
 /**
- * The window's press was refused because the stake its change was typed on moved: the window shows the change on the
- * new stake with one line, or the block of that new amount, never a receipt. A block found on a moved stake is the
- * same case, because the window redraws the text on the new stake and shows what that amount gets.
+ * What the check says of an amount the window can send about the queue: while staking is paused, exactly one forecast
+ * of what the queue does with this request (a balance too low first, then the 4-court cap, else that it waits), then
+ * the check's warnings, each its own note.
  */
-function baseRefused(entry: SendEntry, result: SendResult): boolean {
-  if (result.code === "base-changed") return true;
-  const base = freshBase(entry, result);
-  return result.code === "blocked" && entry.base !== undefined && base !== undefined && base !== entry.base;
-}
-
-/** What the check says of an amount the window can send, outside the staking phase and about the queue. */
 function QueueNotes({
   subject,
   read,
@@ -87,49 +96,37 @@ function QueueNotes({
   readonly newStake: bigint;
   readonly unit: string;
 }) {
-  const unscanned = check.warnings.some((warning) => warning.kind === "queue-unknown");
   const predicted = check.prediction ?? "unknown";
-  const capped = capWhilePaused(read, subject.court, newStake);
-  let queueNote: ReactNode = null;
-  if (!capped && check.queued)
-    queueNote =
-      predicted === "applies" || predicted === "unknown" ? (
-        <InfoCard>{prediction(predicted, unit)}</InfoCard>
-      ) : (
-        <InfoCard variant="warning">{prediction(predicted, unit)}</InfoCard>
-      );
+  let forecast: ReactNode = null;
+  if (check.queued) {
+    if (predicted === "dropped-by-balance") forecast = <InfoCard variant="warning">{balanceForecast(unit)}</InfoCard>;
+    else if (capWhilePaused(read, subject.court, newStake) || predicted === "dropped-by-cap")
+      forecast = <InfoCard variant="warning">{capForecast(predicted === "applies")}</InfoCard>;
+    else forecast = <InfoCard>{QUEUED_FORECAST}</InfoCard>;
+  }
   return (
     <>
-      {capped ? (
-        <InfoCard variant="warning">
-          <p>{CAP_WHILE_PAUSED}</p>
-          <p className="mt-2 font-semibold">{predictionAfterCap(predicted, unit)}</p>
-          {unscanned ? <p className="mt-2">{QUEUE_UNKNOWN}</p> : null}
-        </InfoCard>
-      ) : null}
-      {queueNote}
+      {forecast}
       <QueueWarnings
         subject={subject}
         warnings={check.warnings}
         unit={unit}
         overwritten={(finalStake) => overwritten(finalStake, unit)}
-        withoutUnknown={capped}
       />
     </>
   );
 }
 
 /**
- * The stake window's logic for one opening: reads the court's staking figures, keeps the field's text, judges it, and
- * sends what the window shows. The field is filled once, from the first figures read after the opening; a cached answer
- * shows with the field empty, a text typed before the fill stays, and a later read never moves it. A press sends only
- * when the input's own text is the text the window last showed, with no composition open: otherwise the window shows
- * that text and waits for a new press, its press held for a moment so a double click sends nothing.
+ * The field is filled once, from the first figures read after the opening; a cached answer shows with the field
+ * empty, a text typed before the fill stays, and a later read never moves it. A press sends only when the input's own
+ * text is the text the window last showed, with no composition open: otherwise the window shows that text and waits
+ * for a new press, its press held for a moment so a double click sends nothing.
  */
 export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtWindowProps) {
   const { chainId, account, court } = bound;
   const unit = stakeTokenId(chainId);
-  const view = useStakingRead(bound, court, FIGURES_FAILED);
+  const view = useStakingRead(bound, court, STAKE_NOT_CHECKED);
   const { name } = useCourtLabel(bound, court);
   const { origin, entries } = useSendOrigin(bound);
   const { press } = useStakeSend();
@@ -152,7 +149,7 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
   const [refusal, setRefusal] = useState<Refusal>();
   const [tipClosed, setTipClosed] = useState(false);
   const switchAnswer = useSwitchAnswer(switchTo, chainId);
-  // Each refusal holds the press for REFUSAL_HOLD_MS from its own time; a later one starts the time again.
+  // Every refused press holds Stake off for REFUSAL_HOLD_MS from its own time; a later one starts the time again.
   const [refusals, setRefusals] = useState(0);
   const [released, setReleased] = useState(0);
   const held = refusals !== released;
@@ -165,7 +162,7 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
       clearTimeout(timer);
     };
   }, [held, refusals]);
-  const refuse = (why: Refusal) => {
+  const refuse = (why?: Refusal) => {
     setRefusal(why);
     setRefusals((count) => count + 1);
   };
@@ -174,12 +171,14 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
   const progress = latest !== undefined && latest.result === undefined ? latest : undefined;
   const sending = progress !== undefined;
   // A result acts on the field once, when it arrives (a later result of the same press is another one): a press refused
-  // for its moved stake shows the change on the new stake with its line; a stake set or queued clears the field.
+  // for its moved stake shows the change on the new stake with its line; one the fresh check refused otherwise has its
+  // receipt; both hold the press. A stake set or queued clears the field.
   const arrived = latest?.result === undefined ? undefined : `${latest.id} ${latest.result.code}`;
   const [handled, setHandled] = useState<string>();
   if (latest?.result !== undefined && arrived !== handled) {
     setHandled(arrived);
-    if (baseRefused(latest, latest.result)) refuse("base");
+    if (baseRefused(latest.result)) refuse("base");
+    else if (checkRefused(latest.result)) refuse();
     else if (latest.result.code === "applied" || latest.result.code === "queued") {
       setText("");
       setRefusal(undefined);
@@ -188,10 +187,10 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
   const wrongChain = latest?.result?.code === "wrong-chain" && !latest.result.dismissed ? latest : undefined;
 
   const reviewed = read !== undefined && !courtNotLoaded ? review(text ?? "", read, court, unit) : undefined;
-  const sendable = reviewed?.kind === "stake" && reviewed.check.ok ? reviewed : undefined;
+  const sendable = sendableOf(reviewed);
   const busy = lock.disabled || sending;
   // Why Stake is off for this chain and account: a request open in the wallet, else a stake change still processed.
-  const lockNote = lock.notice ?? (lock.disabled ? STAKE_IN_FLIGHT : undefined);
+  const lockNote = lock.notice ?? (lock.disabled ? REQUEST_IN_FLIGHT : undefined);
   const label = name ?? numberedCourt(court);
 
   const submit = (form: HTMLFormElement) => {
@@ -205,9 +204,8 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
       return;
     }
     if (!view.fresh) return;
-    // The amount rule and the parser run again on the input's own text, which is the shown one.
-    const now = review(live, read, court, unit);
-    if (now.kind !== "stake" || !now.check.ok) return;
+    const now = sendableOf(review(live, read, court, unit));
+    if (now === undefined) return;
     const started = press({ origin, read, court, value: now.newStake, typedOnBase: true, label });
     if (started.ok) {
       setRefusal(undefined);
@@ -241,30 +239,28 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
       state: "shown",
       available: availableOf(read),
       ...(entry === undefined ? {} : { minStake: entry.minStake }),
-      totalStaked: read.view.stakedTokens,
+      totalStaked: baseTotal(read),
       muted: view.stale,
     };
   else if (courtNotLoaded || showsFailure(view))
-    figures = { state: "failed", title: FIGURES_FAILED, onRetry: view.onRetry };
+    figures = { state: "failed", title: STAKE_NOT_CHECKED, onRetry: view.onRetry };
   else figures = { state: "loading" };
 
   let figuresNote: ReactNode;
-  if (read !== undefined && view.stale)
-    figuresNote = (
-      <FailedFigure
-        sentence
-        text={FIGURES_STALE}
-        title={FIGURES_STALE}
-        retryLabel={RETRY_FIGURES}
-        onRetry={view.onRetry}
-        className="text-sm"
-      />
-    );
-  else if (read !== undefined && !view.fresh) figuresNote = <BusyLine text={UPDATING} />;
+  if (read !== undefined && view.stale) {
+    // One failure line per read: failed figures already say this read failed, with their own Retry.
+    if (figures.state !== "failed")
+      figuresNote = <FailedLine text={FIGURES_STALE} retryLabel={RETRY_FIGURES} onRetry={view.onRetry} />;
+  } else if (read !== undefined && !view.fresh) figuresNote = <BusyLine text={CHECKING_FIGURES} />;
+
+  const advice =
+    read !== undefined && sendable !== undefined && !tipClosed && showsTip(sendable.change, read, court)
+      ? tipAdvice(unit)
+      : undefined;
 
   const receipts = entries.filter(
     (entry): entry is SendEntry & { result: SendResult } =>
-      entry.result !== undefined && !entry.result.dismissed && !baseRefused(entry, entry.result),
+      entry.result !== undefined && !entry.result.dismissed && !baseRefused(entry.result),
   );
 
   return (
@@ -304,19 +300,20 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
             onComposingChange={(open) => {
               composing.current = open;
             }}
-            {...(reviewed.kind === "stake" ? { readback: { from: reviewed.base, to: reviewed.newStake } } : {})}
-            {...optional("error", fieldBlock(reviewed, read, court, unit))}
-            {...optional(
-              "refusal",
-              refusal === undefined || sendable === undefined ? undefined : REFUSAL_LINES[refusal],
-            )}
+            readback={reviewed.kind === "stake" ? { from: reviewed.base, to: reviewed.newStake } : undefined}
+            error={fieldBlock(reviewed, read, court, unit)}
+            refusal={refusal === undefined || sendable === undefined ? undefined : REFUSAL_LINES[refusal]}
           />
-          <CheckBlock
-            blockedBy={reviewed.kind === "text" || reviewed.check.ok ? undefined : reviewed.check.blockedBy}
-            chainId={chainId}
-            onRetry={view.onRetry}
-          />
-          {sendable !== undefined && !tipClosed && showsTip(sendable.change, read, court) ? (
+          {/* Figures that are not fresh have their own line about the same read: the stale line with Retry, or the busy
+              line while they are read again. A check block would be a second line, so it shows only with fresh figures. */}
+          {!view.fresh ? null : (
+            <CheckBlock
+              blockedBy={reviewed.kind === "text" || reviewed.check.ok ? undefined : reviewed.check.blockedBy}
+              onRetry={view.onRetry}
+              retrying={view.isFetching}
+            />
+          )}
+          {advice === undefined ? null : (
             <ClosableAlert
               variant="info"
               role="note"
@@ -327,10 +324,10 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
               }}
             >
               <p>
-                {tipAdvice(unit).before} <b className="font-semibold">{tipAdvice(unit).bold}</b> {tipAdvice(unit).after}
+                {advice.before} <b className="font-semibold">{advice.bold}</b> {advice.after}
               </p>
             </ClosableAlert>
-          ) : null}
+          )}
           {sendable === undefined ? null : (
             <QueueNotes subject={bound} read={read} check={sendable.check} newStake={sendable.newStake} unit={unit} />
           )}
@@ -344,15 +341,8 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
   );
 }
 
-/** `{ [key]: value }`, or nothing when the value is undefined (the props are exact optional). */
-function optional<K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> {
-  return value === undefined ? {} : ({ [key]: value } as Record<K, string>);
-}
-
 /**
- * The page's one stake window: `open(court)` opens it on that court for the page's chain and the connected account
- * (useCourtWindow: bound to them, focus back to its trigger on close). Each opening reads its figures at its open and
- * fills its field from them.
+ * The page's one stake window: `open(court)` opens it on that court for the page's chain and the connected account.
  */
 export function useStakeWindow(): { readonly open: (court: bigint) => void; readonly window: ReactNode } {
   return useCourtWindow((props) => <CourtStakeWindow {...props} />);

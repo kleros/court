@@ -9,16 +9,14 @@ import { WindowHead } from "../WindowHead/index.ts";
 export type UnstakeWindowActions =
   | {
       readonly kind: "ask";
+      /** While `isLoading` (the press runs) No is disabled, because it would leave the press. */
       readonly yes: { readonly isDisabled: boolean; readonly isLoading: boolean; readonly onPress: () => void };
-      /** No is disabled while the press it would leave is being sent. */
-      readonly noDisabled: boolean;
     }
   | {
       readonly kind: "switch";
       readonly label: string;
       readonly isLoading: boolean;
       readonly onPress: () => void;
-      readonly noDisabled: boolean;
     }
   /** A result shows: the one Close of the window. */
   | { readonly kind: "close" };
@@ -39,11 +37,7 @@ export interface UnstakeWindowProps {
   className?: string;
 }
 
-/**
- * Unstake All's window: the core Modal at 480 px with the window head (the alert mark and the title, no X), the
- * results of earlier presses, the body, then its buttons in the kit FormStack's actions row (No first). No, Close,
- * Escape and a press outside close it.
- */
+/** No, Close, Escape and a press outside close it. */
 export function UnstakeWindow({
   title,
   titlePending = false,
@@ -58,7 +52,7 @@ export function UnstakeWindow({
     case "ask":
       buttons = (
         <>
-          <Button variant="secondary" text="No" isDisabled={actions.noDisabled} onPress={onClose} />
+          <Button variant="secondary" text="No" isDisabled={actions.yes.isLoading} onPress={onClose} />
           {/* Named by aria-label: the library hides a loading Button's text, and its name with it. */}
           <Button
             text="Yes"
@@ -73,7 +67,7 @@ export function UnstakeWindow({
     case "switch":
       buttons = (
         <>
-          <Button variant="secondary" text="No" isDisabled={actions.noDisabled} onPress={onClose} />
+          <Button variant="secondary" text="No" onPress={onClose} />
           <Button
             text={actions.label}
             isDisabled={actions.isLoading}

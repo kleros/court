@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type { Hex } from "viem";
 import { createStakeSession, readStaking, type StakingRead } from "../../core/index.ts";
-import { fixtureConfig } from "../../core/testing/rpc-fixture.ts";
-import { stakingChain, type StakingSpec } from "../../core/testing/staking-fixture.ts";
+import { addresses, calldata, fixtureConfig, words } from "../../core/testing/rpc-fixture.ts";
+import { JUROR, stakeSetLog, stakingChain, type StakingSpec } from "../../core/testing/staking-fixture.ts";
 import { fakeClock } from "../../core/testing/vote-fixture.ts";
 import {
   createQueryClient,
@@ -14,9 +14,10 @@ import {
 } from "../../data/index.ts";
 import { coreWalletDouble, type CoreWalletAnswers } from "../wallet/coreWalletDouble.ts";
 
-// Test support only: the document's services over a fixture chain, as the data layer's stake hooks get them. Core's
-// stake session runs on a fake clock: a wait over 5 s (the 5 min wallet timeout, the 60 s late interval) ends only on
-// clock.fireLong(), a shorter one by itself. Receipts are answered from a map the test fills.
+// The document's services over a fixture chain, as the data layer's stake hooks get them. Core's stake session runs
+// on a fake clock: a wait over 5 s (the 5 min wallet timeout, the 60 s late interval) ends on clock.fireLong(), and
+// the wallet timeout also ends when the wallet answers first (its signal aborts); a shorter wait ends by itself.
+// Receipts are answered from a map the test fills.
 
 /** A receipt as eth_getTransactionReceipt answers it; null = not mined yet; a promise = an answer the test holds. */
 type ReceiptAnswer = { status: string; blockNumber: string; logs: unknown[] } | null | Promise<unknown>;
@@ -32,6 +33,22 @@ export const mined = (logs: unknown[] = [], status = "0x1"): ReceiptAnswer => ({
 });
 
 export const txHash = (n: number): Hex => `0x${n.toString(16).padStart(64, "0")}`;
+
+/** The receipt of an applied setStake(court, value), and stakeOf showing it at its block, on chain 1 for the juror. */
+export function applies(t: ReturnType<typeof stakeServices>, hash: Hex, court: bigint, value: bigint, total = value) {
+  const klerosLiquid = addresses[1].klerosLiquid;
+  t.chain.add({
+    chainId: 1,
+    to: klerosLiquid,
+    data: calldata("stakeOf(address,uint96)", JUROR, court),
+    result: words(value),
+    block: RECEIPT_BLOCK,
+  });
+  t.receipts.set(hash, mined([stakeSetLog(klerosLiquid, JUROR, court, value, total)]));
+}
+
+/** How many sendTransaction requests the wallet double logged. */
+export const sendCount = (log: readonly string[]) => log.filter((method) => method === "sendTransaction").length;
 
 /** Core's waits unless a test sets its own: a poll every 1 s (fires by itself), giving up confirming after 20 s. */
 const DEFAULT_TIMING = { confirmTimeoutMs: 20_000, pollIntervalMs: 1_000 };

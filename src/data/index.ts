@@ -1,9 +1,9 @@
 export { createChainClock, type ChainClock } from "./chainClock.ts";
 export {
   courtName,
+  useCourtCardStake,
   useCourtParams,
   useCourtPolicyUri,
-  useCourtStake,
   useCourtTree,
   useCourtTreeLevels,
   useJuror,

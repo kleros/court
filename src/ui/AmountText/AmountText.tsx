@@ -35,6 +35,23 @@ export function formatAmountUpTo(value: bigint, maxFractionDigits: number): stri
   });
 }
 
+/**
+ * An amount's text and its unit ("1,500 PNK"), joined by a no-break space so a wrapping line never leaves the unit alone
+ * at the start of the next line.
+ */
+export function withUnit(amount: string, unit: string): string {
+  return `${amount}\u00A0${unit}`;
+}
+
+/**
+ * An 18-decimal amount with every decimal it has, never rounded ("67,637.75"), grouped, in the browser's locale; with
+ * `unit` after it when given ("67,637.75 PNK"), joined as withUnit joins them.
+ */
+export function formatExactAmount(value: bigint, unit?: string): string {
+  const amount = formatAmountUpTo(value, 18);
+  return unit === undefined ? amount : withUnit(amount, unit);
+}
+
 export interface AmountTextProps {
   /** The amount in the token's smallest unit (wei for ETH). */
   value: bigint;

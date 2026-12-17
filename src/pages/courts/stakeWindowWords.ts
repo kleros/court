@@ -1,12 +1,12 @@
-import { chainName, type CourtChainId, type StakeDrop, type StakePrediction } from "../../core/index.ts";
-import { unreachable, WALLET_ANSWERED, type SendPhase } from "../../data/index.ts";
-import { formatAmountUpTo } from "../../ui/index.ts";
+import { chainName, type CourtChainId, type StakeDrop } from "../../core/index.ts";
+import { WALLET_ANSWERED, type SendPhase } from "../../data/index.ts";
+import { formatAmountUpTo, formatExactAmount } from "../../ui/index.ts";
 
 // Every text the stake window writes itself; the field's rule messages are amountRule's and a result's words are
 // stakeResultWords'. Amounts in a text keep every decimal they have, in the browser's locale, with their unit.
 
 /** An exact amount with its unit ("67,637.75 PNK"). */
-export const exactWithUnit = (value: bigint, unit: string) => `${formatAmountUpTo(value, 18)} ${unit}`;
+export const exactWithUnit = (value: bigint, unit: string) => formatExactAmount(value, unit);
 
 /** A signed change with its unit ("+80,579 PNK", "-500 PNK", "0 PNK"). */
 function signedChange(change: bigint, unit: string): string {
@@ -14,22 +14,26 @@ function signedChange(change: bigint, unit: string): string {
   return change > 0n ? `+${exactWithUnit(change, unit)}` : exactWithUnit(change, unit);
 }
 
-export const FIGURES_FAILED = "Your staking figures could not load.";
+/**
+ * The court's staking figures could not be read, or the check on them could not run: both windows' failure line, the
+ * stake window's check blocks, and the alert of its failed first load.
+ */
+export const STAKE_NOT_CHECKED = "This court's stake could not be checked.";
 export const FIGURES_STALE = "These figures could not be refreshed.";
-export const UPDATING = "Updating the figures...";
-export const STAKE_IN_FLIGHT =
-  "Your last stake change is still being processed. Stake is available again once it finishes.";
+/**
+ * The app is still checking: a shown read is neither fresh nor stale (a read runs, or the next try waits), or a press
+ * has not opened its wallet request yet (its fresh read runs, then the wallet's chain read).
+ */
+export const CHECKING_FIGURES = "Checking the latest figures...";
 export const REFUSED_TEXT = "Check the amount and press again.";
-export const COURT_NOT_READ = "This court's figures did not load.";
-export const CHECK_FAILED = "This stake can't be checked right now.";
-export const QUEUE_UNKNOWN = "The queue holds too many requests to check your earlier ones.";
-export const SWITCH_REFUSED = "The switch was refused in your wallet. Press Switch again.";
-export const SWITCH_FAILED = "The switch did not work. Try again.";
+export const QUEUE_UNKNOWN =
+  "The queue holds too many requests for the app to check, so it cannot tell what happens to your requests when the queue runs.";
+/** Under a wrong-chain result, after the wallet refused the switch or it failed. */
+export const SWITCH_LINE = "The switch did not go through. Press Switch again.";
 
 export const title = (unit: string, court: string) => `Stake ${unit} in ${court}`;
 export const titleBeforeName = (unit: string) => `Stake ${unit} in`;
 export const switchLabel = (chainId: CourtChainId) => `Switch to ${chainName(chainId)}`;
-export const unknownCourt = (chainId: CourtChainId) => `This court does not exist on ${chainName(chainId)}.`;
 export const requestedChange = (change: bigint, unit: string) => `Requested change: ${signedChange(change, unit)}`;
 
 /** The Stake button: the change it sends, or "Stake" when it sends none. */
@@ -66,48 +70,29 @@ export const tipAdvice = (unit: string) =>
     after: "in your wallet.",
   }) as const;
 
-export const CAP_WHILE_PAUSED =
-  "You're already in 4 courts, the most a juror can join. Staking is paused right now, so this request waits in a queue. When the queue runs, it only goes through if you've left one of your courts by then. Otherwise it's dropped and the gas is lost.";
+/** The first sentence of every forecast: outside the staking phase the contract queues a request. */
+const QUEUED = "Staking is paused, so this request waits in a queue.";
 
-/** What happens to this request when the queue runs, as its own line. */
-export function prediction(predicted: StakePrediction, unit: string): string {
-  const dropped = (reason: string) =>
-    `Staking is paused, so this request waits in a queue. If nothing changes before the queue runs, it will be dropped then: ${reason}.`;
-  switch (predicted) {
-    case "applies":
-      return "Staking is paused right now, so this request waits in a queue. When the queue runs, it applies if it is still valid then.";
-    case "dropped-by-cap":
-      return dropped("you would be in more than 4 courts");
-    case "dropped-by-balance":
-      return dropped(`your ${unit} balance is lower than your total stake would be`);
-    case "dropped-by-min":
-      return dropped("the stake is below this court's min stake");
-    case "unknown":
-      return "Staking is paused, so this request waits in a queue. The app could not check whether it will apply when the queue runs.";
-    default:
-      return unreachable(predicted);
-  }
-}
+/** A queued request the check found nothing against, or could not check; also Unstake All's line while paused. */
+export const QUEUED_FORECAST = `${QUEUED} It applies when the queue runs, if it is still valid then.`;
 
-/** The prediction under CAP_WHILE_PAUSED, which already says that staking is paused and why the cap matters. */
-export function predictionAfterCap(predicted: StakePrediction, unit: string): string {
-  switch (predicted) {
-    case "applies":
-      return "When the queue runs, this request applies if it is still valid then.";
-    case "dropped-by-cap":
-      return "If nothing changes before the queue runs, this request will be dropped then.";
-    case "unknown":
-      return "The app could not check whether this request will apply when the queue runs.";
-    case "dropped-by-balance":
-    case "dropped-by-min":
-      return prediction(predicted, unit);
-    default:
-      return unreachable(predicted);
-  }
+/** A queued request the queue drops if the balance is still too low for the total stake when it runs. */
+export const balanceForecast = (unit: string) =>
+  `${QUEUED} Your ${unit} balance is lower than your total stake would be. If that is still so when the queue reaches this request, it is dropped and the gas is lost.`;
+
+/**
+ * A queued request the 4-court cap can drop when the queue runs. `exitFirst`: the check found that it applies with the
+ * juror's applied courts at the cap, which only a queued request of the juror's that leaves a court before it allows.
+ */
+export function capForecast(exitFirst: boolean): string {
+  const then = exitFirst
+    ? "Your queued request to leave a court runs first, so this request applies if it is still valid then."
+    : "If you are in 4 other courts when the queue reaches this request, it is dropped and the gas is lost.";
+  return `${QUEUED} A juror can join at most 4 courts. ${then}`;
 }
 
 export const overwritten = (finalStake: bigint, unit: string) =>
-  `You have an earlier request for this court in the queue. It runs after this one. If nothing changes before the queue runs, it then sets your stake in this court to ${exactWithUnit(finalStake, unit)}.`;
+  `You have a queued request for this court. It runs later: if nothing changes before the queue runs, it then sets your stake in this court to ${exactWithUnit(finalStake, unit)}.`;
 
 /** A queued request of this juror that the queue would drop, naming its court and value. */
 export function queuedDropped(
@@ -134,7 +119,7 @@ export const contractWallet = (nativeSymbol: string) =>
 
 /** A press waiting for its result, by its phase ("settled" comes with the result, so a waiting press is never in it). */
 export const PROGRESS: Record<SendPhase, string> = {
-  checking: "Checking the latest figures before sending...",
+  checking: CHECKING_FIGURES,
   wallet: "Waiting for your wallet. Answer or reject the request there.",
   confirming: WALLET_ANSWERED,
   settled: WALLET_ANSWERED,

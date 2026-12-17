@@ -1,6 +1,6 @@
 import { TextField } from "@kleros/ui-components-library";
 import { cn } from "@kleros/ui-components-library/kit";
-import { formatAmountUpTo } from "../AmountText/index.ts";
+import { formatExactAmount } from "../AmountText/index.ts";
 import { StrokeIcon } from "../StrokeIcon/index.ts";
 
 const HINT = "Enter a negative value to unstake.";
@@ -25,9 +25,6 @@ export interface StakeAmountFieldProps {
   /** Extra classes, merged last. */
   className?: string;
 }
-
-/** A stake amount in the browser's locale with every decimal it has ("1,500.5"); never cut to whole tokens. */
-const exactAmount = (value: bigint) => formatAmountUpTo(value, 18);
 
 /**
  * The signed stake change: the library's TextField, which never rewrites the text, with the full keyboard (no
@@ -65,12 +62,10 @@ export function StakeAmountField({
         <span className="flex flex-col gap-1">
           {readback === undefined ? null : (
             <span className="text-klerosUIComponentsPrimaryText">
-              Your stake here: <b className="font-semibold">{exactAmount(readback.from)}</b>{" "}
+              Your stake here: <b className="font-semibold">{formatExactAmount(readback.from)}</b>{" "}
               <span aria-hidden="true">&rarr;</span>
               <span className="sr-only">becomes</span>{" "}
-              <b className="font-semibold">
-                {exactAmount(readback.to)} {unit}
-              </b>
+              <b className="font-semibold">{formatExactAmount(readback.to, unit)}</b>
             </span>
           )}
           {error === undefined ? null : (

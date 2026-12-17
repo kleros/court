@@ -29,13 +29,26 @@ export function stakeLabel(entry: SendEntry, result: SendResult, format: StakeWo
 export const BASE_CHANGED = "Your stake changed. Check the amount and press again.";
 /** The wallet gave a hash and the receipt is awaited: a late answer's result and a press's progress note. */
 export const WALLET_ANSWERED = "Your wallet answered. Waiting for the transaction to be confirmed.";
+/**
+ * An earlier send for the same chain and account still runs: the in-flight result's words, and the line the stake window
+ * and the Courts page show while that lock holds their press.
+ */
+export const REQUEST_IN_FLIGHT = "Your last request is still being processed. You can send another once it finishes.";
 
 const NOT_KNOWN =
   "The result is not known yet. Not confirmed after 10 minutes. The app keeps checking while this page is open. Wait for it before you change this stake again.";
+/** The app cannot tell whether the stake changed: the juror checks the wallet's activity, then the court's stake. */
+const NOT_TOLD =
+  "The app could not tell whether your stake changed. Check your wallet's activity, then your stake in this court, before you change it again.";
+/** A check before sending did not finish: nothing was sent. */
+const NOT_SENT = "The app could not finish its checks before sending, so nothing was sent. You can try again.";
+const CHANGED = "Something changed since you opened this, so nothing was sent.";
 
 /**
  * The words of a result. Each says only what the app observed; no wallet, RPC or contract text. `where`: a toast has no
- * details below it to point to. The press control is Stake in the stake window and Yes in Unstake All's confirm.
+ * window beside it, so its words never ask for something done in a window. It keeps only the first sentence of words
+ * that do, except a refusal on a moved stake, which asks to check the amount: its toast takes the changed result's
+ * sentence instead. The press control is Stake in the stake window and Yes in Unstake All's confirm.
  */
 export function stakeResultWords(
   entry: SendEntry,
@@ -44,53 +57,29 @@ export function stakeResultWords(
   format: StakeWordsFormat,
 ): StakeWords {
   const press = entry.base === undefined ? "Yes" : "Stake";
-  const own = !result.otherAccount;
   const words = (tone: StakeTone, text: string, transaction = false): StakeWords => ({ tone, text, transaction });
   const code: StakeResultCode = result.code;
   switch (code) {
-    case "applied": {
-      const stake = format.amount(entry.value);
-      if (entry.value === 0n)
-        return words(
-          "success",
-          own
-            ? `You left ${entry.label}. Your stake there is now ${stake}.`
-            : `Left ${entry.label}: the stake there is now ${stake}.`,
-          true,
-        );
-      return words(
-        "success",
-        own ? `Stake set. Your stake in ${entry.label} is now ${stake}.` : `Stake set: ${stake} in ${entry.label}.`,
-        true,
-      );
-    }
+    // The same words for every value and account: a stake of 0 says the court was left, and the label names another
+    // account.
+    case "applied":
+      return words("success", `Stake set. The stake in ${entry.label} is now ${format.amount(entry.value)}.`, true);
     case "queued":
       return words(
         "info",
-        "Request queued. Staking is paused, so it applies when the queue runs, if it is still valid then.",
+        "Request queued. Staking was paused, so it applies when the queue runs, if it is still valid then.",
         true,
       );
     case "unknown":
-      return words(
-        "warning",
-        "The transaction was confirmed, but the app could not tell whether your stake changed. Check your stake in this court.",
-        true,
-      );
+      return words("warning", NOT_TOLD, true);
     case "reverted":
-      return words(
-        "error",
-        "The transaction failed on the network. Your stake did not change. You can try again.",
-        true,
-      );
+      return words("error", "The transaction failed. It did not change your stake. You can try again.", true);
     case "pending-hash":
       return words("warning", NOT_KNOWN, true);
     case "pending-nohash":
-      return words(
-        "warning",
-        "Your wallet answered, but not with a transaction the app can follow. Check your wallet's activity, then your stake here.",
-      );
+      return words("warning", NOT_TOLD);
     case "timeout-read":
-      return words("warning", `Your wallet did not answer for 5 minutes, so nothing was sent. Press ${press} again.`);
+      return words("warning", NOT_SENT);
     case "timeout-request":
       return words("warning", "Your wallet has not answered this request for 5 minutes.");
     case "late-waiting":
@@ -98,35 +87,24 @@ export function stakeResultWords(
     case "rejected":
       return words("info", "You rejected the request in your wallet. Nothing was sent.");
     case "failed":
-      return words("error", "Failed to set stake. Please try again.");
-    case "wrong-account":
-      return words(
-        "error",
-        `Your wallet is on another account, so nothing was sent. Switch back to ${format.account(entry.account)} and press ${press} again.`,
-      );
+      return words("error", NOT_TOLD);
     case "wrong-chain":
-      return words(
-        "error",
-        `Your wallet is on another network, so nothing was sent. Switch it to ${chainName(entry.chainId)}, then press ${press} again.`,
-      );
+    case "wrong-account": {
+      // "was not on" holds whether the wallet shows another chain, another account or none.
+      const on = code === "wrong-chain" ? chainName(entry.chainId) : `account ${format.account(entry.account)}`;
+      const notSent = `Your wallet was not on ${on}, so nothing was sent.`;
+      return words("error", where === "origin" ? `${notSent} Switch it to ${on}, then press ${press} again.` : notSent);
+    }
     case "read-failed":
-      return words("error", "The latest figures could not be read, so nothing was sent.");
+      return words("error", NOT_SENT);
     case "blocked":
-      return words("warning", "Something changed since you opened this, so nothing was sent.");
     case "changed":
-      return words(
-        "warning",
-        where === "origin"
-          ? `Something changed since you opened this, so nothing was sent. Check the details below and press ${press} again.`
-          : "Something changed since you opened this, so nothing was sent.",
-      );
+      return words("warning", where === "origin" ? `${CHANGED} Review what the window shows now.` : CHANGED);
+    // The stake window shows BASE_CHANGED as its field's line instead of this result; a toast has no field to check.
     case "base-changed":
-      return words("warning", BASE_CHANGED);
+      return words("warning", where === "origin" ? BASE_CHANGED : CHANGED);
     case "in-flight":
-      return words(
-        "warning",
-        `Your last stake change is still being processed, so nothing was sent. Wait for it to finish, then press ${press} again.`,
-      );
+      return words("warning", REQUEST_IN_FLIGHT);
     default:
       return unreachable(code);
   }

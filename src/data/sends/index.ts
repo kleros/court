@@ -12,6 +12,7 @@ export {
 } from "./outcomes.ts";
 export {
   BASE_CHANGED,
+  REQUEST_IN_FLIGHT,
   stakeLabel,
   stakeResultWords,
   WALLET_ANSWERED,

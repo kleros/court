@@ -19,6 +19,7 @@ import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
 import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
 import { describeConnect } from "../../test/shell/connectSuite.tsx";
 import { framedRoutes } from "../../test/shell/framedRoutes.tsx";
+import { isReady } from "../../test/ui/loadingButtons.ts";
 import { TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
 
 vi.mock("../../core/index.ts", async (importOriginal) =>
@@ -598,7 +599,7 @@ describe("Join a Court's Stake on Gnosis", () => {
     await openConnected("/100/courts/join?court=1", 100);
     await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
     const [first, atEnd] = page().getAllByRole("button", { name: "Stake" }) as [HTMLElement, HTMLElement];
-    await waitFor(() => expect(atEnd.querySelector(".invisible")).toBeNull());
+    await waitFor(() => expect(isReady(atEnd)).toBe(true));
     fireEvent.click(atEnd);
     await waitFor(() => expect(page().getAllByText(TOKENS_FAILED)).not.toHaveLength(0));
     const place = atEnd.parentElement as HTMLElement;
@@ -613,7 +614,7 @@ describe("Join a Court's Stake on Gnosis", () => {
     const { view } = await openConnected("/100/courts/join?court=1", 100);
     await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
     const stake = page().getAllByRole("button", { name: "Stake" })[0] as HTMLElement;
-    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    await waitFor(() => expect(isReady(stake)).toBe(true));
     fireEvent.click(stake);
     await settle();
     expect(view.current()).toMatchObject({ pathname: "/100/tokens", action: "PUSH" });
@@ -625,7 +626,7 @@ describe("Join a Court's Stake on Gnosis", () => {
     await openConnected("/100/courts/join?court=1", 100);
     await waitFor(() => expect(page().getAllByRole("button", { name: "Stake" })).toHaveLength(2));
     const stake = page().getAllByRole("button", { name: "Stake" })[1] as HTMLElement;
-    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    await waitFor(() => expect(isReady(stake)).toBe(true));
     fireEvent.click(stake);
     expect(await screen.findByRole("heading", { name: "Stake stPNK in Gnosis Curation" })).toBeTruthy();
     expect(core.readStaking).toHaveBeenCalledWith(expect.anything(), 100, TEST_ACCOUNT, 1n);

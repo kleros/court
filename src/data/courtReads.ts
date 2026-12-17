@@ -2,15 +2,16 @@ import { skipToken, useQueries, useQuery, useQueryClient } from "@tanstack/react
 import {
   GENERAL_COURT,
   loadPolicy,
+  readCourtCardStake,
   readCourtParams,
-  readCourtStake,
-  readJuror,
+  readJurorCourts,
   readPolicyUri,
   readSubcourt,
   type CourtChainId,
+  type CourtCardStake,
   type CourtConfig,
   type CourtParams,
-  type Juror,
+  type JurorCourts,
   type PolicyLoad,
 } from "../core/index.ts";
 import { courtConfig } from "../env.ts";
@@ -27,25 +28,36 @@ export interface ReadSubject {
   readonly account: `0x${string}` | undefined;
 }
 
-/** The connected juror's courts and totals (core readJuror); live; no read without an account. */
-export function useJuror(subject: ReadSubject, errorTitle: string): SectionData<Juror> {
+/**
+ * The connected juror's courts and totals as the Courts page lists them (core readJurorCourts: both court lists and both
+ * totals at one block); live; no read without an account.
+ */
+export function useJuror(subject: ReadSubject, errorTitle: string): SectionData<JurorCourts> {
   const account = readableAccount(subject.account);
   const query = useQuery({
     queryKey: queryKey("juror", subject.chainId, account),
-    queryFn: ({ signal }) => unlessCancelled(signal, readJuror(courtConfig, subject.chainId, account as `0x${string}`)),
+    queryFn: ({ signal }) =>
+      unlessCancelled(signal, readJurorCourts(courtConfig, subject.chainId, account as `0x${string}`)),
     enabled: account !== undefined,
     ...LIVE,
   });
   return sectionData(query, errorTitle);
 }
 
-/** The connected juror's stake in one court (core readCourtStake); live; no read without an account. */
-export function useCourtStake(subject: ReadSubject, courtId: bigint, errorTitle: string): SectionData<bigint> {
+/**
+ * The connected juror's stake in one court as its card uses it (core readCourtCardStake: the shown stake, the applied
+ * stake and the phase, at one block); live; no read without an account.
+ */
+export function useCourtCardStake(
+  subject: ReadSubject,
+  courtId: bigint,
+  errorTitle: string,
+): SectionData<CourtCardStake> {
   const account = readableAccount(subject.account);
   const query = useQuery({
     queryKey: queryKey("court-stake", subject.chainId, account, courtId),
     queryFn: ({ signal }) =>
-      unlessCancelled(signal, readCourtStake(courtConfig, subject.chainId, account as `0x${string}`, courtId)),
+      unlessCancelled(signal, readCourtCardStake(courtConfig, subject.chainId, account as `0x${string}`, courtId)),
     enabled: account !== undefined,
     ...LIVE,
   });

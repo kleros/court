@@ -68,6 +68,10 @@ async function stakePlan(reads: ReturnType<typeof holdableReads>) {
   return planned.plan;
 }
 
+/** The methods of the wallet requests made after the first `from`. */
+const methodsAfter = (wallet: { readonly requests: readonly { readonly method: string }[] }, from: number) =>
+  wallet.requests.slice(from).map((request) => request.method);
+
 describe("a stake send through the adapter", () => {
   it("with the wallet on another chain than the plan's answers wrong-chain and sends nothing", async () => {
     const { reads, session } = stakingSetup();
@@ -77,7 +81,23 @@ describe("a stake send through the adapter", () => {
     expect(wallet.count("eth_sendTransaction")).toBe(0);
   });
 
-  it("with the account switched in the wallet during core's own read sends nothing and answers an error, though the wallet still lists the planned account", async () => {
+  it("with the account switched in the wallet during core's own read asks the wallet nothing and answers wrong-account, though the wallet still lists the planned account", async () => {
+    const { reads, session } = stakingSetup();
+    const wallet = await createConnectedTestWallet();
+    const plan = await stakePlan(reads);
+    reads.hold();
+    const asked = wallet.requests.length;
+    const sent = sendStake(session, reads.config, createCoreWallet(wallet.config), plan);
+    await vi.waitFor(() => {
+      expect(reads.waiting()).toBeGreaterThan(0);
+    });
+    wallet.changeAccount([OTHER_ACCOUNT, TEST_ACCOUNT]);
+    reads.release();
+    expect(await sent).toEqual({ ok: false, error: "wrong-account" });
+    expect(wallet.requests.slice(asked)).toEqual([]);
+  });
+
+  it("with the wallet disconnected during core's own read sends nothing and answers wrong-account", async () => {
     const { reads, session } = stakingSetup();
     const wallet = await createConnectedTestWallet();
     const plan = await stakePlan(reads);
@@ -86,13 +106,64 @@ describe("a stake send through the adapter", () => {
     await vi.waitFor(() => {
       expect(reads.waiting()).toBeGreaterThan(0);
     });
-    wallet.changeAccount([OTHER_ACCOUNT, TEST_ACCOUNT]);
+    await wallet.disconnect();
     reads.release();
-    expect(await sent).toEqual({ ok: false, error: "wallet-error" });
+    expect(await sent).toEqual({ ok: false, error: "wrong-account" });
     expect(wallet.count("eth_sendTransaction")).toBe(0);
   });
 
-  it("Unstake All with the account switched while its first request waits in the wallet sends nothing more", async () => {
+  it("with the account switched while the wallet answers core's chain read sends nothing and answers wrong-account", async () => {
+    const { reads, session } = stakingSetup();
+    const wallet = await createConnectedTestWallet();
+    const plan = await stakePlan(reads);
+    const chainRead = wallet.holdNext("eth_chainId");
+    // Connecting already asked eth_chainId: only the requests after the press show the press's own chain read.
+    const asked = wallet.requests.length;
+    const sent = sendStake(session, reads.config, createCoreWallet(wallet.config), plan);
+    await vi.waitFor(() => {
+      expect(methodsAfter(wallet, asked)).toEqual(["eth_chainId"]);
+    });
+    wallet.changeAccount([OTHER_ACCOUNT, TEST_ACCOUNT]);
+    chainRead.release();
+    expect(await sent).toEqual({ ok: false, error: "wrong-account" });
+    expect(methodsAfter(wallet, asked)).toEqual(["eth_chainId"]);
+  });
+
+  it("with the wallet disconnected while it answers core's chain read, which then fails, sends nothing and answers wrong-account", async () => {
+    const { reads, session } = stakingSetup();
+    const wallet = await createConnectedTestWallet();
+    const plan = await stakePlan(reads);
+    const chainRead = wallet.holdNext("eth_chainId");
+    const asked = wallet.requests.length;
+    const sent = sendStake(session, reads.config, createCoreWallet(wallet.config), plan);
+    await vi.waitFor(() => {
+      expect(methodsAfter(wallet, asked)).toEqual(["eth_chainId"]);
+    });
+    await wallet.disconnect();
+    // The open read fails with EIP-1193's Disconnected error, so the failed chain read and the disconnect meet.
+    chainRead.reject(Object.assign(new Error("Disconnected."), { code: 4900 }));
+    expect(await sent).toEqual({ ok: false, error: "wrong-account" });
+    expect(methodsAfter(wallet, asked)).toEqual(["eth_chainId"]);
+  });
+
+  it("answers wrong-account when the adapter refuses a transaction for an account the wallet no longer shows, after core's account check passed", async () => {
+    const { reads, session } = stakingSetup();
+    const wallet = await createConnectedTestWallet();
+    const plan = await stakePlan(reads);
+    const adapter = createCoreWallet(wallet.config);
+    wallet.changeAccount([OTHER_ACCOUNT, TEST_ACCOUNT]);
+    // Core reads the planned account, so only the adapter's own check sees the switch.
+    const stale = {
+      account: TEST_ACCOUNT,
+      getChainId: () => adapter.getChainId(),
+      signMessage: (request: Parameters<typeof adapter.signMessage>[0]) => adapter.signMessage(request),
+      sendTransaction: (request: Parameters<typeof adapter.sendTransaction>[0]) => adapter.sendTransaction(request),
+    };
+    expect(await sendStake(session, reads.config, stale, plan)).toEqual({ ok: false, error: "wrong-account" });
+    expect(wallet.count("eth_sendTransaction")).toBe(0);
+  });
+
+  it("Unstake All with the account switched while its first request waits in the wallet sends nothing more and answers wrong-account for the courts after it", async () => {
     const { reads, session } = stakingSetup();
     const wallet = await createConnectedTestWallet();
     const read = await readStaking(reads.config, 1, JUROR);
@@ -110,8 +181,8 @@ describe("a stake send through the adapter", () => {
       ok: true,
       courts: [
         { court: 2n, hash: TEST_HASH },
-        { court: 5n, outcome: "wallet-error" },
-        { court: 9n, outcome: "wallet-error" },
+        { court: 5n, outcome: "wrong-account" },
+        { court: 9n, outcome: "wrong-account" },
       ],
     });
     expect(wallet.count("eth_sendTransaction")).toBe(1);

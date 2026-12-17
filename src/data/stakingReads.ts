@@ -18,6 +18,8 @@ export interface StakingView extends SectionData<StakingRead> {
   readonly fresh: boolean;
   /** Not fresh, and the reads again ran out or failed: the figures show as not refreshed, with onRetry. */
   readonly stale: boolean;
+  /** A read for this view runs now: the first one, a refresh, or Retry's. */
+  readonly isFetching: boolean;
 }
 
 /** A staking answer; a failure throws, so the query fails and keeps any data it had. */
@@ -82,6 +84,7 @@ export function useStakingRead(subject: ReadSubject, court: bigint, errorTitle: 
     },
     fresh,
     stale: behind && !again,
+    isFetching: query.isFetching,
   };
 }
 

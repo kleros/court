@@ -622,6 +622,45 @@
       ],
       "importPath": "./ui/EmptyCard",
       "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "FailedLine",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "failed read line",
+        "retry",
+        "could not load",
+        "could not be checked"
+      ],
+      "importPath": "./ui/FailedLine",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "TransactionLine",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "transaction line",
+        "transaction link",
+        "tx hash",
+        "explorer link label"
+      ],
+      "importPath": "./ui/TransactionLine",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "QueuedFigure",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "queued mark",
+        "figure with badge",
+        "queued stake",
+        "staked total"
+      ],
+      "importPath": "./ui/QueuedFigure",
+      "createdWith": "3.11.0-beta.1"
     }
   ]
 }

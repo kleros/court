@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { dismissResult, type SendSubject } from "../../data/index.ts";
 import { useSubject } from "../../routing/index.ts";
 import { useNetworkSwitch, type SwitchResult } from "../../wallet/index.ts";
-import { SWITCH_FAILED, SWITCH_REFUSED } from "./stakeWindowWords.ts";
+import { SWITCH_LINE } from "./stakeWindowWords.ts";
 
 /** What a court window gets for one opening. */
 export interface CourtWindowProps {
@@ -122,8 +122,7 @@ export function useSwitchAnswer(
     setLine(undefined);
     const result = await switchTo(chainId);
     if (result.ok) dismissResult(id);
-    else if (result.reason === "rejected") setLine(SWITCH_REFUSED);
-    else if (result.reason !== "pending") setLine(SWITCH_FAILED);
+    else if (result.reason !== "pending") setLine(SWITCH_LINE);
   };
   return {
     line,

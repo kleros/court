@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { stakePressAction } from "../../core/index.ts";
 import { showsFailure, useTokens, type ReadSubject } from "../../data/index.ts";
 import { paths } from "../../routing/index.ts";
-import { Button, FailedFigure } from "../../ui/index.ts";
+import { Button, FailedLine } from "../../ui/index.ts";
 
 /** The chain whose Stake press is decided by the account's tokens (stakePressAction): Gnosis. */
 const GNOSIS = 100;
@@ -43,14 +43,7 @@ export function useStakePress(subject: ReadSubject, open: () => void): StakeCont
     button: <Button text="Stake" aria-label="Stake" isLoading={isLoading} onPress={press} />,
     failure:
       pressedFailed && failed ? (
-        <FailedFigure
-          sentence
-          text={TOKENS_FAILED}
-          title={TOKENS_FAILED}
-          retryLabel="Retry token balances"
-          onRetry={tokens.onRetry}
-          className="text-sm"
-        />
+        <FailedLine text={TOKENS_FAILED} retryLabel="Retry token balances" onRetry={tokens.onRetry} />
       ) : null,
   };
 }

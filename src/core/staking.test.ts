@@ -7,6 +7,8 @@ import {
   newStakeFrom,
   parsePnkAmount,
   stakePathCapReached,
+  STAKING_PHASE,
+  unstakeChangesNothing,
   withinAvailable,
   type StakeCheck,
   type StakingRead,
@@ -18,22 +20,94 @@ const MIN = 1000n * E18;
 const MAX_STAKE = (1n << 128n) - 1n;
 
 describe("availableToStake", () => {
-  it("is balance minus total staked, negative when the balance fell below the stake (COURTS-Q4)", () => {
+  it("is balance minus total staked, negative when the balance fell below the stake", () => {
     expect(availableToStake(5000n * E18, 3000n * E18)).toBe(2000n * E18);
     expect(availableToStake(1000n * E18, 3000n * E18)).toBe(-2000n * E18);
   });
 });
 
-describe("meetsMinStake (rule 1 with D-42)", () => {
+describe("unstakeChangesNothing", () => {
+  it("is true while staking is open only for a court with no applied stake, and while it is paused only for a court with nothing left after the queue", () => {
+    const stake = 5000n * E18;
+    expect(unstakeChangesNothing(STAKING_PHASE, 0n, 0n)).toBe(true);
+    expect(unstakeChangesNothing(STAKING_PHASE, 0n, stake)).toBe(true);
+    expect(unstakeChangesNothing(STAKING_PHASE, stake, 0n)).toBe(false);
+    expect(unstakeChangesNothing(STAKING_PHASE, stake, stake)).toBe(false);
+    for (const phase of [1, 2]) {
+      expect(unstakeChangesNothing(phase, 0n, 0n)).toBe(true);
+      expect(unstakeChangesNothing(phase, stake, 0n)).toBe(true);
+      expect(unstakeChangesNothing(phase, 0n, stake)).toBe(false);
+      expect(unstakeChangesNothing(phase, stake, stake)).toBe(false);
+    }
+  });
+
+  it("agrees with a passing exit check: no applied stake when it is not queued, nothing after the queue when it is", () => {
+    for (const phase of [0, 1, 2])
+      for (const [applied, view] of [
+        [0n, 0n],
+        [0n, 80_000n * E18],
+        [5000n * E18, 5000n * E18],
+        [5000n * E18, 0n],
+        [5000n * E18, 80_000n * E18],
+      ] as const) {
+        const read = stakingRead({
+          phase,
+          balance: 0n,
+          applied: applied === 0n ? [] : [[7n, applied]],
+          view: [[7n, view]],
+        });
+        const check = checkStake(read, 7n, 0n);
+        const entry = read.courts.find((each) => each.court === 7n);
+        expect(check.ok && entry !== undefined).toBe(true);
+        expect(unstakeChangesNothing(check.phase, entry?.applied ?? -1n, entry?.view ?? -1n)).toBe(
+          check.queued ? entry?.view === 0n : entry?.applied === 0n,
+        );
+      }
+  });
+
+  it("is true exactly when unstaking leaves both the applied stake now and the stake after the queue as they are, in every phase, for queues whose requests all apply", () => {
+    const [x, y] = [5000n * E18, 7000n * E18];
+    // One court's stake once `values` have run in order from `start`: each request sets it. setStake(court, 0) is never
+    // refused, and these values pass every check, so no request is dropped.
+    const after = (start: bigint, values: readonly bigint[]) => values.reduce((_, value) => value, start);
+    const pairs = new Set<string>();
+    for (const phase of [0, 1, 2])
+      for (const applied of [0n, x])
+        for (const queue of [[], [0n], [x], [y], [0n, y], [y, 0n]] as const) {
+          // Without the exit: the applied stake stays, and the queue runs on it.
+          const view = after(applied, queue);
+          // With it: while staking is open it applies now, before the queue; while paused it is queued after it.
+          const open = phase === STAKING_PHASE;
+          const appliedNow = open ? after(applied, [0n]) : applied;
+          const end = open ? after(applied, [0n, ...queue]) : after(applied, [...queue, 0n]);
+          pairs.add(`${String(applied)} ${String(view)}`);
+          expect(
+            unstakeChangesNothing(phase, applied, view),
+            `phase ${String(phase)}, applied ${String(applied)}, queue ${queue.join(", ")}`,
+          ).toBe(appliedNow === applied && end === view);
+        }
+    // The table's pairs: (0, 0), (0, x), (x, x), (x, 0), (x, y).
+    for (const [applied, view] of [
+      [0n, 0n],
+      [0n, x],
+      [x, x],
+      [x, 0n],
+      [x, y],
+    ])
+      expect(pairs.has(`${String(applied)} ${String(view)}`)).toBe(true);
+  });
+});
+
+describe("meetsMinStake (rule 1)", () => {
   const minStake = 500n * E18;
   it("passes at or above the court minimum", () => {
     expect(meetsMinStake(500n * E18, minStake)).toBe(true);
     expect(meetsMinStake(501n * E18, minStake)).toBe(true);
   });
-  it("passes a resulting 0: leaving the court from the form (D-42)", () => {
+  it("passes a resulting 0: leaving the court from the form", () => {
     expect(meetsMinStake(0n, minStake)).toBe(true);
   });
-  it("refuses between 0 and the minimum (D-42)", () => {
+  it("refuses between 0 and the minimum", () => {
     expect(meetsMinStake(500n * E18 - 1n, minStake)).toBe(false);
     expect(meetsMinStake(1n, minStake)).toBe(false);
   });
@@ -50,7 +124,7 @@ describe("withinAvailable (rule 2)", () => {
     expect(withinAvailable(101n, 100n)).toBe(false);
     expect(withinAvailable(-5000n, 100n)).toBe(true);
   });
-  it("flips with a negative available, so any increase passes (COURTS-Q4)", () => {
+  it("flips with a negative available, so any increase passes", () => {
     expect(withinAvailable(10_000n, -100n)).toBe(true);
     expect(withinAvailable(-100n, -100n)).toBe(true);
     expect(withinAvailable(-101n, -100n)).toBe(false);
@@ -187,13 +261,13 @@ describe("parsePnkAmount (exact; web3 toWei's accepted strings, up to uint128's 
   });
 });
 
-describe("newStakeFrom (shown stake + typed change, C4/C5)", () => {
+describe("newStakeFrom (shown stake + typed change)", () => {
   const base = 1500n * E18 + 123n;
   it("adds the change exactly", () => {
     expect(newStakeFrom(base, "250.5")).toEqual({ ok: true, value: base + 2505n * 10n ** 17n });
     expect(newStakeFrom(base, "-500")).toEqual({ ok: true, value: base - 500n * E18 });
   });
-  it("reaches exactly 0 with minus the shown stake, fractional stakes included (D-42)", () => {
+  it("reaches exactly 0 with minus the shown stake, fractional stakes included", () => {
     expect(newStakeFrom(base, "-1500.000000000000000123")).toEqual({ ok: true, value: 0n });
   });
   it("refuses a result below 0 or above uint128", () => {
@@ -261,12 +335,12 @@ const fourCourts: [bigint, bigint][] = [
 const threeCourts = fourCourts.slice(0, 3);
 const plenty = 100_000n * E18;
 
-describe("checkStake in the staking phase: KlerosLiquid's own checks on the applied state (H6)", () => {
-  it("S1: blocks a fifth court when four are applied (D-26)", () => {
+describe("checkStake in the staking phase: KlerosLiquid's own checks on the applied state", () => {
+  it("blocks a fifth court when four are applied", () => {
     const read = stakingRead({ balance: plenty, applied: fourCourts, courts: [7n] });
     expect(checkStake(read, 7n, MIN)).toEqual(blocked(0, "cap"));
   });
-  it("S1: allows the fifth court once one of the four is unstaked, and the unstake itself", () => {
+  it("allows the fifth court once one of the four is unstaked, and the unstake itself", () => {
     expect(checkStake(stakingRead({ balance: plenty, applied: fourCourts, courts: [7n] }), 13n, 0n)).toEqual(
       ok(0, "applies"),
     );
@@ -290,7 +364,7 @@ describe("checkStake in the staking phase: KlerosLiquid's own checks on the appl
     const twice = { ...read, applied: { ...read.applied, courtIds: [2n, 5n, 9n, 9n] } } as StakingRead;
     expect(checkStake(twice, 7n, MIN)).toEqual(blocked(0, "cap"));
   });
-  it("S2: allows a court the contract accepts though a queued new court fills the fourth path, and warns the queued one will be dropped", () => {
+  it("allows a court the contract accepts though a queued new court fills the fourth path, and warns the queued one will be dropped", () => {
     const read = stakingRead({
       balance: plenty,
       applied: threeCourts,
@@ -304,7 +378,7 @@ describe("checkStake in the staking phase: KlerosLiquid's own checks on the appl
       ]),
     );
   });
-  it("S3: blocks a fifth court though a queued unstake will free a path later", () => {
+  it("blocks a fifth court though a queued unstake will free a path later", () => {
     const read = stakingRead({
       balance: plenty,
       applied: fourCourts,
@@ -314,7 +388,7 @@ describe("checkStake in the staking phase: KlerosLiquid's own checks on the appl
     });
     expect(checkStake(read, 7n, MIN)).toEqual(blocked(0, "cap"));
   });
-  it("S4: allows a change and warns that an older queued value for the court replaces it when executed", () => {
+  it("allows a change and warns that an older queued value for the court replaces it when executed", () => {
     const read = stakingRead({
       balance: plenty,
       applied: [
@@ -367,7 +441,7 @@ describe("checkStake in the staking phase: KlerosLiquid's own checks on the appl
       ]),
     );
   });
-  it("D-42: allows exactly 0 and the minimum, blocks the minimum minus 1 wei", () => {
+  it("allows exactly 0 and the minimum, blocks the minimum minus 1 wei", () => {
     const read = stakingRead({ balance: plenty, applied: [[2n, 5n * MIN]] });
     expect(checkStake(read, 2n, 0n)).toEqual(ok(0, "applies"));
     expect(checkStake(read, 2n, MIN)).toEqual(ok(0, "applies"));
@@ -409,8 +483,8 @@ describe("checkStake in the staking phase: KlerosLiquid's own checks on the appl
   });
 });
 
-describe("checkStake outside the staking phase: the form's rules, the cap only predicted (H6)", () => {
-  it("S5: allows a new court while a queued new court fills the fourth path, predicting it is dropped by the cap", () => {
+describe("checkStake outside the staking phase: the form's rules, the cap only predicted", () => {
+  it("allows a new court while a queued new court fills the fourth path, predicting it is dropped by the cap", () => {
     const read = stakingRead({
       phase: 1,
       balance: plenty,
@@ -420,15 +494,15 @@ describe("checkStake outside the staking phase: the form's rules, the cap only p
     });
     expect(checkStake(read, 7n, MIN)).toEqual(ok(1, "dropped-by-cap"));
   });
-  it("S6: predicts a new court applies after a queued unstake frees a path", () => {
+  it("predicts a new court applies after a queued unstake frees a path", () => {
     const read = stakingRead({ phase: 2, balance: plenty, applied: fourCourts, own: [[1091n, 13n, 0n]], courts: [7n] });
     expect(checkStake(read, 7n, MIN)).toEqual(ok(2, "applies"));
   });
-  it("S7: never blocks a fifth court; predicts the cap drops it", () => {
+  it("never blocks a fifth court; predicts the cap drops it", () => {
     const read = stakingRead({ phase: 1, balance: plenty, applied: fourCourts, own: [], courts: [7n] });
     expect(checkStake(read, 7n, MIN)).toEqual(ok(1, "dropped-by-cap"));
   });
-  it("D-42: allows exactly 0, blocks between 0 and the minimum", () => {
+  it("allows exactly 0, blocks between 0 and the minimum", () => {
     const read = stakingRead({ phase: 1, balance: plenty, applied: [[2n, 5n * MIN]] });
     expect(checkStake(read, 2n, 0n)).toEqual(ok(1, "applies"));
     expect(checkStake(read, 2n, MIN - 1n)).toEqual(blocked(1, "below-min"));
@@ -656,7 +730,7 @@ describe("checkStake against KlerosLiquid._setStake written out again, on random
           ),
         ).toEqual(expected);
       } else {
-        // Rule 1 with D-42, and rule 2 with a shown total and court stake of 0: the value is at most the balance.
+        // Rule 1, and rule 2 with a shown total and court stake of 0: the value is at most the balance.
         const minStake = courts.get(court) as bigint;
         expect(check.ok).toBe(value === 0n || (value >= minStake && value <= balance));
         if (!check.ok) continue;

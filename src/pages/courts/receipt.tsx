@@ -6,13 +6,9 @@ import {
   type SendResult,
   type StakeWordsFormat,
 } from "../../data/index.ts";
-import { ClosableAlert, shortenAddress, TxLink } from "../../ui/index.ts";
+import { ClosableAlert, shortenAddress, TransactionLine } from "../../ui/index.ts";
 import { exactWithUnit, requestedChange, splitSentence } from "./stakeWindowWords.ts";
 
-/**
- * One press's result as the stake window and Unstake All's window show it: the label, the words, and the lines the
- * alert cannot hold, with its own Close.
- */
 export function Receipt({
   entry,
   result,
@@ -43,7 +39,7 @@ export function Receipt({
     <ClosableAlert
       variant={words.tone}
       title={first}
-      {...(msg === undefined ? {} : { msg })}
+      msg={msg}
       label={stakeLabel(entry, result, format)}
       role={words.tone === "success" || words.tone === "info" ? "status" : "alert"}
       onClose={() => {
@@ -56,7 +52,7 @@ export function Receipt({
           {change === undefined ? null : <p>{requestedChange(change, unit)}</p>}
           {hash === undefined ? null : (
             <p>
-              Transaction <TxLink chainId={entry.chainId} hash={hash} />
+              <TransactionLine chainId={entry.chainId} hash={hash} />
             </p>
           )}
           {switchLine === undefined ? null : <p className="text-klerosUIComponentsError">{switchLine}</p>}

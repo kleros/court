@@ -1,6 +1,6 @@
 import type { Config } from "wagmi";
 import { getAccount, sendTransaction, signMessage } from "wagmi/actions";
-import type { VoteWallet } from "../core/index.ts";
+import { WrongAccountError, type VoteWallet } from "../core/index.ts";
 import { walletConnection } from "./connection.ts";
 
 /** A request waiting in the wallet. */
@@ -95,10 +95,11 @@ export function createCoreWallet(config: Config): CoreWallet {
 
     sendTransaction({ account, chainId, to, data, value }) {
       // wagmi accepts any account on the connection's list, which can still hold the account the wallet showed before a
-      // switch: the transaction goes out only from the account the wallet shows now (no await before the call).
+      // switch: the transaction goes out only from the account the wallet shows now (no await before the call). The
+      // refusal is a WrongAccountError, so a stake send can say nothing was sent.
       const connection = walletConnection(getAccount(config));
       if (connection === undefined || connection.address.toLowerCase() !== account.toLowerCase())
-        return Promise.reject(new Error("The wallet does not show the account this transaction is for."));
+        return Promise.reject(new WrongAccountError("The wallet does not show the account this transaction is for."));
       // No connector: wagmi takes the connection from its state, and viem checks the wallet is on `chainId`.
       return marked("transaction", chainId, account, () =>
         sendTransaction(config, { account, chainId, to, data, value }),

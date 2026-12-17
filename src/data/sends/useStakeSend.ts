@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import {
+  baseMoved,
   planStake,
   sendStake,
   stakeInFlight,
@@ -17,7 +18,7 @@ import { observeSend, type CoreWallet, type SendObserver } from "../../wallet/in
 import { queryKey, type QueryKind } from "../queryKeys.ts";
 import { useServices } from "../ServicesProvider.tsx";
 import { markResult, nextMark, type StakingAnswer } from "./freshness.ts";
-import { deliver, sendProgress, startSend, type SendResult, type StakeResultCode } from "./outcomes.ts";
+import { deliver, sendProgress, startSend, type StakeResultCode } from "./outcomes.ts";
 import { unreachable } from "./unreachable.ts";
 
 /** One press of a stake-family control. */
@@ -29,18 +30,19 @@ export interface StakePress {
   readonly court: bigint;
   /** The absolute stake to set. */
   readonly value: bigint;
-  /** The stake window's change, typed on the stake `read` shows: the send is refused when that stake moved. Unstake
-   * All sends 0 whatever the stake is now. */
+  /** The stake window's change, typed on the stake `read` shows: the send is refused when that stake moved (core
+   * baseMoved). Unstake All sends 0 whatever the stake is now. */
   readonly typedOnBase: boolean;
   /** The court's name as the surface shows it, for the result's label. */
   readonly label: string;
 }
 
 /**
- * A press: sent (its entry's id), or refused before anything started, with no entry: a wallet request is open or a
- * send is in flight for this chain and account, or the read the surface shows blocks this value.
+ * A press: started, with an entry (the attempt can still end before any wallet request), or refused before anything
+ * started, with no entry: a wallet request is open or a send is in flight for this chain and account, or the read the
+ * surface shows blocks this value.
  */
-export type PressStart = { readonly ok: true; readonly id: string } | { readonly ok: false };
+export type PressStart = { readonly ok: boolean };
 
 /** The kinds a stake changes for its chain and account: every court's staking read and the balances. */
 const CHANGED_KINDS: readonly QueryKind[] = [
@@ -56,7 +58,6 @@ const CHANGED_KINDS: readonly QueryKind[] = [
 function sendCode(result: StakeSendResult, plan: StakePlan): StakeResultCode {
   if (result.ok) return result.outcome;
   switch (result.error) {
-    case "invalid-plan":
     case "failed":
     case "wallet-error":
       return "failed";
@@ -64,14 +65,17 @@ function sendCode(result: StakeSendResult, plan: StakePlan): StakeResultCode {
       return "in-flight";
     case "wrong-account":
       return "wrong-account";
+    // Core refused the plan before reading anything: nothing sent.
+    case "invalid-plan":
     case "read-failed":
       return "read-failed";
+    // Nothing sent. A change typed on a base that moved since (core baseMoved) asks again on the new base, whether the
+    // fresh check blocks it or decides it otherwise. With the base equal, staking opening or pausing is the fresh
+    // check's own result: blocked, or changed by its queued flag.
     case "blocked":
-      return "blocked";
-    case "state-changed": {
-      const fresh = result.state?.ok ? result.state.read.courts.find((entry) => entry.court === plan.court) : undefined;
-      return plan.base !== undefined && fresh?.view !== plan.base ? "base-changed" : "changed";
-    }
+      return result.state?.ok && baseMoved(plan, result.state.read) ? "base-changed" : "blocked";
+    case "state-changed":
+      return result.state?.ok && baseMoved(plan, result.state.read) ? "base-changed" : "changed";
     case "wrong-chain":
       return "wrong-chain";
     case "rejected":
@@ -119,7 +123,7 @@ interface PressContext {
 async function refresh(
   { client }: PressContext,
   plan: StakePlan,
-  result: { readonly state?: SendResult["state"]; readonly receiptBlock?: bigint },
+  result: { readonly state?: StakeSendResult["state"]; readonly receiptBlock?: bigint },
 ): Promise<void> {
   const prefix = (kind: QueryKind) => queryKey(kind, plan.chainId, plan.account);
   await Promise.all(CHANGED_KINDS.map((kind) => client.cancelQueries({ queryKey: prefix(kind) })));
@@ -184,7 +188,7 @@ async function follow(
   const code = sendCode(result, plan);
   deliver(
     id,
-    { code, check: result.ok ? undefined : result.check, state: result.state },
+    { code },
     {
       account: context.wallet.account,
       hash: result.hash,
@@ -260,7 +264,7 @@ export function useStakeSend(): { readonly press: (request: StakePress) => Press
         ...(plan.base === undefined ? {} : { base: plan.base }),
       });
       void follow(context, id, plan, observer, sending);
-      return { ok: true, id };
+      return { ok: true };
     },
     [client, services],
   );

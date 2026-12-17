@@ -217,6 +217,7 @@ export type { RealityQuestionInfo, RealityQuestionSource } from "./reality-rulin
 export * from "./staking.ts";
 export * from "./staking-read.ts";
 export {
+  baseMoved,
   createStakeSession,
   planStake,
   planUnstakeAll,
@@ -224,6 +225,7 @@ export {
   sendUnstakeAll,
   stakeInFlight,
   watchStakeReceipt,
+  WrongAccountError,
   type StakeInFlight,
   type StakeOutcome,
   type StakePlan,

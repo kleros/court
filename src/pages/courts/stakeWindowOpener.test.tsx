@@ -121,7 +121,7 @@ describe("useStakeWindow", () => {
     render(<ToastHost />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Open 7" }));
-    await user.click(await screen.findByRole("button", { name: "Stake 98,000 PNK" }));
+    await user.click(await screen.findByRole("button", { name: "Stake 98,000\u00A0PNK" }));
     await waitFor(() => {
       expect(t.log).toContain("sendTransaction");
     });
@@ -131,7 +131,7 @@ describe("useStakeWindow", () => {
     rerender();
     expect(dialog()).toBeNull();
     answer.resolve(txHash(9));
-    expect(await screen.findByText("Stake set: 103,000 PNK in Humanity Court.")).toBeDefined();
+    expect(await screen.findByText("Stake set. The stake in Humanity Court is now 103,000 PNK.")).toBeDefined();
     expect(screen.getAllByText(/Stake set/)).toHaveLength(1);
     expect(
       screen.getByText(new RegExp(`^Humanity Court on Ethereum Mainnet, account ${shortenAddress(JUROR)}$`, "i")),

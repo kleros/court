@@ -14,6 +14,8 @@ export interface FailedFigureProps {
   retryLabel: string;
   /** Reads it again: the read's own refetch. */
   onRetry: () => void;
+  /** That read runs now: Retry shows busy but stays enabled, so keyboard focus stays on it. */
+  retrying?: boolean;
   /** A sentence in a line of its own rather than a figure's short words: it wraps beside its mark and Retry. */
   sentence?: boolean;
   /** Extra classes, merged last: the figure's own type size reaches the words. */
@@ -30,6 +32,7 @@ export function FailedFigure({
   title,
   retryLabel,
   onRetry,
+  retrying = false,
   sentence = false,
   className,
 }: Readonly<FailedFigureProps>) {
@@ -50,7 +53,15 @@ export function FailedFigure({
         <StrokeIcon name="alert" className={cn("text-klerosUIComponentsError size-4", sentence && "mt-0.5 shrink-0")} />
         {text}
       </Inline>
-      <Button variant="secondary" small text={retryLabel} title="Retry" onPress={onRetry} className="p-1">
+      <Button
+        variant="secondary"
+        small
+        text={retryLabel}
+        title="Retry"
+        isLoading={retrying}
+        onPress={onRetry}
+        className="p-1"
+      >
         <StrokeIcon name="retry" className="size-4" />
       </Button>
     </Inline>

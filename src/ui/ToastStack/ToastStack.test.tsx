@@ -165,6 +165,10 @@ describe("toasts", () => {
       store.push({ ...OUTCOME, transaction: { chainId: 1, hash: "0x1234" } }, 10_000);
     });
     expect(screen.queryByRole("link")).toBeNull();
+    // Nor the line around it: no lone "Transaction" label and no empty padded line under the message.
+    const toast = toastTitled(OUTCOME.title);
+    expect(toast.textContent).not.toContain("Transaction");
+    expect(toast.querySelector(":scope > p")).toBeNull();
   });
 
   it("show every toast, small or with a message, on the library's own fill as one surface, with its kind's mark", () => {

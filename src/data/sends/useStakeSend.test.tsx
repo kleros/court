@@ -8,9 +8,8 @@ import {
   type StakeSendError,
   type StakeSendResult,
 } from "../../core/index.ts";
-import { addresses, calldata, words } from "../../core/testing/rpc-fixture.ts";
-import { E18, JUROR, OTHER, stakeSetLog, stakingSpec } from "../../core/testing/staking-fixture.ts";
-import { mined, RECEIPT_BLOCK, stakeServices, txHash } from "../../test/data/stakeServices.tsx";
+import { E18, JUROR, OTHER, stakingSpec } from "../../core/testing/staking-fixture.ts";
+import { applies, mined, RECEIPT_BLOCK, sendCount, stakeServices, txHash } from "../../test/data/stakeServices.tsx";
 import { heldAnswer } from "../../test/wallet/coreWalletDouble.ts";
 import { queryKey } from "../queryKeys.ts";
 import { useStakingRead } from "../stakingReads.ts";
@@ -35,7 +34,6 @@ vi.mock("../../core/index.ts", async (importOriginal) => {
 });
 
 const MIN = 1000n * E18;
-const KL = addresses[1].klerosLiquid;
 const COURT = 7n;
 const SUBJECT: SendSubject = { chainId: 1, account: JUROR, court: COURT };
 
@@ -44,24 +42,12 @@ function setup(timing?: { confirmTimeoutMs: number; pollIntervalMs: number }, an
   return stakeServices(stakingSpec(1, [[2n, MIN]], { courts: [COURT] }), answers, timing);
 }
 
-/** The receipt of an applied setStake(7, MIN), and stakeOf showing it at its block. */
-function applies(t: ReturnType<typeof setup>, hash: `0x${string}`) {
-  t.chain.add({
-    chainId: 1,
-    to: KL,
-    data: calldata("stakeOf(address,uint96)", JUROR, COURT),
-    result: words(MIN),
-    block: RECEIPT_BLOCK,
-  });
-  t.receipts.set(hash, mined([stakeSetLog(KL, JUROR, COURT, MIN, 2n * MIN)]));
-}
-
 /** A surface that sends: its origin and entries for `subject`, and the send hook. */
-function surface(t: ReturnType<typeof setup>, subject: SendSubject | undefined = SUBJECT) {
-  return renderHook(
-    ({ shown }: { shown: SendSubject | undefined }) => ({ ...useSendOrigin(shown), ...useStakeSend() }),
-    { wrapper: t.Wrapper, initialProps: { shown: subject } },
-  );
+function surface(t: ReturnType<typeof setup>, subject: SendSubject = SUBJECT) {
+  return renderHook(({ shown }: { shown: SendSubject }) => ({ ...useSendOrigin(shown), ...useStakeSend() }), {
+    wrapper: t.Wrapper,
+    initialProps: { shown: subject },
+  });
 }
 
 /** The results the shell's toast host gets from now on. */
@@ -77,8 +63,6 @@ function toasts(t: ReturnType<typeof setup>) {
   );
   return seen;
 }
-
-const sendCount = (log: readonly string[]) => log.filter((method) => method === "sendTransaction").length;
 
 /** The press of MIN in court 7 (or `court`) on `read`, typed on its stake, from the surface's origin. */
 const pressOf = (
@@ -116,7 +100,7 @@ async function surfaceWithFloor(t: ReturnType<typeof setup>) {
 async function heldInWallet() {
   const held = heldAnswer();
   const t = setup(undefined, { send: () => held.promise });
-  applies(t, txHash(1));
+  applies(t, txHash(1), COURT, MIN, 2n * MIN);
   const seen = toasts(t);
   const view = surface(t);
   const read = await t.shownRead(COURT);
@@ -138,7 +122,7 @@ async function expectWindowReadBeforeReceipt(t: ReturnType<typeof setup>) {
 describe("useStakeSend", () => {
   it("sends the shown amount once and shows applied on the pressing surface, whose read becomes the send's fresh state", async () => {
     const t = setup(undefined, { send: async () => txHash(1) });
-    applies(t, txHash(1));
+    applies(t, txHash(1), COURT, MIN, 2n * MIN);
     const view = surface(t);
     const read = await t.shownRead(COURT);
     let started: ReturnType<typeof view.result.current.press> | undefined;
@@ -161,7 +145,7 @@ describe("useStakeSend", () => {
 
   it("after a result, reads again every kind a stake changes for the press's chain and account, and nothing else", async () => {
     const t = setup(undefined, { send: async () => txHash(1) });
-    applies(t, txHash(1));
+    applies(t, txHash(1), COURT, MIN, 2n * MIN);
     // Marked to be read again when a view shows them; the PNK balance below is shown, so it is read again at once.
     const changed = [
       queryKey("staking", 1, JUROR, 2n),
@@ -212,6 +196,7 @@ describe("useStakeSend", () => {
     const view = surface(t, { ...SUBJECT, court: 2n });
     const read = await t.shownRead(2n);
     // The stake moves; the send's own read sees it at block 0x105.
+    t.chain.spec.applied = [[2n, 2n * MIN]];
     t.chain.spec.viewStakes = [[2n, 2n * MIN]];
     t.chain.refresh();
     t.node.block = 0x105n;
@@ -234,7 +219,7 @@ describe("useStakeSend", () => {
   });
 
   it.each<[string, StakeResultCode, StakeSendError, Partial<Extract<StakeSendResult, { ok: false }>> | "moved"]>([
-    ["invalid-plan", "failed", "invalid-plan", {}],
+    ["invalid-plan", "read-failed", "invalid-plan", {}],
     ["failed", "failed", "failed", {}],
     ["wallet-error", "failed", "wallet-error", {}],
     ["in-flight", "in-flight", "in-flight", {}],
@@ -260,7 +245,9 @@ describe("useStakeSend", () => {
       ok: true as const,
       read: {
         ...read,
-        courts: read.courts.map((entry) => (entry.court === COURT ? { ...entry, view: stakeNow } : entry)),
+        courts: read.courts.map((entry) =>
+          entry.court === COURT ? { ...entry, applied: stakeNow, view: stakeNow } : entry,
+        ),
       },
     };
     vi.mocked(sendStake).mockResolvedValueOnce({
@@ -317,6 +304,7 @@ describe("useStakeSend", () => {
     const t = setup(undefined, { send: async () => txHash(1) });
     const view = surface(t, { ...SUBJECT, court: 2n });
     const read = await t.shownRead(2n);
+    t.chain.spec.applied = [[2n, 2n * MIN]];
     t.chain.spec.viewStakes = [[2n, 2n * MIN]];
     t.chain.refresh();
     act(() => {
@@ -334,6 +322,73 @@ describe("useStakeSend", () => {
     });
     expect(view.result.current.entries[0]?.base).toBe(MIN);
     expect(sendCount(t.log)).toBe(0);
+  });
+
+  it.each([
+    ["staking is open and the applied stake moved", "base-changed", 0, "applied"],
+    ["staking is open and only the queue-inclusive stake moved", "changed", 0, "view"],
+    ["staking is paused and the queue-inclusive stake moved", "base-changed", 1, "view"],
+    ["staking is paused and only the applied stake moved", "changed", 1, "applied"],
+  ] as const)("shows core's state-changed when %s as %s", async (_name, code, phase, moved) => {
+    const t = setup();
+    t.chain.spec.phase = phase;
+    t.chain.refresh();
+    const view = surface(t);
+    const read = await t.shownRead(COURT);
+    const state = {
+      ok: true as const,
+      read: {
+        ...read,
+        courts: read.courts.map((entry) => (entry.court === COURT ? { ...entry, [moved]: MIN } : entry)),
+      },
+    };
+    vi.mocked(sendStake).mockResolvedValueOnce({ ok: false, error: "state-changed", state });
+    act(() => {
+      view.result.current.press(pressOf(view, read));
+    });
+    await waitFor(() => {
+      expect(view.result.current.entries[0]?.result?.code).toBe(code);
+    });
+    expect(view.result.current.entries[0]?.base).toBe(0n);
+  });
+
+  it.each([
+    ["state-changed when staking paused and the stake it counts from stayed", "changed", "state-changed", 0, 1, false],
+    ["state-changed when staking opened and the stake it counts from stayed", "changed", "state-changed", 1, 0, false],
+    [
+      "state-changed when staking opened and the stake it counts from moved",
+      "base-changed",
+      "state-changed",
+      1,
+      0,
+      true,
+    ],
+    ["state-changed when drawing followed generating and the stake stayed", "changed", "state-changed", 1, 2, false],
+    ["blocked when staking opened and the stake it counts from stayed", "blocked", "blocked", 1, 0, false],
+    ["blocked when staking paused and the stake it counts from moved", "base-changed", "blocked", 0, 1, true],
+    ["blocked on a moved stake", "base-changed", "blocked", 0, 0, true],
+    ["blocked with the phase and the stake as typed on", "blocked", "blocked", 0, 0, false],
+  ] as const)("shows core's %s as %s", async (_name, code, error, from, to, moved) => {
+    const t = setup();
+    t.chain.spec.phase = from;
+    t.chain.refresh();
+    const view = surface(t);
+    const read = await t.shownRead(COURT);
+    const courts = read.courts.map((entry) =>
+      entry.court === COURT && moved ? { ...entry, applied: MIN, view: MIN } : entry,
+    );
+    vi.mocked(sendStake).mockResolvedValueOnce({
+      ok: false,
+      error,
+      state: { ok: true, read: { ...read, phase: to, courts } },
+    });
+    act(() => {
+      view.result.current.press(pressOf(view, read));
+    });
+    await waitFor(() => {
+      expect(view.result.current.entries[0]?.result?.code).toBe(code);
+    });
+    expect(view.result.current.entries[0]?.base).toBe(0n);
   });
 
   it("shows the result as a toast when the pressing surface left before it, and not on the surface", async () => {
@@ -384,7 +439,7 @@ describe("useStakeSend", () => {
       t.config,
       expect.objectContaining({ hash: txHash(4), queueEnd: 1091n, after: "wallet-timeout", value: MIN, court: COURT }),
     );
-    applies(t, txHash(4));
+    applies(t, txHash(4), COURT, MIN, 2n * MIN);
     await waitFor(() => {
       t.clock.fireLong();
       expect(view.result.current.entries[0]?.result?.code).toBe("applied");
@@ -525,7 +580,7 @@ describe("useStakeSend", () => {
       t.config,
       expect.objectContaining({ hash: txHash(5), queueEnd: 1090n, after: "pending" }),
     );
-    applies(t, txHash(5));
+    applies(t, txHash(5), COURT, MIN, 2n * MIN);
     await waitFor(() => {
       t.clock.fireLong();
       expect(view.result.current.entries[0]?.result?.code).toBe("applied");

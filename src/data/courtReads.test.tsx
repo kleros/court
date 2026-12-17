@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CourtParams, Juror, PolicyLoad, Subcourt } from "../core/index.ts";
+import type { CourtCardStake, CourtParams, JurorCourts, PolicyLoad, Subcourt } from "../core/index.ts";
 import { courtConfig } from "../env.ts";
 import { deferred } from "../test/deferred.ts";
 import { answer, stubGateway } from "../test/gateway-double.ts";
@@ -12,8 +12,9 @@ import { createQueryClient, type QueryClient } from "./queryClient.tsx";
 import { queryKey } from "./queryKeys.ts";
 
 const core = vi.hoisted(() => ({
-  readJuror: vi.fn<(config: unknown, chainId: number, account: string) => Promise<Juror>>(),
-  readCourtStake: vi.fn<(config: unknown, chainId: number, account: string, courtId: bigint) => Promise<bigint>>(),
+  readJurorCourts: vi.fn<(config: unknown, chainId: number, account: string) => Promise<JurorCourts>>(),
+  readCourtCardStake:
+    vi.fn<(config: unknown, chainId: number, account: string, courtId: bigint) => Promise<CourtCardStake>>(),
   readCourtParams: vi.fn<(config: unknown, chainId: number, courtId: bigint) => Promise<CourtParams>>(),
   readSubcourt: vi.fn<(config: unknown, chainId: number, courtId: bigint) => Promise<Subcourt>>(),
   readPolicyUri: vi.fn<(config: unknown, chainId: number, courtId: bigint) => Promise<string>>(),
@@ -32,8 +33,8 @@ vi.mock("../core/index.ts", async (importOriginal) => {
   core.realLoadPolicy = original.loadPolicy as typeof core.realLoadPolicy;
   return {
     ...original,
-    readJuror: core.readJuror,
-    readCourtStake: core.readCourtStake,
+    readJurorCourts: core.readJurorCourts,
+    readCourtCardStake: core.readCourtCardStake,
     readCourtParams: core.readCourtParams,
     readSubcourt: core.readSubcourt,
     readPolicyUri: core.readPolicyUri,
@@ -45,9 +46,9 @@ vi.mock("../core/index.ts", async (importOriginal) => {
 
 const {
   courtName,
+  useCourtCardStake,
   useCourtParams,
   useCourtPolicyUri,
-  useCourtStake,
   useCourtTree,
   useCourtTreeLevels,
   useJuror,
@@ -71,7 +72,7 @@ const PARAMS: CourtParams = {
   feeForJuror: 3n,
   jurorsForCourtJump: 4n,
 };
-const JUROR: Juror = { courtIds: [2n], stakedTokens: 5n, lockedTokens: 1n };
+const JUROR: JurorCourts = { courtIds: [2n], stakedTokens: 5n, appliedStakedTokens: 5n, lockedTokens: 1n };
 /** No account, on Mainnet. */
 const NOBODY: ReadSubject = { chainId: 1, account: undefined };
 const loaded = (policy: unknown): PolicyLoad => ({ policy, problems: [] });
@@ -104,8 +105,8 @@ afterEach(() => {
 
 describe("the Courts pages' reads", () => {
   it("key every read by every input: kind, chain, the lowercased account or none, court id and address", async () => {
-    core.readJuror.mockResolvedValue(JUROR);
-    core.readCourtStake.mockResolvedValue(7n);
+    core.readJurorCourts.mockResolvedValue(JUROR);
+    core.readCourtCardStake.mockResolvedValue({ view: 7n, applied: 7n, phase: 0 });
     core.readCourtParams.mockResolvedValue(PARAMS);
     core.readPolicyUri.mockResolvedValue(URI_A);
     core.readSubcourt.mockResolvedValue({ children: [], timesPerPeriod: [0n, 0n, 0n, 0n] });
@@ -114,7 +115,7 @@ describe("the Courts pages' reads", () => {
     renderHook(
       () => [
         useJuror(subject, "x"),
-        useCourtStake(subject, 2n, "x"),
+        useCourtCardStake(subject, 2n, "x"),
         useCourtParams(subject, 2n, "x"),
         useCourtPolicyUri(subject, 2n, "x"),
         useCourtTree(subject, "x"),
@@ -133,8 +134,8 @@ describe("the Courts pages' reads", () => {
       ["court", "policy", 100, "none", URI_A],
       ["court", "court-tree-levels", 100, "none"],
     ]);
-    expect(core.readJuror).toHaveBeenCalledWith(courtConfig, 100, A);
-    expect(core.readCourtStake).toHaveBeenCalledWith(courtConfig, 100, A, 2n);
+    expect(core.readJurorCourts).toHaveBeenCalledWith(courtConfig, 100, A);
+    expect(core.readCourtCardStake).toHaveBeenCalledWith(courtConfig, 100, A, 2n);
     expect(core.loadPolicy.mock.calls[0]?.[0]).toBe(courtConfig);
   });
 
@@ -147,7 +148,7 @@ describe("the Courts pages' reads", () => {
       const { result } = renderHook(
         () => [
           useJuror(subject, "x"),
-          useCourtStake(subject, 2n, "x"),
+          useCourtCardStake(subject, 2n, "x"),
           // The balances always name an account: the zero address is the one they must not read.
           ...(account === undefined ? [] : [usePnkBalance(1, account, "x"), useNativeBalance(1, account, "x")]),
         ],
@@ -156,8 +157,8 @@ describe("the Courts pages' reads", () => {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
-      expect(core.readJuror).not.toHaveBeenCalled();
-      expect(core.readCourtStake).not.toHaveBeenCalled();
+      expect(core.readJurorCourts).not.toHaveBeenCalled();
+      expect(core.readCourtCardStake).not.toHaveBeenCalled();
       expect(core.readPnkBalance).not.toHaveBeenCalled();
       expect(core.getBalance).not.toHaveBeenCalled();
       expect(result.current).toHaveLength(account === undefined ? 2 : 4);
@@ -183,18 +184,18 @@ describe("the Courts pages' reads", () => {
   });
 
   it("never retry a failed chain read by themselves", async () => {
-    core.readJuror.mockRejectedValue(new Error("SENTINEL-rpc"));
+    core.readJurorCourts.mockRejectedValue(new Error("SENTINEL-rpc"));
     const { result } = renderHook(() => useJuror({ chainId: 1, account: A }, "Courts not loaded"), { wrapper });
     await waitFor(() => expect(result.current.isError).toBe(true));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    expect(core.readJuror).toHaveBeenCalledTimes(1);
+    expect(core.readJurorCourts).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result.current)).not.toContain("SENTINEL");
   });
 
   it("keep a loaded value when a refetch fails", async () => {
-    core.readJuror.mockResolvedValueOnce(JUROR).mockRejectedValue(new Error("SENTINEL-rpc"));
+    core.readJurorCourts.mockResolvedValueOnce(JUROR).mockRejectedValue(new Error("SENTINEL-rpc"));
     const { result } = renderHook(() => useJuror({ chainId: 1, account: A }, "x"), { wrapper });
     await waitFor(() => expect(result.current.data).toEqual(JUROR));
     result.current.onRetry();
@@ -583,17 +584,17 @@ describe("how long reads are kept and when they are read again", () => {
 
   it("reads a failed live read again at its next 60 s refresh, never sooner", async () => {
     vi.useFakeTimers();
-    core.readJuror.mockRejectedValueOnce(new Error("SENTINEL-rpc")).mockResolvedValue(JUROR);
+    core.readJurorCourts.mockRejectedValueOnce(new Error("SENTINEL-rpc")).mockResolvedValue(JUROR);
     const { result } = renderHook(() => useJuror({ chainId: 1, account: A }, "x"), { wrapper });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(59_000);
     });
     expect(result.current.isError).toBe(true);
-    expect(core.readJuror).toHaveBeenCalledTimes(1);
+    expect(core.readJurorCourts).toHaveBeenCalledTimes(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
-    expect(core.readJuror).toHaveBeenCalledTimes(2);
+    expect(core.readJurorCourts).toHaveBeenCalledTimes(2);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10);
     });
@@ -607,7 +608,7 @@ describe("how long reads are kept and when they are read again", () => {
 
   it("reads live kinds again every 60 s while the page is visible, not while hidden; the tree and a policy not at 60 s", async () => {
     vi.useFakeTimers();
-    core.readJuror.mockResolvedValue(JUROR);
+    core.readJurorCourts.mockResolvedValue(JUROR);
     core.readCourtParams.mockResolvedValue(PARAMS);
     core.readSubcourt.mockResolvedValue({ children: [], timesPerPeriod: [0n, 0n, 0n, 0n] });
     core.readPolicyUri.mockResolvedValue(URI_A);
@@ -623,7 +624,9 @@ describe("how long reads are kept and when they are read again", () => {
       { wrapper },
     );
     const counts = () =>
-      [core.readJuror, core.readCourtParams, core.readSubcourt, core.loadPolicy].map((read) => read.mock.calls.length);
+      [core.readJurorCourts, core.readCourtParams, core.readSubcourt, core.loadPolicy].map(
+        (read) => read.mock.calls.length,
+      );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10);
     });
@@ -720,20 +723,25 @@ describe("the court structure's policy files", () => {
 describe("late answers", () => {
   /** A juror read per account and chain that the test answers. */
   function heldJurorReads() {
-    const held = new Map<string, ReturnType<typeof deferred<Juror>>[]>();
-    core.readJuror.mockImplementation((_config, chainId, account) => {
+    const held = new Map<string, ReturnType<typeof deferred<JurorCourts>>[]>();
+    core.readJurorCourts.mockImplementation((_config, chainId, account) => {
       const key = `${String(chainId)} ${account}`;
-      const read = deferred<Juror>();
+      const read = deferred<JurorCourts>();
       held.set(key, [...(held.get(key) ?? []), read]);
       return read.promise;
     });
-    return (key: string, index: number, juror: Juror) =>
+    return (key: string, index: number, juror: JurorCourts) =>
       act(async () => {
         held.get(key)?.[index]?.resolve(juror);
         await Promise.resolve();
       });
   }
-  const juror = (staked: bigint): Juror => ({ courtIds: [], stakedTokens: staked, lockedTokens: 0n });
+  const juror = (staked: bigint): JurorCourts => ({
+    courtIds: [],
+    stakedTokens: staked,
+    appliedStakedTokens: staked,
+    lockedTokens: 0n,
+  });
 
   for (const [name, next] of [
     ["another account", { chainId: 1, account: B }],
@@ -759,7 +767,7 @@ describe("late answers", () => {
     });
     rerender({ account: B });
     rerender({ account: A });
-    await waitFor(() => expect(core.readJuror).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(core.readJurorCourts).toHaveBeenCalledTimes(3));
     await answer(`1 ${A}`, 0, juror(1n));
     expect(result.current.data).toBeUndefined();
     await answer(`1 ${A}`, 1, juror(2n));

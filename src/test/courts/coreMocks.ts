@@ -1,5 +1,13 @@
 import { vi, type Mock } from "vitest";
-import type { CourtParams, Juror, PolicyLoad, StakingReadResult, Subcourt, TokenReadResult } from "../../core/index.ts";
+import type {
+  CourtCardStake,
+  CourtParams,
+  JurorCourts,
+  PolicyLoad,
+  StakingReadResult,
+  Subcourt,
+  TokenReadResult,
+} from "../../core/index.ts";
 
 // The Courts pages' tests' mocks of core and Sentry, and the modules their vi.mock factories return.
 // It imports nothing of the app at run time, because a factory loads it while the core barrel is being mocked. The
@@ -8,9 +16,11 @@ import type { CourtParams, Juror, PolicyLoad, StakingReadResult, Subcourt, Token
 
 /** The core reads the Courts pages use, as typed mocks. */
 export interface CourtReadMocks {
-  readonly readJuror: Mock<(config: unknown, chainId: number, account: string) => Promise<Juror>>;
-  readonly readCourtStake: Mock<
-    (config: unknown, chainId: number, account: string, courtId: bigint) => Promise<bigint>
+  /** The Courts page's juror read: its court list and totals. */
+  readonly readJurorCourts: Mock<(config: unknown, chainId: number, account: string) => Promise<JurorCourts>>;
+  /** A court card's stake read. */
+  readonly readCourtCardStake: Mock<
+    (config: unknown, chainId: number, account: string, courtId: bigint) => Promise<CourtCardStake>
   >;
   readonly readCourtParams: Mock<(config: unknown, chainId: number, courtId: bigint) => Promise<CourtParams>>;
   readonly readSubcourt: Mock<(config: unknown, chainId: number, courtId: bigint) => Promise<Subcourt>>;
@@ -30,8 +40,8 @@ export interface CourtReadMocks {
 
 /** The core reads the Courts pages use, and the send; untyped, so a test may answer them with any value. */
 export const core = {
-  readJuror: vi.fn(),
-  readCourtStake: vi.fn(),
+  readJurorCourts: vi.fn(),
+  readCourtCardStake: vi.fn(),
   readCourtParams: vi.fn(),
   readSubcourt: vi.fn(),
   readPolicyUri: vi.fn(),
@@ -56,8 +66,8 @@ export const reports = { render: vi.fn(), embedded: vi.fn() };
 export function mockedCore<T extends object>(original: T): T {
   return {
     ...original,
-    readJuror: mocks.readJuror,
-    readCourtStake: mocks.readCourtStake,
+    readJurorCourts: mocks.readJurorCourts,
+    readCourtCardStake: mocks.readCourtCardStake,
     readCourtParams: mocks.readCourtParams,
     readSubcourt: mocks.readSubcourt,
     readPolicyUri: mocks.readPolicyUri,

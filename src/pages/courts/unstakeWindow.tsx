@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { checkStake, stakeTokenId, type StakingCourt } from "../../core/index.ts";
+import { checkStake, stakeTokenId, unstakeChangesNothing, type StakingCourt } from "../../core/index.ts";
 import {
   showsFailure,
   useSendLock,
@@ -12,7 +12,7 @@ import {
 } from "../../data/index.ts";
 import {
   BusyLine,
-  FailedFigure,
+  FailedLine,
   InfoCard,
   Skeleton,
   StatusBadge,
@@ -24,29 +24,30 @@ import { useCourtWindow, useSwitchAnswer, type CourtWindowProps } from "./courtW
 import { Receipt } from "./receipt.tsx";
 import { courtEntry } from "./stakeForm.ts";
 import { CheckBlock, QueueWarnings, RETRY_FIGURES, SendProgress } from "./stakeNotes.tsx";
-import { prediction, switchLabel } from "./stakeWindowWords.ts";
+import { CHECKING_FIGURES, overwritten, QUEUED_FORECAST, STAKE_NOT_CHECKED, switchLabel } from "./stakeWindowWords.ts";
 import {
+  exitQueued,
   leaveBeforeQueued,
   NOT_REFRESHED,
-  STAKE_NOT_CHECKED,
+  NOTHING_TO_UNSTAKE,
   stakeHere,
   stillQueued,
   UNSTAKE_TITLE_BEFORE_NAME,
   unstakeQuestion,
   unstakeTitle,
-  UPDATING_COURTS,
 } from "./unstakeWindowWords.ts";
 
 /**
- * The results after which the window asks again: nothing was sent because the state changed or blocks (with the fresh
- * decision), the wallet is on another chain (with the switch in Yes' place), or the result's words ask for Yes again
- * (the wallet did not answer the chain read, is on another account, or a stake change was still being processed).
- * After any other result it shows only the result, its notes and Close; Yes never comes back.
+ * The results after which the window asks again, each with nothing sent: the state changed or blocks (with the fresh
+ * decision), the wallet is on another chain (with the switch in Yes' place), the wallet did not answer its chain read,
+ * it was not on the send's account, or an earlier request was still being processed.
+ * After any other result it shows only the result, its notes and Close; Yes never comes back. That includes a failed
+ * check before sending and a failed transaction: their words say the juror can try again, which here means opening
+ * Unstake All again.
  */
 const ASKS_AGAIN: ReadonlySet<StakeResultCode> = new Set([
   "blocked",
   "changed",
-  "base-changed",
   "wrong-chain",
   "timeout-read",
   "wrong-account",
@@ -61,26 +62,18 @@ const shownStake = (entry: StakingCourt | undefined) =>
 const queuedWords = (entry: StakingCourt | undefined, unit: string) => (finalStake: bigint) =>
   entry?.applied === 0n ? stillQueued(finalStake, unit) : leaveBeforeQueued(finalStake, unit);
 
-/** The read's failure line, with its Retry. */
-function NotChecked({ onRetry }: { readonly onRetry: () => void }) {
-  return (
-    <FailedFigure
-      sentence
-      text={STAKE_NOT_CHECKED}
-      title={STAKE_NOT_CHECKED}
-      retryLabel={RETRY_FIGURES}
-      onRetry={onRetry}
-      className="text-sm"
-    />
-  );
+/** The read's failure line, with its Retry; Retry shows busy while `retrying`. */
+function NotChecked({ onRetry, retrying }: { readonly onRetry: () => void; readonly retrying?: boolean }) {
+  return <FailedLine text={STAKE_NOT_CHECKED} retryLabel={RETRY_FIGURES} onRetry={onRetry} retrying={retrying} />;
 }
 
 /**
- * Unstake All's window for one opening: reads the court's staking figures, asks the question with what it would do,
- * and on Yes sends setStake(court, 0) planned from the read it showed. Yes waits for a read made after the open or
- * after the last result; a warning leaves it usable. The window stays after Yes until the juror closes it: it shows the
- * send's progress, then its result, or the question again where the juror decides again. Closing a result closes the
- * window too when nothing else would be left in it.
+ * Unstake All's window for one opening: on Yes sends setStake(court, 0) planned from the read it showed. Yes waits
+ * for a read made after the open or after the last result; a warning leaves it usable, but Yes stays off while
+ * unstaking would change nothing (core unstakeChangesNothing). The window stays after Yes until the juror closes it or
+ * the page's chain or account changes (a disconnect included): it shows the send's progress, then its result, or the
+ * question again where the juror decides again. Closing a result closes the window too when nothing else would be
+ * left in it.
  */
 function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindowProps) {
   const { chainId, account, court } = bound;
@@ -92,7 +85,8 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
   const lock = useSendLock(chainId, account);
   const switchAnswer = useSwitchAnswer(switchTo, chainId);
   // The note on a request queued for this court, as Yes was pressed: the result keeps it, because the card behind still
-  // shows that queued stake.
+  // shows that queued stake. Under the applied result it says only what the queued request does later; the result says
+  // what Yes did.
   const [keptNote, setKeptNote] = useState<string>();
   const read = view.data;
   const entry = read === undefined ? undefined : courtEntry(read, court);
@@ -104,16 +98,27 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
   const sending = progress !== undefined;
   const answered = latest?.result !== undefined && !ASKS_AGAIN.has(latest.result.code);
   const wrongChain = latest?.result?.code === "wrong-chain" && !latest.result.dismissed ? latest : undefined;
-  const canSend = view.fresh && check?.ok === true && !lock.disabled && !sending;
-  const note = keptNote !== undefined && latest?.result?.code === "applied" ? keptNote : undefined;
+  // Yes is off when unstaking changes nothing, the rule the card's Unstake All uses too. Only on a passing check, which
+  // always has the court's entry (checkStake blocks a court the read does not have).
+  const nothingToUnstake =
+    check?.ok === true && entry !== undefined && unstakeChangesNothing(check.phase, entry.applied, entry.view);
+  // A queued exit, as the card words it: the stake still applies until the queue runs. While staking is paused it is why
+  // Yes is off; while staking is open Yes applies the exit now, and it is a note.
+  const exitNote =
+    entry !== undefined && entry.applied > 0n && entry.view === 0n ? exitQueued(entry.applied, unit) : undefined;
+  const nothingWords = exitNote ?? NOTHING_TO_UNSTAKE;
+  const over = check?.warnings.find((warning) => warning.kind === "overwritten-by-queued");
+  const canSend = view.fresh && check?.ok === true && !nothingToUnstake && !lock.disabled && !sending;
+  const note = latest?.result?.code === "applied" ? keptNote : undefined;
 
   const yes = () => {
-    if (!canSend || read === undefined || check === undefined) return;
-    const over = check.warnings.find((warning) => warning.kind === "overwritten-by-queued");
+    if (!canSend || read === undefined) return;
     const started = press({ origin, read, court, value: 0n, typedOnBase: false, label });
     if (!started.ok) return;
     switchAnswer.clear();
-    setKeptNote(over === undefined ? undefined : queuedWords(entry, unit)(over.finalStake));
+    // That warning comes only while staking is open, and then a press needs a stake in the court (canSend): the
+    // queued request runs after the exit.
+    setKeptNote(over === undefined ? undefined : overwritten(over.finalStake, unit));
   };
 
   let actions: UnstakeWindowActions;
@@ -123,7 +128,6 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
     actions = {
       kind: "ask",
       yes: { isDisabled: !canSend && !sending, isLoading: sending, onPress: yes },
-      noDisabled: sending,
     };
   else
     actions = {
@@ -133,7 +137,6 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
       onPress: () => {
         void switchAnswer.ask(wrongChain.id);
       },
-      noDisabled: sending,
     };
 
   const receipts = entries.filter(
@@ -148,7 +151,7 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
   if (answered) {
     let refresh: ReactNode = null;
     if (view.stale) refresh = <NotChecked onRetry={view.onRetry} />;
-    else if (!view.fresh) refresh = <BusyLine text={UPDATING_COURTS} />;
+    else if (!view.fresh) refresh = <BusyLine text={CHECKING_FIGURES} />;
     body = (
       <>
         {refresh}
@@ -158,10 +161,12 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
       </>
     );
   } else {
-    const stake = shownStake(entry);
+    // No stake line when there is nothing to unstake: where Yes is off for that, the reason line says why.
+    const stake = nothingToUnstake ? undefined : shownStake(entry);
     let decision: ReactNode;
     if (read === undefined || check === undefined)
       decision = showsFailure(view) ? <NotChecked onRetry={view.onRetry} /> : <Skeleton className="h-6 w-full" />;
+    // A stale answer: the failure line with Retry and no queue warnings, while a send runs too.
     else if (view.stale)
       decision = (
         <>
@@ -175,13 +180,45 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
         </>
       );
     else if (!view.fresh) decision = <Skeleton className="h-6 w-full" />;
+    // A failed live read keeps the earlier answer, still fresh, but a stake may have come since: the reason Yes is off
+    // would be out of date, so the failure line takes its place. With no applied stake, a request queued for this court
+    // is worded as that reason too, so it goes; the queue's other warnings stay. Yes stays off until a read works and
+    // decides again. While a send runs Yes is busy, not off: the reason still goes, but this arm adds no failure line
+    // or Retry beside the send's progress. A failed refetch keeps isError while Retry's read runs, so the line would
+    // not change: Retry shows busy instead.
+    else if (nothingToUnstake && view.isError)
+      decision = (
+        <>
+          <QueueWarnings
+            subject={bound}
+            warnings={check.warnings.filter((warning) => warning.kind !== "overwritten-by-queued")}
+            unit={unit}
+            overwritten={queuedWords(entry, unit)}
+          />
+          {sending ? null : <NotChecked onRetry={view.onRetry} retrying={view.isFetching} />}
+        </>
+      );
     else
       decision = (
         <>
           {stake === undefined ? null : <p>{stakeHere(stake, unit)}</p>}
-          <CheckBlock blockedBy={check.ok ? undefined : check.blockedBy} chainId={chainId} onRetry={view.onRetry} />
-          {check.ok && check.queued ? <InfoCard>{prediction("applies", unit)}</InfoCard> : null}
+          <CheckBlock
+            blockedBy={check.ok ? undefined : check.blockedBy}
+            onRetry={view.onRetry}
+            retrying={view.isFetching}
+          />
+          {/* What the queued request would do; not while unstaking changes nothing, which keeps Yes off. */}
+          {check.ok && check.queued && !nothingToUnstake ? <InfoCard>{QUEUED_FORECAST}</InfoCard> : null}
           <QueueWarnings subject={bound} warnings={check.warnings} unit={unit} overwritten={queuedWords(entry, unit)} />
+          {/* Why Yes is off, where the queued request's warning does not already say it; else a queued exit's note,
+              which stays while the send runs, as the stake line it stands for. */}
+          {nothingToUnstake ? (
+            over === undefined && !sending ? (
+              <InfoCard>{nothingWords}</InfoCard>
+            ) : null
+          ) : exitNote === undefined ? null : (
+            <InfoCard>{exitNote}</InfoCard>
+          )}
         </>
       );
     body = (
@@ -210,7 +247,7 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
                 result={each.result}
                 unit={unit}
                 switchLine={each === wrongChain ? switchAnswer.line : undefined}
-                {...(lastShown ? { onClosed: onClose } : {})}
+                onClosed={lastShown ? onClose : undefined}
               />
             ))
       }
@@ -223,8 +260,7 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
 
 /**
  * The page's one Unstake All window: `open(court)` opens it on that court for the page's chain and the connected
- * account (useCourtWindow: bound to them, focus back to its trigger on close). It is the page's, not the card's, so it
- * stays when its card leaves after the result.
+ * account. It is the page's, not the card's, so it stays when its card leaves after the result.
  */
 export function useUnstakeWindow(): { readonly open: (court: bigint) => void; readonly window: ReactNode } {
   return useCourtWindow((props) => <CourtUnstakeWindow {...props} />);

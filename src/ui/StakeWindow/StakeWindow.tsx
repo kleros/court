@@ -61,12 +61,10 @@ function Figure({
   value,
   unit,
   muted,
-  className,
 }: {
   readonly value: bigint | undefined;
   readonly unit: string;
   readonly muted: boolean;
-  readonly className?: string;
 }) {
   if (value === undefined) return <span className="text-xl font-semibold">-</span>;
   return (
@@ -74,7 +72,7 @@ function Figure({
       value={value}
       symbol={unit}
       fractionDigits={0}
-      className={cn("text-xl", muted && "text-klerosUIComponentsSecondaryText", className)}
+      className={cn("text-xl", muted && "text-klerosUIComponentsSecondaryText")}
     />
   );
 }
@@ -105,11 +103,7 @@ function FigureSlot({
   return <Figure value={value(figures)} unit={unit} muted={figures.muted} />;
 }
 
-/**
- * The stake window: the core Modal at 480 px with the window head (scales, the title, the X); the results of earlier
- * presses; Available to Stake, Min Stake and Total Staked, whole tokens; then the form: the field and its notes, Back
- * and the press control in the kit FormStack's actions (Back first). Back, X, Escape and a press outside close it.
- */
+/** Back, X, Escape and a press outside close it. */
 export function StakeWindow({
   title,
   titlePending = false,

@@ -12,13 +12,18 @@ export interface TxLinkProps {
 
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
+/** True only for 0x and 64 hex digits, the shape of a transaction hash. It checks the shape only. */
+export function isTxHash(value: string): boolean {
+  return TX_HASH.test(value);
+}
+
 /**
  * A transaction as its short hash, a link to the transaction on its chain's explorer, opened in a new tab with no
- * referrer. The kit link's trailing arrow is hidden. Nothing for an answer that is not a transaction hash, because
+ * referrer. The kit link's trailing arrow is hidden. Nothing for an answer not shaped like a transaction hash, because
  * some wallets answer with an id of their own that no explorer knows.
  */
 export function TxLink({ chainId, hash, className }: Readonly<TxLinkProps>) {
-  if (!TX_HASH.test(hash)) return null;
+  if (!isTxHash(hash)) return null;
   return (
     <ExternalLink
       href={explorerTransactionUrl(chainId, hash)}

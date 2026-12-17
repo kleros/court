@@ -40,7 +40,7 @@ describe("ToastHost's outcome toasts", () => {
     });
     const status = screen.getByRole("status");
     expect(status.textContent).toContain(`General Court on ${chainName(1)}`);
-    expect(status.textContent).toContain("Stake set. Your stake in General Court is now 1,500 PNK.");
+    expect(status.textContent).toContain("Stake set. The stake in General Court is now 1,500\u00A0PNK.");
     expect(screen.getByRole("link").getAttribute("href")).toContain(HASH);
   });
 
@@ -55,7 +55,7 @@ describe("ToastHost's outcome toasts", () => {
     act(() => {
       deliver(first, { code: "reverted" }, { account: JUROR, hash: HASH });
     });
-    expect(screen.getByRole("alert").textContent).toContain("The transaction failed on the network.");
+    expect(screen.getByRole("alert").textContent).toContain("The transaction failed. It did not change your stake.");
     expect(screen.getByRole("status").textContent).toContain("You rejected the request in your wallet.");
     expect(screen.getByRole("status").textContent).not.toContain("The result is not known yet.");
   });

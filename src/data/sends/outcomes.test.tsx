@@ -13,14 +13,14 @@ import {
 
 const SUBJECT: SendSubject = { chainId: 1, account: JUROR, court: 7n };
 
-function setup(subject: SendSubject | undefined = SUBJECT) {
+function setup(subject: SendSubject = SUBJECT) {
   const toasts: SendEntry[] = [];
   renderHook(() => {
     useSendToasts((entry) => {
       toasts.push(entry);
     });
   });
-  const view = renderHook(({ shown }: { shown: SendSubject | undefined }) => useSendOrigin(shown), {
+  const view = renderHook(({ shown }: { shown: SendSubject }) => useSendOrigin(shown), {
     initialProps: { shown: subject },
   });
   const start = () => {

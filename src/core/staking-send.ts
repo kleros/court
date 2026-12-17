@@ -14,7 +14,7 @@ import { readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 import { MULTICALL3 } from "./dispute.ts";
 import { MAX_QUEUE_SCAN, readStaking, type StakingReadResult } from "./staking-read.ts";
-import { checkStake, type StakeCheck, type StakingRead } from "./staking.ts";
+import { baseStake, checkStake, type StakeCheck, type StakingRead } from "./staking.ts";
 import {
   callWallet,
   chainCheck,
@@ -28,18 +28,22 @@ import {
 } from "./vote.ts";
 
 /**
- * setStake sends: plan (no wallet), then send, each outcome a value (P2, C7, C14). The wallet interface, the bounded
- * wallet call, the chain check and the timing are core/vote.ts's.
+ * setStake sends: plan (no wallet), then send, each outcome a value. The wallet interface, the bounded wallet call, the
+ * chain check and the timing are core/vote.ts's.
  *
  * - sendStake, in order: one send per chain and account at a time, staking, token, period and claim sends alike (the
- *   lock, held until the result, C14); the plan's account is the wallet's (C9); a fresh readStaking and checkStake
- *   right before any wallet request (blocked now = nothing sent; another queued flag, prediction or warnings =
- *   `state-changed` with the fresh check); the wallet's chain right before the request (T27#2); setStake(court, value)
- *   with the absolute value; the receipt, watched until confirmTimeoutMs (none = `pending`, check again; status 0 =
- *   `reverted`); then the outcome at the receipt's block: `applied` (a StakeSet log of KlerosLiquid for this account,
- *   court and value, and KlerosLiquid.stakeOf = value), `queued` (an item for this account, court and value at an index
- *   above the queue end read before the send, found when the queue grew by at most MAX_QUEUE_SCAN items), else
- *   `unknown` with the receipt; then readStaking again (D-33). A failed re-read is a value next to the outcome.
+ *   lock, held until the result); the plan's account is the wallet's, at the press, after the fresh read and right
+ *   before the wallet request (another account at any of these checks sends nothing: `wrong-account`, ahead of the
+ *   read's own answer); a fresh readStaking and checkStake right before any wallet request (blocked now = nothing
+ *   sent; another queued flag, prediction or warnings, or a base that moved (baseMoved) = `state-changed` with the
+ *   fresh check); the wallet's chain right before the request (a failed chain read sends nothing: a wallet error =
+ *   `read-failed`, a rejection = `rejected`, no answer = `wallet-timeout`); setStake(court, value) with the absolute
+ *   value; the receipt, watched until confirmTimeoutMs (none = `pending`, check again; status 0 = `reverted`); then
+ *   the outcome at the receipt's block:
+ *   `applied` (a StakeSet log of KlerosLiquid for this account, court and value, and KlerosLiquid.stakeOf = value),
+ *   `queued` (an item for this account, court and value at an index above the queue end read before the send, found
+ *   when the queue grew by at most MAX_QUEUE_SCAN items), else `unknown` with the receipt; then readStaking again. A
+ *   failed re-read is a value next to the outcome.
  * - Unstake All: per court, the Courts page card's button is planStake(read, court, 0n) and sendStake. planUnstakeAll
  *   and sendUnstakeAll send setStake(court, 0) for every court of the ExtraViews list (in list order, as the cards are
  *   shown), each its own request and outcome; one failure never stops the next. The contract refuses 0 only for a
@@ -47,7 +51,7 @@ import {
  */
 
 export interface StakeInFlight {
-  /** The send holding the lock: every action below shares one lock per chain and account (C14). */
+  /** The send holding the lock: every action below shares one lock per chain and account. */
   readonly action:
     "stake" | "unstake-all" | "deposit" | "convert" | "buy-pnk" | "pass-period" | "execute-ruling" | "claim";
   /** The setStake courts; empty for every other send. */
@@ -80,7 +84,7 @@ export function createStakeSession(
 /** The connected wallet: VoteWallet's account, chain and transaction parts. */
 export type StakeWallet = Pick<VoteWallet, "account" | "getChainId" | "sendTransaction">;
 
-/** The one lock of a chain and account, for every send (C14): the account in EIP-55, so any casing is the same lock.
+/** The one lock of a chain and account, for every send: the account in EIP-55, so any casing is the same lock.
  * Throws for a string that is not an address. */
 const lockKey = (chainId: number, account: string) => `${chainId}/${getAddress(account)}`;
 
@@ -105,8 +109,8 @@ export interface StakePlan {
   /** The block of the read the plan was made from (planStake always sets it): the send compares only on a read at
    * least as new. A plan without one is compared on the first read. */
   readonly block?: bigint;
-  /** Only a plan for a change typed on the shown stake has it: that stake, the court's view stake (ExtraViews stakeOf,
-   * queued requests included). The send refuses when it moved. */
+  /** Only a plan for a change typed on the shown stake has it: that stake (baseStake: the applied stake while staking
+   * is open, the queue-inclusive one while it is paused). The send refuses when it moved (baseMoved). */
   readonly base?: bigint;
 }
 
@@ -115,9 +119,9 @@ export type StakePlanResult =
 
 /**
  * The plan for setting `court` to `value` on `read`, with the read's block; blocked = no plan, with the check.
- * `options.base`: the plan carries the court's stake in `read`, for a value computed from it (the stake window's typed
- * change), so a stake that moved before the send refuses it. Without it (Unstake All's 0) a moved stake does not
- * refuse the send.
+ * `options.base`: the plan carries baseStake of `read`, for a value computed from it (the stake window's typed change),
+ * so a base that moved before the send refuses it. Without it (Unstake All's 0) a moved stake does not refuse the
+ * send.
  */
 export function planStake(
   read: StakingRead,
@@ -136,7 +140,7 @@ export function planStake(
     block: read.blockNumber,
   };
   if (options.base !== true) return { ok: true, plan };
-  const stake = courtStake(read, court);
+  const stake = baseStake(read, court);
   // checkStake passes only a court the read holds; a court missing here is refused, never planned without its base.
   return stake === undefined
     ? {
@@ -146,9 +150,17 @@ export function planStake(
     : { ok: true, plan: { ...plan, base: stake } };
 }
 
-/** The court's view stake in `read`, when the read holds the court. */
-const courtStake = (read: StakingRead, court: bigint) =>
-  read.courts.find((candidate) => candidate.court === court)?.view;
+/**
+ * Whether the stake a change typed for `plan` counts from moved: `read`'s baseStake for the court differs from the
+ * plan's base. Staking opening or pausing with that stake equal is no move of it: sendStake still refuses that press,
+ * because the check's queued flag differs (sameCheck). False for a plan without a base and for a read without the
+ * court, which checkStake blocks.
+ */
+export function baseMoved(plan: StakePlan, read: StakingRead): boolean {
+  if (plan.base === undefined) return false;
+  const base = baseStake(read, plan.court);
+  return base !== undefined && base !== plan.base;
+}
 
 /** A confirmed setStake (receipt status 1): see the module comment. A `queued` stake applies later only if still valid
  * then. */
@@ -158,14 +170,15 @@ export type StakeSendError =
   | "invalid-plan"
   /** A send for this chain and account is in flight, of any action (stakeInFlight): nothing sent. */
   | "in-flight"
-  /** The wallet's account is not the plan's: plan again. */
+  /** The wallet's account is not the plan's, at the press or right before the wallet request: nothing sent; plan
+   * again. */
   | "wrong-account"
-  /** The fresh read failed: nothing sent. */
+  /** The fresh read failed, or the wallet's chain read ended in a wallet error: nothing sent. */
   | "read-failed"
   /** The fresh check blocks the request: nothing sent; `check` says why. */
   | "blocked"
-  /** The fresh check passes but differs from the plan's (sameCheck: queued, prediction or warnings), or the plan has a
-   * base and the court's stake moved: nothing sent; show `check`. */
+  /** The fresh check passes but differs from the plan's (sameCheck: queued, prediction or warnings), or the plan's
+   * base moved (baseMoved): nothing sent; show `check`. */
   | "state-changed"
   | "wrong-chain"
   | WalletError
@@ -193,9 +206,9 @@ export type StakeSendResult =
       readonly blockNumber: bigint;
       /** `queued`: the delayedSetStakes index. */
       readonly queuedIndex?: bigint;
-      /** `unknown`: the receipt (C7). */
+      /** `unknown`: the receipt. */
       readonly receipt?: StakeReceipt;
-      /** readStaking after the outcome (D-33). */
+      /** readStaking after the outcome. */
       readonly state: StakingReadResult;
     }
   | {
@@ -324,15 +337,15 @@ export async function sendStake(
     session,
     { chainId: plan.chainId, account: plan.account, action: "stake", courts: [plan.court] },
     async ({ update, hashes }) => {
-      if (walletAccount(wallet) !== getAddress(plan.account)) return { ok: false, error: "wrong-account" };
+      const account = getAddress(plan.account);
+      if (walletAccount(wallet) !== account) return { ok: false, error: "wrong-account" };
       const fresh = await freshRead(session, config, plan);
+      // A switch during the read outranks the read's own answer, which is about an account the wallet no longer shows.
+      if (walletAccount(wallet) !== account) return { ok: false, error: "wrong-account" };
       if (!fresh.ok) return { ok: false, error: "read-failed", state: fresh };
       const check = checkStake(fresh.read, plan.court, plan.value);
       if (!check.ok) return { ok: false, error: "blocked", check, state: fresh };
-      if (
-        !sameCheck(check, plan.check) ||
-        (plan.base !== undefined && courtStake(fresh.read, plan.court) !== plan.base)
-      )
+      if (!sameCheck(check, plan.check) || baseMoved(plan, fresh.read))
         return { ok: false, error: "state-changed", check, state: fresh };
       const queueEnd = fresh.read.queue.last;
       const request = await requestStake(
@@ -340,15 +353,18 @@ export async function sendStake(
         config,
         wallet,
         plan.chainId,
-        getAddress(plan.account),
+        account,
         plan.court,
         plan.value,
         update,
       );
-      if (!request.ok)
-        return request.error === "wallet-timeout" && request.asked
-          ? { ok: false, error: "wallet-timeout", queueEnd }
-          : { ok: false, error: request.error };
+      if (!request.ok) {
+        if (request.error === "wallet-timeout" && request.asked)
+          return { ok: false, error: "wallet-timeout", queueEnd };
+        // The wallet's chain read failed before any transaction request: a check before sending, nothing sent.
+        if (request.error === "wallet-error" && !request.asked) return { ok: false, error: "read-failed" };
+        return { ok: false, error: request.error };
+      }
       hashes.push(request.answer);
       update("confirming");
       const deadline = session.clock.now() + session.timing.confirmTimeoutMs;
@@ -392,12 +408,19 @@ async function freshRead(session: StakeSession, config: CourtConfig, plan: Stake
   return fresh;
 }
 
+/**
+ * The wallet layer's refusal of a transaction for an account the wallet no longer shows, made before any wallet
+ * request: a stake send reads it as `wrong-account`, since nothing was sent.
+ */
+export class WrongAccountError extends Error {}
+
 type Requested =
   | { readonly ok: true; readonly answer: string; readonly hash?: Hex }
   /** `asked`: the transaction request reached the wallet (its chain matched). */
-  | { readonly ok: false; readonly error: WalletError | "wrong-chain"; readonly asked?: true };
+  | { readonly ok: false; readonly error: WalletError | "wrong-chain" | "wrong-account"; readonly asked?: true };
 
-/** The wallet's chain right before the request (T27#2), then setStake(court, value) from `account`. */
+/** The wallet's chain right before the request, then setStake(court, value) from `account` while the wallet still
+ * shows it. */
 async function requestStake(
   session: StakeSession,
   config: CourtConfig,
@@ -410,11 +433,18 @@ async function requestStake(
 ): Promise<Requested> {
   update("wallet");
   const chainError = await chainCheck(session, wallet, chainId);
+  // The account can change during the chain check or an earlier court's request. Checked after the last wait, with
+  // none between here and the wallet call, and before the chain check's answer: a disconnect fails the chain read, yet
+  // nothing was sent.
+  if (walletAccount(wallet) !== account) return { ok: false, error: "wrong-account" };
   if (chainError !== undefined) return { ok: false, error: chainError };
   const data = encodeFunctionData({ abi: klerosLiquidAbi, functionName: "setStake", args: [court, value] });
   const to = contractAddress(config, chainId, "klerosLiquid");
   const sent = await callWallet(session, () => wallet.sendTransaction({ account, chainId, to, data }));
-  if (!sent.ok) return { ok: false, error: sent.error, asked: true };
+  if (!sent.ok)
+    return sent.cause instanceof WrongAccountError
+      ? { ok: false, error: "wrong-account" }
+      : { ok: false, error: sent.error, asked: true };
   const answer = typeof sent.value === "string" ? sent.value : String(sent.value);
   const hash = TX_HASH.test(answer) ? (answer as Hex) : undefined;
   return hash === undefined ? { ok: true, answer } : { ok: true, answer, hash };
@@ -488,7 +518,7 @@ export async function waitForReceipt(
   return receipt;
 }
 
-/** The receipt, polled until `deadline` (session clock), then the outcome at its block (C7). */
+/** The receipt, polled until `deadline` (session clock), then the outcome at its block. */
 async function confirm(
   session: Pick<StakeSession, "clock" | "timing">,
   config: CourtConfig,
@@ -529,7 +559,10 @@ const unknownAt = (receipt: StakeReceipt): Confirmed => ({
   result: { outcome: "unknown", blockNumber: receipt.blockNumber, receipt },
 });
 
-/** C7 at the receipt's block: applied (StakeSet + stakeOf), queued (a matching item past queueEnd), else unknown. */
+/**
+ * The outcome at the receipt's block: applied (StakeSet + stakeOf), queued (a matching item past queueEnd), else
+ * unknown.
+ */
 async function outcomeAt(
   config: CourtConfig,
   chainId: CourtChainId,
@@ -739,11 +772,11 @@ export function planUnstakeAll(read: StakingRead): UnstakeAllPlanResult {
 
 export interface UnstakeAllCourt {
   readonly court: bigint;
-  readonly outcome: StakeOutcome | WalletError | "wrong-chain" | "reverted" | "pending";
+  readonly outcome: StakeOutcome | WalletError | "wrong-chain" | "wrong-account" | "reverted" | "pending";
   readonly hash?: Hex;
   readonly blockNumber?: bigint;
   readonly queuedIndex?: bigint;
-  /** `unknown`: the receipt (C7). */
+  /** `unknown`: the receipt. */
   readonly receipt?: StakeReceipt;
 }
 
@@ -752,7 +785,7 @@ export type UnstakeAllResult =
       readonly ok: true;
       /** One per planned court, in order: each request's own outcome. */
       readonly courts: readonly UnstakeAllCourt[];
-      /** readStaking after the last outcome (D-33). */
+      /** readStaking after the last outcome. */
       readonly state: StakingReadResult;
     }
   | { readonly ok: false; readonly error: "invalid-plan" | "in-flight" | "wrong-account" | "failed" };
@@ -780,8 +813,8 @@ function readUnstakeAllPlan(
   }
 }
 
-/** Sends an Unstake All plan: every request in order (each after its own chain check; a failed one never stops the
- * next), then every receipt watched until one shared deadline, then readStaking again. Never rejects. */
+/** Sends an Unstake All plan: every request in order (each after its own chain and account check; a failed one never
+ * stops the next), then every receipt watched until one shared deadline, then readStaking again. Never rejects. */
 export async function sendUnstakeAll(
   session: StakeSession,
   config: CourtConfig,

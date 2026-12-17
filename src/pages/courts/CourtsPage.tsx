@@ -1,9 +1,10 @@
 import { useId, type ErrorInfo, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { stakeTokenId, type CourtChainId } from "../../core/index.ts";
+import { stakeTokenId, unstakeChangesNothing, type CourtChainId } from "../../core/index.ts";
 import {
+  useCourtCardStake,
   useCourtParams,
-  useCourtStake,
+  REQUEST_IN_FLIGHT,
   showsFailure,
   useJuror,
   useNativeBalance,
@@ -32,10 +33,12 @@ import {
   PageHead,
   PageLink,
   QueryState,
+  QueuedFigure,
   ScreenPage,
   SectionBoundary,
   Skeleton,
   Stack,
+  withUnit,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
 import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
@@ -43,7 +46,7 @@ import { RouterLink } from "./links.tsx";
 import { useStakePress } from "./stakePress.tsx";
 import { useStakeWindow } from "./stakeWindow.tsx";
 import { useUnstakeWindow } from "./unstakeWindow.tsx";
-import { LOCK_IN_FLIGHT } from "./unstakeWindowWords.ts";
+import { exitQueued, queuedChange, whyUnstakingChangesNothing } from "./unstakeWindowWords.ts";
 
 export interface CourtsPageProps extends PageProps {
   /** Reports a section that failed to draw, once; injected, so pages import no reporting code. */
@@ -159,25 +162,34 @@ function WalletBalances({ chainId, account }: { readonly chainId: CourtChainId; 
   );
 }
 
+/**
+ * The band: the wallet's balances, the staked total and the locked total. The staked total counts queued requests
+ * (ExtraViews' total); it is marked Queued while the total the contract applies now differs.
+ */
 function JurorBand({
   chainId,
   account,
   staked,
+  applied,
   locked,
 }: {
   readonly chainId: CourtChainId;
   readonly account: `0x${string}`;
+  /** ExtraViews' total, queued requests included. */
   readonly staked: bigint;
+  /** KlerosLiquid's applied total. */
+  readonly applied: bigint;
   readonly locked: bigint;
 }) {
   const token = stakeTokenId(chainId);
+  const figure = <AmountText value={staked} symbol={token} fractionDigits={0} className="text-2xl" />;
   return (
     <BalanceBand
       wallet={<WalletBalances chainId={chainId} account={account} />}
-      staked={<AmountText value={staked} symbol={token} fractionDigits={0} className="text-2xl" />}
+      staked={applied === staked ? figure : <QueuedFigure>{figure}</QueuedFigure>}
       locked={<AmountText value={locked} symbol={token} fractionDigits={0} />}
-      stakedHelp={[`${formatAmountUpTo(staked, 10)} ${token}`, STAKED_HELP]}
-      lockedHelp={[`${formatAmountText(locked, 0)} ${token}`, ...LOCKED_HELP]}
+      stakedHelp={[withUnit(formatAmountUpTo(staked, 10), token), STAKED_HELP]}
+      lockedHelp={[withUnit(formatAmountText(locked, 0), token), ...LOCKED_HELP]}
     />
   );
 }
@@ -194,9 +206,14 @@ function BandLoading() {
 type UnstakeState = "free" | "sending" | "locked";
 
 /**
- * A court the juror stakes in: its name from its policy (a failed download names it "Court #<id>" with Retry), the
- * juror's stake in it and its reward per coherent vote, each read failing alone; its link to Join a Court on it; and
- * its buttons, Unstake All and Stake, which open the page's windows on it. The card itself never shows a result.
+ * A court the juror has a stake in, now or after the queue runs: its name from its policy (a failed download names it
+ * "Court #<id>" with Retry), the juror's stake in it, marked Queued while it is not the applied stake, and its reward
+ * per coherent vote, each read failing alone; its link to Join a Court on it; and its buttons, Unstake All and Stake,
+ * which open the page's windows on it. Unstake All is off, with the Unstake All window's words for why under the
+ * buttons, while the card's read says unstaking changes nothing. Otherwise a stake marked Queued has a note there, in
+ * every phase: a queued exit says its stake still applies until the queue runs; any other queued stake says whether
+ * staking or unstaking is queued, how much, and the stake that applies until then. A failed refetch keeps the figure,
+ * its mark and that note as they were, until the next read that works. The card itself never shows a result.
  */
 function JurorCourt({
   subject,
@@ -216,12 +233,37 @@ function JurorCourt({
 }) {
   // A read that failed with nothing loaded names the court by its number; a failed refetch keeps the name it loaded.
   const { name, failed: failedName } = useCourtLabel(subject, courtId);
-  const stake = useCourtStake(subject, courtId, "Stake not loaded");
+  const stake = useCourtCardStake(subject, courtId, "Stake not loaded");
   const params = useCourtParams(subject, courtId, "Reward not loaded");
   const press = useStakePress(subject, () => {
     onStake(courtId);
   });
+  const lineId = useId();
   const unit = nativeUnit(subject.chainId);
+  const token = stakeTokenId(subject.chainId);
+  const read = stake.data;
+  // The shown stake counts queued requests, the applied one does not. Both a stake only in the queue and a queued change
+  // to an applied stake are marked, because in both the figure is not what the contract holds now.
+  const queued = read !== undefined && read.applied !== read.view;
+  // A queued exit: the figure is 0, but the stake still applies, so the juror can still be drawn here.
+  const exitLine =
+    read !== undefined && read.applied > 0n && read.view === 0n ? exitQueued(read.applied, token) : undefined;
+  const note = exitLine ?? (queued ? queuedChange(read.view, read.applied, token) : undefined);
+  // Off only on a current answer (loaded, its last read did not fail) that says unstaking changes nothing, and never
+  // during its own send, which shows busy instead. In any doubt it stays on: the window reads again and decides.
+  let reason: string | undefined;
+  if (
+    unstake !== "sending" &&
+    read !== undefined &&
+    !stake.isError &&
+    unstakeChangesNothing(read.phase, read.applied, read.view)
+  )
+    reason = whyUnstakingChangesNothing(read.applied, read.view, token);
+  // The one line under the buttons: why Unstake All is off, or else the note on a marked figure, which describes no
+  // button.
+  const line = reason ?? note;
+  const describedBy = [lockNoteId, reason === undefined ? undefined : lineId].filter((id) => id !== undefined);
+  const amount = <Amount read={{ ...stake, data: read?.view }} symbol={token} fractionDigits={0} />;
   return (
     <CourtCard
       name={name}
@@ -239,7 +281,7 @@ function JurorCourt({
       figures={[
         {
           label: "Current Stake",
-          value: <Amount read={stake} symbol={stakeTokenId(subject.chainId)} fractionDigits={0} />,
+          value: queued ? <QueuedFigure>{amount}</QueuedFigure> : amount,
         },
         {
           label: "Coherence Reward",
@@ -254,7 +296,7 @@ function JurorCourt({
       ]}
       actions={
         // The slot is a two-column grid on a phone: this block takes both columns and lays its buttons out the same
-        // way, so a failed press's line can sit under them at every width.
+        // way, so a failed press's line and the card's line can sit under them at every width.
         <div className="flex flex-col gap-2 max-sm:col-span-2">
           <div className="flex gap-2 max-sm:grid max-sm:grid-cols-2">
             {/* Named by aria-label: the library hides a loading Button's text, and its name with it. */}
@@ -263,8 +305,8 @@ function JurorCourt({
               text="Unstake All"
               aria-label="Unstake All"
               isLoading={unstake === "sending"}
-              isDisabled={unstake === "locked"}
-              aria-describedby={lockNoteId}
+              isDisabled={unstake === "locked" || reason !== undefined}
+              aria-describedby={describedBy.length === 0 ? undefined : describedBy.join(" ")}
               onPress={() => {
                 // A loading Button still fires its press.
                 if (unstake === "free") onUnstake(courtId);
@@ -272,6 +314,12 @@ function JurorCourt({
             />
             {press.button}
           </div>
+          {/* As wide as the buttons: w-0 keeps the sentence out of the block's width, min-w-full gives it that width. */}
+          {line === undefined ? null : (
+            <p id={lineId} className="w-0 min-w-full text-sm">
+              {line}
+            </p>
+          )}
           {press.failure}
         </div>
       }
@@ -289,7 +337,8 @@ function CourtsLoading() {
 
 /**
  * The Courts page: the head with Buy PNK (Mainnet and Gnosis) and Join a Court; then, with a wallet on a court chain,
- * the juror's band in the head and a card per court they stake in, in slot order, or the words for no court yet;
+ * the juror's band in the head and a card per court they have a stake in now or after the queue runs, in the read's
+ * order (core readJurorCourts), or the words for no court yet;
  * without a wallet one prompt to connect and no personal read. While wagmi restores a remembered wallet or checks the
  * installed ones at load, the loading state, never the prompt. Every figure is the page's chain's.
  */
@@ -308,7 +357,7 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
   const noteId = useId();
   // Why every Unstake All waits, once above the list: a request open in the wallet, which the juror answers there (a
   // send's own included, until the wallet answers it), else a stake send still being processed.
-  const lockNote = lock.notice ?? (sending.length > 0 || lock.disabled ? LOCK_IN_FLIGHT : undefined);
+  const lockNote = lock.notice ?? (sending.length > 0 || lock.disabled ? REQUEST_IN_FLIGHT : undefined);
   // Only an Unstake All send shows as busy, on its own court's card: during a stake window's send, that court's Unstake
   // All waits under the note like every other.
   const unstakeState = (courtId: bigint): UnstakeState => {
@@ -345,7 +394,13 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
     if (data !== undefined && data.courtIds.length > 0)
       band = (
         <SectionBoundary failure="Your balances could not be shown." onError={onError}>
-          <JurorBand chainId={chainId} account={account} staked={data.stakedTokens} locked={data.lockedTokens} />
+          <JurorBand
+            chainId={chainId}
+            account={account}
+            staked={data.stakedTokens}
+            applied={data.appliedStakedTokens}
+            locked={data.lockedTokens}
+          />
         </SectionBoundary>
       );
     else if (juror.isPending) band = <BandLoading />;

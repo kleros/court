@@ -1,12 +1,13 @@
-// Test support only: the amount rule's cases, each with its id, input, how it reaches the field, the text it replaces,
-// the verdict, the exact change in wei and the message ("none" = no message). Messages are the chain-1 form, which
-// names PNK.
+// The amount rule's cases: each has an id, an input, whether the input is typed or the field cleared (`how`), the
+// verdict and the message ("none" = no message). The stake window's tests enter each typed input both by typing and by
+// pasting. A case that replaces a text carries it as `before`; a case that sends carries its exact change in wei as
+// `changeWei`. Messages are the chain-1 form, which names PNK.
 
 export interface AmountRuleCase {
   readonly id: string;
   readonly input: string;
-  /** Typed, pasted, or the field cleared. */
-  readonly how: "type" | "paste" | "clear";
+  /** Typed, or the field cleared. */
+  readonly how: "type" | "clear";
   /** A text in the field before the input replaces it. */
   readonly before?: string;
   readonly verdict: "send" | "block";
@@ -15,14 +16,13 @@ export interface AmountRuleCase {
   readonly message: string;
 }
 
-const COMMA = 'Don\'t use ",". Type 1.5 for one and a half, 1500 for one thousand five hundred.';
 const SPACE = "Type the amount without spaces, as in 1500.5.";
 const PARTIAL = 'Type a digit on both sides of ".", as in 0.5.';
-const OTHER = 'Type only the digits 0 to 9, one "." for decimals, and "-" in front to unstake, as in 1500.5.';
+const OTHER = 'Type the amount with one "." for decimals, and "-" in front to unstake, as in 1500.5.';
 const START_ZERO = 'Start with 0 only before ".", as in 0.5.';
 const DECIMALS = "PNK amounts have at most 18 decimals.";
 
-/** How a case's input reaches the field: typed unless `how` says otherwise, over `before` when set. */
+/** How a case's input reaches the field: typed unless `how` clears it, over `before` when set. */
 interface Entry {
   readonly how?: AmountRuleCase["how"];
   readonly before?: string;
@@ -56,12 +56,11 @@ export const AMOUNT_RULE_CASES: readonly AmountRuleCase[] = [
   blocks("A06-cleared", "", "none", { how: "clear" }),
   blocks("A07-minus-after-valid", "-", "none", { before: "500" }),
   blocks("A08-cleared-after-valid", "", "none", { how: "clear", before: "500" }),
-  blocks("B01-comma-typed", "1,5", COMMA),
-  blocks("B02-comma-1500,5", "1500,5", COMMA),
-  blocks("B03-comma-grouped", "1,500", COMMA),
-  blocks("B04-comma-grouped-dec", "1,500.5", COMMA),
-  blocks("B05-comma-paste", "1,5", COMMA, { how: "paste" }),
-  blocks("B06-two-dots", "1.500.000", 'Use "." only once, for decimals, as in 1500.5.'),
+  blocks("B01-comma", "1,5", OTHER),
+  blocks("B02-comma-1500,5", "1500,5", OTHER),
+  blocks("B03-comma-grouped", "1,500", OTHER),
+  blocks("B04-comma-grouped-dec", "1,500.5", OTHER),
+  blocks("B06-two-dots", "1.500.000", OTHER),
   blocks("B07-ddd-1", "1.500", "1.500 can mean 1.5 or 1500 PNK. Type 1.5 or 1500."),
   blocks("B08-ddd-12", "12.500", "12.500 can mean 12.5 or 12500 PNK. Type 12.5 or 12500."),
   blocks("B09-ddd-250", "250.125", "250.125 can mean 250.125 or 250125 PNK. Type 250.1250 or 250125."),
@@ -77,7 +76,7 @@ export const AMOUNT_RULE_CASES: readonly AmountRuleCase[] = [
   sends("C10-two-decimals", "1.50", 1500000000000000000n),
   sends("C11-negative-decimal", "-1.5", -1500000000000000000n),
   blocks("C12-fullwidth", "１５", OTHER),
-  sends("C13-paste-plain", "1500.5", 1500500000000000000000n, { how: "paste" }),
+  sends("C13-plain", "1500.5", 1500500000000000000000n),
   blocks("C14-ddd-negative", "-1.500", "-1.500 can mean -1.5 or -1500 PNK. Type -1.5 or -1500."),
   blocks("D01-leading-zero-05", "05", "05 can mean 0.5 or 5 PNK. Type 0.5 or 5."),
   blocks("D02-leading-zero-01.5", "01.5", START_ZERO),

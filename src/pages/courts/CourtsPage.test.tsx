@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { stakingRead } from "../../core/testing/staking-fixture.ts";
+import { rendered } from "../../test/stake/amounts.ts";
 import { core, mocks, reports } from "../../test/courts/coreMocks.ts";
 import {
   amount,
@@ -18,8 +19,10 @@ import {
 import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
 import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
 import { describeConnect } from "../../test/shell/connectSuite.tsx";
-import { hideLoadingText, textHidden, withText } from "../../test/ui/loadingButtons.ts";
+import { hideLoadingText, isBusy, isReady, textHidden, withText } from "../../test/ui/loadingButtons.ts";
+import { colourClasses, stockColours } from "../../test/ui/libraryLook.tsx";
 import { TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
+import { StatusBadge } from "../../ui/index.ts";
 
 vi.mock("../../core/index.ts", async (importOriginal) =>
   (await import("../../test/courts/coreMocks.ts")).mockedCore(await importOriginal<object>()),
@@ -33,6 +36,8 @@ const world = courtWorldPerTest();
 
 const page = () => within(screen.getByRole("main"));
 const band = () => page().getByRole("group", { name: "Your PNK" });
+/** The band's staked total and its Queued mark, as one text, or undefined while the total has no mark. */
+const bandMarked = () => within(band()).queryByText("Queued")?.parentElement?.textContent;
 /** The failure titles a card or the list can show, which the library's AlertMessage draws as h2 too. */
 const FAILURE_TITLES = new Set([
   "The court could not be shown.",
@@ -47,7 +52,7 @@ const cards = () =>
 const ME = TEST_ACCOUNT.toLowerCase();
 
 const personalReads = () =>
-  [core.readJuror, core.readCourtStake, core.readPnkBalance, core.getBalance].reduce(
+  [core.readJurorCourts, core.readCourtCardStake, core.readPnkBalance, core.getBalance].reduce(
     (count, read) => count + read.mock.calls.length,
     0,
   );
@@ -125,24 +130,31 @@ describe("the Courts page with a juror", () => {
     await openConnected("/1/courts");
     const staked = await screen.findByRole("button", { name: "About Staked" });
     expect(staked.getAttribute("aria-description")).toBe(
-      "205,356.123456789 PNK The more you stake, the higher your chances of being drawn as a juror.",
+      rendered("205,356.1234567891 PNK The more you stake, the higher your chances of being drawn as a juror."),
     );
     expect(screen.getByRole("button", { name: "About Locked" }).getAttribute("aria-description")).toBe(
-      "4,000 PNK These PNK are locked in active disputes for potential redistribution. PNK is locked when you are drawn in a case and unlocked once the case is executed after its final ruling.",
+      rendered(
+        "4,000 PNK These PNK are locked in active disputes for potential redistribution. PNK is locked when you are drawn in a case and unlocked once the case is executed after its final ruling.",
+      ),
     );
   });
 
   it("shows a whole staked amount in the Staked help mark with no decimals", async () => {
-    world().chains[1]?.jurors.set(ME, { courtIds: [3n, 2n], stakedTokens: amount("460275"), lockedTokens: 0n });
+    world().chains[1]?.jurors.set(ME, {
+      courtIds: [3n, 2n],
+      stakedTokens: amount("460275"),
+      appliedStakedTokens: amount("460275"),
+      lockedTokens: 0n,
+    });
     await openConnected("/1/courts");
     const staked = await screen.findByRole("button", { name: "About Staked" });
     expect(staked.getAttribute("aria-description")).toBe(
-      "460,275 PNK The more you stake, the higher your chances of being drawn as a juror.",
+      rendered("460,275 PNK The more you stake, the higher your chances of being drawn as a juror."),
     );
   });
 
   it("says a juror with no court has joined none yet, with no band", async () => {
-    world().chains[1]?.jurors.set(ME, { courtIds: [], stakedTokens: 0n, lockedTokens: 0n });
+    world().chains[1]?.jurors.set(ME, { courtIds: [], stakedTokens: 0n, appliedStakedTokens: 0n, lockedTokens: 0n });
     await openConnected("/1/courts");
     expect(await page().findByText("You have not joined any courts yet")).toBeTruthy();
     expect(
@@ -152,7 +164,7 @@ describe("the Courts page with a juror", () => {
   });
 
   it("shows skeletons, never the empty words, while the juror read is out", async () => {
-    core.readJuror.mockImplementation(() => new Promise(() => undefined));
+    core.readJurorCourts.mockImplementation(() => new Promise(() => undefined));
     await openConnected("/1/courts");
     expect(page().queryByText("You have not joined any courts yet")).toBeNull();
     expect(page().queryByText("Connect your wallet")).toBeNull();
@@ -160,7 +172,7 @@ describe("the Courts page with a juror", () => {
   });
 
   it("shows one failure block with Retry in place of the band and the list when the juror read fails", async () => {
-    core.readJuror.mockRejectedValueOnce(new Error(SENTINEL));
+    core.readJurorCourts.mockRejectedValueOnce(new Error(SENTINEL));
     await openConnected("/1/courts");
     expect(await page().findByText("Your courts could not load.")).toBeTruthy();
     expect(page().queryByRole("group", { name: "Your PNK" })).toBeNull();
@@ -400,7 +412,7 @@ describe("the Courts page with a juror", () => {
     expect(page().getByRole("link", { name: "Court Details: Corte General en Español" })).toBeTruthy();
   });
 
-  it("shows another account's stake change within 60 s while the page is visible", async () => {
+  it("shows a change to the connected account's stake in a court within 60 s while the page is visible", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await openConnected("/1/courts");
     await waitFor(() => expect(screen.getByRole("main").textContent).toContain("66,719PNK"));
@@ -483,14 +495,16 @@ describe("the Courts page's actions", () => {
 
 describe("the Courts page's sections", () => {
   it("shows a card that fails to draw as its own failure, keeps the head and the other cards, and reports once", async () => {
-    core.readCourtStake.mockImplementation((_config: unknown, _chainId: number, _account: string, courtId: bigint) =>
-      courtId === 3n
-        ? Promise.resolve({
-            toString() {
-              throw new Error(SENTINEL);
-            },
-          })
-        : Promise.resolve(amount("71000")),
+    const unprintable = {
+      toString() {
+        throw new Error(SENTINEL);
+      },
+    };
+    core.readCourtCardStake.mockImplementation(
+      (_config: unknown, _chainId: number, _account: string, courtId: bigint) =>
+        courtId === 3n
+          ? Promise.resolve({ view: unprintable, applied: unprintable, phase: 0 })
+          : Promise.resolve({ view: amount("71000"), applied: amount("71000"), phase: 0 }),
     );
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await openConnected("/1/courts");
@@ -567,7 +581,7 @@ describe("a card's Stake", () => {
     world().chains[100]?.tokens?.set(ME, balances);
     const { view } = await openConnected("/100/courts", 100);
     const stake = await stakeOn("Gnosis Curation");
-    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    await waitFor(() => expect(isReady(stake)).toBe(true));
     fireEvent.click(stake);
     await settle();
     expect(view.current()).toMatchObject({ pathname: "/100/tokens", action: "PUSH" });
@@ -586,14 +600,14 @@ describe("a card's Stake", () => {
     );
     const { view } = await openConnected("/100/courts", 100);
     const stake = await stakeOn("Gnosis Curation");
-    expect(stake.querySelector(".invisible")).not.toBeNull();
+    expect(isBusy(stake)).toBe(true);
     fireEvent.click(stake);
     await settle();
     expect(screen.queryByRole("dialog")).toBeNull();
     act(() => {
       answer({ ok: true, read: gnosisTokens(TEST_ACCOUNT, { xPNK: 0n, stPNK: amount("1000") }) });
     });
-    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    await waitFor(() => expect(isReady(stake)).toBe(true));
     await settle();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(view.current().pathname).toBe("/100/courts");
@@ -623,7 +637,7 @@ describe("a card's Stake", () => {
     world().chains[100]?.tokens?.delete(ME);
     await openConnected("/100/courts", 100);
     const stake = await stakeOn("Gnosis General");
-    await waitFor(() => expect(stake.querySelector(".invisible")).toBeNull());
+    await waitFor(() => expect(isReady(stake)).toBe(true));
     expect(page().queryByText(TOKENS_FAILED)).toBeNull();
     fireEvent.click(stake);
     await waitFor(() => expect(page().getAllByText(TOKENS_FAILED)).not.toHaveLength(0));
@@ -663,5 +677,431 @@ describe("a card's Stake", () => {
     await settle();
     expect(core.sendStake).not.toHaveBeenCalled();
     expect(core.readTokens).not.toHaveBeenCalled();
+  });
+});
+
+/** A card's parts by its court's name, once its name shows: the card, its Current Stake value and its Unstake All. */
+async function cardOf(name: string) {
+  await waitFor(() => expect(cards().map((card) => card.textContent)).toContain(name));
+  const index = cards().findIndex((card) => card.textContent === name);
+  const unstake = page().getAllByRole("button", { name: "Unstake All" })[index] as HTMLElement;
+  let card = cards()[index] as HTMLElement;
+  while (!card.contains(unstake)) card = card.parentElement as HTMLElement;
+  const figure = within(card).getByText("Current Stake").nextElementSibling as HTMLElement;
+  return { card, figure, unstake };
+}
+
+/** Token Listing's reason line when its 66,719.9 PNK are only in the queue. */
+const STILL_QUEUED =
+  "Your stake in this court is still in the queue (66,719.9 PNK). Unstaking now changes nothing; the queued stake applies later, if it is still valid then.";
+const NOTHING_TO_UNSTAKE = "You have no stake in this court now, so unstaking changes nothing.";
+
+describe("a card's stake that is not the applied stake, and its Unstake All", () => {
+  it("shows no Queued mark and keeps Unstake All on when the applied stake is the one shown", async () => {
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await waitFor(() => expect(listing.figure.textContent).toBe("66,719PNK"));
+    expect(within(listing.card).queryByText("Queued")).toBeNull();
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+    expect(page().queryByText(/changes nothing/)).toBeNull();
+  });
+
+  it("marks a stake only in the queue Queued and turns Unstake All off, with the reason under the buttons, while staking is open", async () => {
+    world().chains[1]?.applied.set(`${ME} 3`, 0n);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    const reason = await within(listing.card).findByText(STILL_QUEUED);
+    // The figure is the shown stake, as without the mark, and the mark is the library's neutral badge.
+    expect(listing.figure.textContent).toBe("66,719PNKQueued");
+    const badge = within(listing.figure).getByText("Queued");
+    expect(colourClasses(badge)).toEqual(stockColours(<StatusBadge tone="neutral">Queued</StatusBadge>));
+    // A native disabled button whose accessible description is the reason line.
+    expect(listing.unstake.hasAttribute("disabled")).toBe(true);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBe(reason.id);
+    expect(within(listing.card).getByRole("button", { name: "Unstake All", description: rendered(STILL_QUEUED) })).toBe(
+      listing.unstake,
+    );
+    fireEvent.click(listing.unstake);
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(core.readStaking).not.toHaveBeenCalled();
+    // The other card is not touched.
+    const corte = await cardOf("Corte General en Español");
+    expect(within(corte.card).queryByText("Queued")).toBeNull();
+    expect(corte.unstake.hasAttribute("disabled")).toBe(false);
+    expect(within(corte.card).queryByText(/changes nothing/)).toBeNull();
+  });
+
+  it("marks a stake only in the queue Queued and keeps Unstake All on while staking is paused", async () => {
+    const mainnet = world().chains[1];
+    mainnet?.applied.set(`${ME} 3`, 0n);
+    if (mainnet !== undefined) mainnet.phase = 1;
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await waitFor(() => expect(listing.figure.textContent).toBe("66,719PNKQueued"));
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+    expect(page().queryByText(/changes nothing/)).toBeNull();
+    fireEvent.click(listing.unstake);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("marks a queued change to an applied stake Queued and keeps Unstake All on while staking is open", async () => {
+    world().chains[1]?.applied.set(`${ME} 3`, amount("50000"));
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await waitFor(() => expect(listing.figure.textContent).toBe("66,719PNKQueued"));
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+    expect(page().queryByText(/changes nothing/)).toBeNull();
+  });
+
+  it("says there is nothing to unstake, with Unstake All off, when the card's court shows no stake at all while staking is open", async () => {
+    world().chains[1]?.stakes.set(`${ME} 3`, 0n);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    const reason = await within(listing.card).findByText(NOTHING_TO_UNSTAKE);
+    expect(listing.figure.textContent).toBe("0PNK");
+    expect(listing.unstake.hasAttribute("disabled")).toBe(true);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBe(reason.id);
+  });
+
+  it("shows no mark and keeps Unstake All on when the card's read fails", async () => {
+    world().chains[1]?.stakes.delete(`${ME} 3`);
+    world().chains[1]?.applied.set(`${ME} 3`, 0n);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    expect(await within(listing.card).findByText("Stake not loaded")).toBeTruthy();
+    expect(within(listing.card).queryByText("Queued")).toBeNull();
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+    expect(page().queryByText(/changes nothing/)).toBeNull();
+    expect(screen.queryByText(SENTINEL)).toBeNull();
+  });
+
+  it("keeps the loaded figure and its mark, with the queued change's note unchanged in place of the reason, and turns Unstake All back on when a refetch of a stake only in the queue fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    world().chains[1]?.applied.set(`${ME} 3`, 0n);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await within(listing.card).findByText(STILL_QUEUED);
+    expect(listing.unstake.hasAttribute("disabled")).toBe(true);
+    // The next live read fails: the card keeps what it loaded.
+    world().chains[1]?.stakes.delete(`${ME} 3`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() => expect(listing.unstake.hasAttribute("disabled")).toBe(false));
+    expect(within(listing.card).queryByText(STILL_QUEUED)).toBeNull();
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+    expect(listing.figure.textContent).toBe("66,719PNKQueued");
+    // The marked figure keeps its note as it was, which describes no button.
+    expect(lineUnder(listing.unstake)?.textContent).toBe(rendered(QUEUED_JOIN));
+    expect(mocks.readCourtCardStake.mock.calls.filter(([, , , courtId]) => courtId === 3n).length).toBeGreaterThan(1);
+  });
+});
+
+/** Token Listing's line when its exit is queued while 66,719.9 PNK still apply there. */
+const EXIT_QUEUED =
+  "Unstaking from this court is queued. Until the queue runs, your 66,719.9 PNK stay staked here and you can still be drawn.";
+
+/** The world with Token Listing's exit queued: the read shows 0, 66,719.9 PNK still applied, in `phase`. */
+function queuedExit(phase: number) {
+  const mainnet = world().chains[1];
+  if (mainnet === undefined) throw new Error("no Mainnet");
+  mainnet.stakes.set(`${ME} 3`, 0n);
+  mainnet.applied.set(`${ME} 3`, amount("66719.9"));
+  mainnet.phase = phase;
+}
+
+describe("a card whose exit is queued", () => {
+  it("shows the stake 0 marked Queued, says the stake still applies until the queue runs, and keeps Unstake All on while staking is open", async () => {
+    queuedExit(0);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    const line = await within(listing.card).findByText(EXIT_QUEUED);
+    expect(listing.figure.textContent).toBe("0PNKQueued");
+    // A note, not a reason: Unstake All applies the exit now.
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+    expect(line.id).not.toBe("");
+    expect(page().queryByText(/changes nothing/)).toBeNull();
+    fireEvent.click(listing.unstake);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it.each([
+    ["the generating phase", 1],
+    ["the drawing phase", 2],
+  ])("turns Unstake All off with the same line as its reason while staking is paused: %s", async (_name, phase) => {
+    queuedExit(phase);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    const line = await within(listing.card).findByText(EXIT_QUEUED);
+    expect(listing.figure.textContent).toBe("0PNKQueued");
+    expect(listing.unstake.hasAttribute("disabled")).toBe(true);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBe(line.id);
+    expect(within(listing.card).getByRole("button", { name: "Unstake All", description: rendered(EXIT_QUEUED) })).toBe(
+      listing.unstake,
+    );
+    expect(page().queryByText(/changes nothing/)).toBeNull();
+    fireEvent.click(listing.unstake);
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(core.readStaking).not.toHaveBeenCalled();
+  });
+
+  it("keeps the mark and the line unchanged but turns Unstake All back on, the line then a note, when a refetch fails while staking is paused", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    queuedExit(1);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await within(listing.card).findByText(EXIT_QUEUED);
+    expect(listing.unstake.hasAttribute("disabled")).toBe(true);
+    // The next live read fails: the card keeps what it loaded.
+    world().chains[1]?.stakes.delete(`${ME} 3`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() => expect(listing.unstake.hasAttribute("disabled")).toBe(false));
+    expect(lineUnder(listing.unstake)?.textContent).toBe(rendered(EXIT_QUEUED));
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+    expect(listing.figure.textContent).toBe("0PNKQueued");
+  });
+
+  it("keeps Unstake All on, with no line and no mark, while the card's read is out", async () => {
+    queuedExit(1);
+    mocks.readCourtCardStake.mockImplementation(() => new Promise(() => undefined));
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await settle();
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+    expect(within(listing.card).queryByText("Queued")).toBeNull();
+    expect(page().queryByText(EXIT_QUEUED)).toBeNull();
+  });
+
+  it("says there is nothing to unstake, with Unstake All off, when the card's court has no stake at all while staking is paused", async () => {
+    const mainnet = world().chains[1];
+    mainnet?.stakes.set(`${ME} 3`, 0n);
+    if (mainnet !== undefined) mainnet.phase = 1;
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    const reason = await within(listing.card).findByText(NOTHING_TO_UNSTAKE);
+    expect(listing.figure.textContent).toBe("0PNK");
+    expect(listing.unstake.hasAttribute("disabled")).toBe(true);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBe(reason.id);
+  });
+});
+
+describe("the band's staked total", () => {
+  it("marks the staked total Queued, as the library's neutral badge, while the applied total is another", async () => {
+    // Token Listing's 66,719.9 leave in the queue: 71,000 after it, 137,719.9 applied now.
+    queuedExit(0);
+    world().chains[1]?.jurors.set(ME, {
+      courtIds: [3n, 2n],
+      stakedTokens: amount("71000"),
+      appliedStakedTokens: amount("137719.9"),
+      lockedTokens: 0n,
+    });
+    await openConnected("/1/courts");
+    await waitFor(() => expect(bandMarked()).toBe("71,000PNKQueued"));
+    const badge = within(band()).getByText("Queued");
+    expect(colourClasses(badge)).toEqual(stockColours(<StatusBadge tone="neutral">Queued</StatusBadge>));
+    // The help mark still gives the shown total.
+    expect(screen.getByRole("button", { name: "About Staked" }).getAttribute("aria-description")).toBe(
+      rendered("71,000 PNK The more you stake, the higher your chances of being drawn as a juror."),
+    );
+  });
+
+  it("shows no mark when the applied total is the shown one", async () => {
+    await openConnected("/1/courts");
+    await waitFor(() => expect(band().textContent).toContain("205,356PNK"));
+    expect(within(band()).queryByText("Queued")).toBeNull();
+  });
+
+  it("shows the band and the card, never the words for no court, for a juror whose only court's exit is queued", async () => {
+    queuedExit(1);
+    world().chains[1]?.jurors.set(ME, {
+      courtIds: [3n],
+      stakedTokens: 0n,
+      appliedStakedTokens: amount("66719.9"),
+      lockedTokens: 0n,
+    });
+    await openConnected("/1/courts");
+    await waitFor(() => expect(cards().map((card) => card.textContent)).toEqual(["Token Listing"]));
+    expect(page().queryByText("You have not joined any courts yet")).toBeNull();
+    await waitFor(() => expect(bandMarked()).toBe("0PNKQueued"));
+  });
+
+  it("marks the staked total Queued while the applied total is below it", async () => {
+    // Both courts' stakes only in the queue: the shown total is their sum, 66,719.9 + 71,000 PNK, and none applies.
+    const mainnet = world().chains[1];
+    mainnet?.applied.set(`${ME} 3`, 0n);
+    mainnet?.applied.set(`${ME} 2`, 0n);
+    mainnet?.jurors.set(ME, {
+      courtIds: [3n, 2n],
+      stakedTokens: amount("137719.9"),
+      appliedStakedTokens: 0n,
+      lockedTokens: 0n,
+    });
+    await openConnected("/1/courts");
+    await waitFor(() => expect(bandMarked()).toBe("137,719PNKQueued"));
+  });
+});
+
+/**
+ * The one line under a card's buttons, or null: the paragraph right after the row its Unstake All sits in. Fails when
+ * anything else under the buttons has text, so a second line cannot hide behind the first.
+ */
+function lineUnder(unstake: HTMLElement) {
+  const row = unstake.parentElement as HTMLElement;
+  expect(within(row).getByRole("button", { name: "Stake" })).toBeDefined();
+  const after = row.nextElementSibling;
+  const line = after?.tagName === "P" ? after : null;
+  expect(row.parentElement?.textContent).toBe(`${row.textContent ?? ""}${line?.textContent ?? ""}`);
+  return line;
+}
+
+/** Token Listing's notes while 66,719.9 PNK are shown after the queue: none, 50,000 or 100,000 PNK apply now. */
+const QUEUED_JOIN = "Staking 66,719.9 PNK in this court is queued. Until the queue runs, you have no stake here.";
+const QUEUED_RAISE =
+  "Staking 16,719.9 PNK more in this court is queued. Until the queue runs, your stake here stays 50,000 PNK.";
+const QUEUED_DECREASE =
+  "Unstaking 33,280.1 PNK from this court is queued. Until the queue runs, your stake here stays 100,000 PNK.";
+
+/** Token Listing shown at `view` after the queue, `applied` now, in `phase`. */
+function listingAt(view: bigint, applied: bigint, phase: number) {
+  const mainnet = world().chains[1];
+  if (mainnet === undefined) throw new Error("no Mainnet");
+  mainnet.stakes.set(`${ME} 3`, view);
+  mainnet.applied.set(`${ME} 3`, applied);
+  mainnet.phase = phase;
+}
+
+describe("the one line under a card's buttons", () => {
+  const SHOWN = amount("66719.9");
+  it.each([
+    ["the applied stake is the shown one, staking open", SHOWN, SHOWN, 0, "66,719PNK", null, false],
+    ["the applied stake is the shown one, staking paused", SHOWN, SHOWN, 1, "66,719PNK", null, false],
+    ["a stake only in the queue, staking open", SHOWN, 0n, 0, "66,719PNKQueued", STILL_QUEUED, true],
+    ["a stake only in the queue, generating", SHOWN, 0n, 1, "66,719PNKQueued", QUEUED_JOIN, false],
+    ["a stake only in the queue, drawing", SHOWN, 0n, 2, "66,719PNKQueued", QUEUED_JOIN, false],
+    ["a queued exit, staking open", 0n, SHOWN, 0, "0PNKQueued", EXIT_QUEUED, false],
+    ["a queued exit, staking paused", 0n, SHOWN, 1, "0PNKQueued", EXIT_QUEUED, true],
+    ["a queued exit, drawing", 0n, SHOWN, 2, "0PNKQueued", EXIT_QUEUED, true],
+    ["a queued raise, staking open", SHOWN, amount("50000"), 0, "66,719PNKQueued", QUEUED_RAISE, false],
+    ["a queued raise, generating", SHOWN, amount("50000"), 1, "66,719PNKQueued", QUEUED_RAISE, false],
+    ["a queued raise, drawing", SHOWN, amount("50000"), 2, "66,719PNKQueued", QUEUED_RAISE, false],
+    ["a queued decrease, staking open", SHOWN, amount("100000"), 0, "66,719PNKQueued", QUEUED_DECREASE, false],
+    ["a queued decrease, generating", SHOWN, amount("100000"), 1, "66,719PNKQueued", QUEUED_DECREASE, false],
+    ["a queued decrease, drawing", SHOWN, amount("100000"), 2, "66,719PNKQueued", QUEUED_DECREASE, false],
+    ["no stake at all, staking open", 0n, 0n, 0, "0PNK", NOTHING_TO_UNSTAKE, true],
+    ["no stake at all, staking paused", 0n, 0n, 1, "0PNK", NOTHING_TO_UNSTAKE, true],
+  ] as const)("%s", async (_name, view, applied, phase, figure, words, off) => {
+    listingAt(view, applied, phase);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await waitFor(() => expect(listing.figure.textContent).toBe(figure));
+    const line = lineUnder(listing.unstake);
+    expect(line?.textContent ?? null).toBe(words === null ? null : rendered(words));
+    expect(listing.unstake.hasAttribute("disabled")).toBe(off);
+    // Only a reason describes Unstake All; a note describes no button.
+    expect(listing.unstake.getAttribute("aria-describedby")).toBe(off ? (line?.id ?? "no line") : null);
+    if (words === null) expect(within(listing.card).queryByText(/queue|changes nothing/)).toBeNull();
+    // The other card, its applied stake the shown one, has no line.
+    const corte = await cardOf("Corte General en Español");
+    expect(lineUnder(corte.unstake)).toBeNull();
+  });
+
+  it.each([
+    ["a queued join", SHOWN, 0n],
+    ["a queued raise", SHOWN, amount("50000")],
+    ["a queued decrease", SHOWN, amount("100000")],
+    ["a queued exit", 0n, SHOWN],
+  ] as const)(
+    "keeps each amount on %s's line with its unit: a no-break space between them, never a plain one",
+    async (_name, view, applied) => {
+      listingAt(view, applied, 1);
+      await openConnected("/1/courts");
+      const listing = await cardOf("Token Listing");
+      await waitFor(() => expect(lineUnder(listing.unstake)).not.toBeNull());
+      const text = lineUnder(listing.unstake)?.textContent ?? "";
+      // A raise or a decrease names the amount queued and the stake that stays; a join or an exit names one amount.
+      expect(text.match(/\d\u00A0PNK/g)?.length).toBe(view > 0n && applied > 0n ? 2 : 1);
+      expect(text).not.toMatch(/\d PNK/);
+    },
+  );
+
+  it("keeps a queued change's note unchanged with its marked figure when a refetch fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    listingAt(amount("66719.9"), amount("100000"), 1);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await within(listing.card).findByText(QUEUED_DECREASE);
+    world().chains[1]?.stakes.delete(`${ME} 3`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() =>
+      expect(mocks.readCourtCardStake.mock.calls.filter(([, , , courtId]) => courtId === 3n).length).toBeGreaterThan(1),
+    );
+    await settle();
+    expect(lineUnder(listing.unstake)?.textContent).toBe(rendered(QUEUED_DECREASE));
+    expect(listing.figure.textContent).toBe("66,719PNKQueued");
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("shows no line and no mark for a queued change while the card's read is out", async () => {
+    listingAt(amount("66719.9"), amount("100000"), 1);
+    mocks.readCourtCardStake.mockImplementation(() => new Promise(() => undefined));
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    await settle();
+    expect(lineUnder(listing.unstake)).toBeNull();
+    expect(within(listing.card).queryByText("Queued")).toBeNull();
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("shows no line and no mark for a queued change when the card's read fails with nothing loaded", async () => {
+    listingAt(amount("66719.9"), amount("100000"), 1);
+    world().chains[1]?.stakes.delete(`${ME} 3`);
+    await openConnected("/1/courts");
+    const listing = await cardOf("Token Listing");
+    expect(await within(listing.card).findByText("Stake not loaded")).toBeTruthy();
+    expect(lineUnder(listing.unstake)).toBeNull();
+    expect(within(listing.card).queryByText("Queued")).toBeNull();
+    expect(listing.unstake.hasAttribute("disabled")).toBe(false);
+    expect(listing.unstake.getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("a figure and its Queued mark", () => {
+  it("sit in a span with no div inside the band's figure span, the same look as the card's", async () => {
+    listingAt(amount("66719.9"), amount("100000"), 0);
+    world().chains[1]?.jurors.set(ME, {
+      courtIds: [3n, 2n],
+      stakedTokens: amount("71000"),
+      appliedStakedTokens: amount("137719.9"),
+      lockedTokens: 0n,
+    });
+    await openConnected("/1/courts");
+    await waitFor(() => expect(bandMarked()).toBe("71,000PNKQueued"));
+    const bandMark = within(band()).getByText("Queued").parentElement as HTMLElement;
+    // The band's face draws its figure in a span: everything from it to the mark is a span, and nothing in it a div.
+    const face = bandMark.closest("span.text-xl");
+    expect(face).not.toBeNull();
+    expect(face?.querySelector("div")).toBeNull();
+    expect(bandMark.tagName).toBe("SPAN");
+    // The card's figure and mark: the same span, with the same classes.
+    const listing = await cardOf("Token Listing");
+    await waitFor(() => expect(listing.figure.textContent).toBe("66,719PNKQueued"));
+    const cardMark = within(listing.figure).getByText("Queued").parentElement as HTMLElement;
+    expect(cardMark.tagName).toBe("SPAN");
+    expect(listing.figure.querySelector("div")).toBeNull();
+    expect(cardMark.className).toBe(bandMark.className);
+    expect(cardMark.className.split(" ").sort()).toEqual(["flex", "flex-wrap", "gap-2", "items-center"]);
   });
 });

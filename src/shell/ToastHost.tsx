@@ -3,7 +3,7 @@ import { stakeTokenId } from "../core/index.ts";
 import { stakeLabel, stakeResultWords, useSendToasts, type SendEntry, type StakeTone } from "../data/index.ts";
 import {
   createToastStore,
-  formatAmountUpTo,
+  formatExactAmount,
   SectionBoundary,
   shortenAddress,
   ToastStack,
@@ -26,8 +26,7 @@ const VARIANT: Record<StakeTone, Toast["variant"]> = {
 };
 
 /** A stake amount as the page shows amounts: grouped in the browser's locale, every digit, with its token. */
-const stakeAmount = (entry: SendEntry) => (value: bigint) =>
-  `${formatAmountUpTo(value, 18)} ${stakeTokenId(entry.chainId)}`;
+const stakeAmount = (entry: SendEntry) => (value: bigint) => formatExactAmount(value, stakeTokenId(entry.chainId));
 
 /**
  * The app's toasts: one store for the document's frame, shown at the foot of the screen. A send's result whose surface

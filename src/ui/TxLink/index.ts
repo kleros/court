@@ -1,2 +1,2 @@
-export { TxLink } from "./TxLink";
+export { isTxHash, TxLink } from "./TxLink";
 export type { TxLinkProps } from "./TxLink";

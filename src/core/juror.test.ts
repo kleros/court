@@ -2,8 +2,10 @@
 import { zeroAddress } from "viem";
 import { describe, expect, it } from "vitest";
 import {
+  readCourtCardStake,
   readCourtStake,
   readJuror,
+  readJurorCourts,
   readMaxStakePaths,
   readPnkBalance,
   readSideChainTokenStats,
@@ -69,6 +71,84 @@ describe("readJuror", () => {
   });
 });
 
+describe("readJurorCourts", () => {
+  /**
+   * ExtraViews.getJuror (`slots`: court + 1, 0 = empty), KlerosLiquid.getJuror (`applied`: ids as stored) and
+   * KlerosLiquid.jurors, without the one named `left`.
+   */
+  const answers = (slots: readonly Word[], applied: readonly Word[], left?: string): Answer[] =>
+    Object.entries({
+      views: getJurorAnswer(
+        1,
+        juror,
+        slots,
+        9000n * E18,
+        600n * E18,
+        slots.map(() => 0),
+      ),
+      applied: {
+        chainId: 1,
+        to: addresses[1].klerosLiquid,
+        data: calldata("getJuror(address)", juror),
+        result: words(0x20, applied.length, ...applied),
+      },
+      totals: {
+        chainId: 1,
+        to: addresses[1].klerosLiquid,
+        data: calldata("jurors(address)", juror),
+        result: words(7000n * E18, 600n * E18),
+      },
+    })
+      .filter(([name]) => name !== left)
+      .map(([, answer]) => answer);
+
+  it("reads both court lists and both totals in one aggregate3 call, so at one block", async () => {
+    const { config, calls } = fixtureConfig(answers([4, 0, 0, 0], [3]));
+    expect(await readJurorCourts(config, 1, juror)).toEqual({
+      courtIds: [3n],
+      stakedTokens: 9000n * E18,
+      appliedStakedTokens: 7000n * E18,
+      lockedTokens: 600n * E18,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.inner?.map((call) => [call.to.toLowerCase(), call.data])).toEqual([
+      [addresses[1].klerosLiquidExtraViews.toLowerCase(), calldata("getJuror(address)", juror)],
+      [addresses[1].klerosLiquid.toLowerCase(), calldata("getJuror(address)", juror)],
+      [addresses[1].klerosLiquid.toLowerCase(), calldata("jurors(address)", juror)],
+    ]);
+  });
+
+  it("lists ExtraViews' courts as readJuror does, then the applied courts not among them in slot order, each once", async () => {
+    // A court whose exit is queued (5) is only in the applied list; 3 is in both.
+    const { config } = fixtureConfig(answers([4, 0, 2, 4], [5, 3, 7]));
+    expect((await readJurorCourts(config, 1, juror)).courtIds).toEqual([3n, 1n, 5n, 7n]);
+  });
+
+  it.each([
+    ["only in ExtraViews' slots, as 1", [1, 0, 0, 0], [], [0n]],
+    ["only in the applied list, as 0", [0, 0, 0, 0], [0], [0n]],
+    ["in both lists", [1, 0, 0, 0], [0], [0n]],
+    ["in the applied list after another court", [3, 0, 0, 0], [2, 0], [2n, 0n]],
+  ] as const)("keeps the General Court, listed once: %s", async (_name, slots, applied, courtIds) => {
+    const { config } = fixtureConfig(answers(slots, applied));
+    expect((await readJurorCourts(config, 1, juror)).courtIds).toEqual(courtIds);
+  });
+
+  it.each([
+    ["both lists empty", [0, 0, 0, 0], [], []],
+    ["a court only in the applied list", [0, 0, 0, 0], [5], [5n]],
+    ["a court only in ExtraViews' list", [6, 0, 0, 0], [], [5n]],
+  ] as const)("lists no court only when both lists are empty: %s", async (_name, slots, applied, courtIds) => {
+    const { config } = fixtureConfig(answers(slots, applied));
+    expect((await readJurorCourts(config, 1, juror)).courtIds).toEqual(courtIds);
+  });
+
+  it.each(["views", "applied", "totals"])("fails the whole read when its %s call fails", async (left) => {
+    const { config } = fixtureConfig(answers([4, 0, 0, 0], [3], left));
+    await expect(readJurorCourts(config, 1, juror)).rejects.toThrow();
+  });
+});
+
 describe("readCourtStake", () => {
   it("calls KlerosLiquidExtraViews.stakeOf(account, court)", async () => {
     const { config } = fixtureConfig([
@@ -81,6 +161,47 @@ describe("readCourtStake", () => {
     ]);
     expect(await readCourtStake(config, 1, juror, 5n)).toBe(1234n * E18);
   });
+});
+
+describe("readCourtCardStake", () => {
+  /** ExtraViews.stakeOf, KlerosLiquid.stakeOf and phase() for court 5, by name, without the one named `left`. */
+  const answers = (phase: number, left?: string): Answer[] =>
+    Object.entries({
+      view: {
+        chainId: 1,
+        to: addresses[1].klerosLiquidExtraViews,
+        data: calldata("stakeOf(address,uint96)", juror, 5),
+        result: words(80_000n * E18),
+      },
+      applied: {
+        chainId: 1,
+        to: addresses[1].klerosLiquid,
+        data: calldata("stakeOf(address,uint96)", juror, 5),
+        result: words(0),
+      },
+      phase: { chainId: 1, to: addresses[1].klerosLiquid, data: calldata("phase()"), result: words(phase) },
+    })
+      .filter(([name]) => name !== left)
+      .map(([, answer]) => answer);
+
+  it("reads the shown stake, the applied stake and the phase in one aggregate3 call, so at one block", async () => {
+    const { config, calls } = fixtureConfig(answers(1));
+    expect(await readCourtCardStake(config, 1, juror, 5n)).toEqual({ view: 80_000n * E18, applied: 0n, phase: 1 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.inner?.map((call) => [call.to.toLowerCase(), call.data])).toEqual([
+      [addresses[1].klerosLiquidExtraViews.toLowerCase(), calldata("stakeOf(address,uint96)", juror, 5)],
+      [addresses[1].klerosLiquid.toLowerCase(), calldata("stakeOf(address,uint96)", juror, 5)],
+      [addresses[1].klerosLiquid.toLowerCase(), calldata("phase()")],
+    ]);
+  });
+
+  it.each(["view", "applied", "phase"])(
+    "fails the whole read, never giving a 0, when its %s call fails",
+    async (left) => {
+      const { config } = fixtureConfig(answers(0, left));
+      await expect(readCourtCardStake(config, 1, juror, 5n)).rejects.toThrow();
+    },
+  );
 });
 
 describe("readMaxStakePaths", () => {

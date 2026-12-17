@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { chainName } from "../../core/index.ts";
 import { JUROR } from "../../core/testing/staking-fixture.ts";
 import type { SendEntry, SendResult, StakeResultCode } from "./outcomes.ts";
-import { stakeLabel, stakeResultWords, type StakeTone } from "./stakeWords.ts";
+import { BASE_CHANGED, stakeLabel, stakeResultWords, type StakeTone } from "./stakeWords.ts";
 
 const FORMAT = { amount: (value: bigint) => `${String(value)} PNK`, account: (account: string) => `short(${account})` };
 
@@ -51,48 +52,93 @@ const LOOKS: Record<StakeResultCode, { readonly tone: StakeTone; readonly transa
 };
 
 describe("stakeResultWords", () => {
-  it("gives every code one text, its tone, and the hash line only for a result about a transaction", () => {
-    const texts = new Set<string>();
+  it("gives every code its tone and the hash line only for a result about a transaction, and shares words only within a group of codes", () => {
+    // Codes that end in the same state and the same next step share one text.
+    const GROUPS: readonly (readonly StakeResultCode[])[] = [
+      ["unknown", "pending-nohash", "failed"],
+      ["timeout-read", "read-failed"],
+      ["blocked", "changed"],
+    ];
+    const texts = new Map<string, StakeResultCode[]>();
     for (const [code, look] of Object.entries(LOOKS) as [StakeResultCode, (typeof LOOKS)[StakeResultCode]][]) {
       const words = stakeResultWords(entry(), result(code), "origin", FORMAT);
       expect({ tone: words.tone, transaction: words.transaction }, code).toEqual(look);
       expect(words.text, code).not.toBe("");
-      texts.add(words.text);
+      texts.set(words.text, [...(texts.get(words.text) ?? []), code]);
     }
-    expect(texts.size).toBe(Object.keys(LOOKS).length);
+    const shared = [...texts.values()].filter((codes) => codes.length > 1);
+    expect(shared).toEqual(GROUPS);
   });
 
-  it("states the stake set, for the current account and for another one, and leaving a court at 0", () => {
+  it("words the shared results as the text set has them: queued, failed, could not tell, not sent, still processing", () => {
+    const words = (code: StakeResultCode) => stakeResultWords(entry(), result(code), "origin", FORMAT).text;
+    expect(words("queued")).toBe(
+      "Request queued. Staking was paused, so it applies when the queue runs, if it is still valid then.",
+    );
+    expect(words("reverted")).toBe("The transaction failed. It did not change your stake. You can try again.");
+    expect(words("failed")).toBe(
+      "The app could not tell whether your stake changed. Check your wallet's activity, then your stake in this court, before you change it again.",
+    );
+    expect(words("read-failed")).toBe(
+      "The app could not finish its checks before sending, so nothing was sent. You can try again.",
+    );
+    expect(words("in-flight")).toBe(
+      "Your last request is still being processed. You can send another once it finishes.",
+    );
+  });
+
+  it("states a stake set in the same words for any value and either account", () => {
     const words = (fields: Partial<SendEntry>, otherAccount: boolean) =>
       stakeResultWords(entry(fields), result("applied", { otherAccount }), "toast", FORMAT).text;
-    expect(words({}, false)).toBe("Stake set. Your stake in General Court is now 1500 PNK.");
-    expect(words({}, true)).toBe("Stake set: 1500 PNK in General Court.");
-    expect(words({ value: 0n }, false)).toBe("You left General Court. Your stake there is now 0 PNK.");
-    expect(words({ value: 0n }, true)).toBe("Left General Court: the stake there is now 0 PNK.");
+    expect(words({}, false)).toBe("Stake set. The stake in General Court is now 1500 PNK.");
+    expect(words({}, true)).toBe("Stake set. The stake in General Court is now 1500 PNK.");
+    expect(words({ value: 0n }, false)).toBe("Stake set. The stake in General Court is now 0 PNK.");
+    expect(words({ value: 0n }, true)).toBe("Stake set. The stake in General Court is now 0 PNK.");
   });
 
   it("names the press control: Stake in the stake window, Yes in Unstake All's confirm", () => {
     const words = (base: bigint | undefined) =>
-      stakeResultWords(entry({ base }), result("timeout-read"), "origin", FORMAT).text;
-    expect(words(500n)).toBe("Your wallet did not answer for 5 minutes, so nothing was sent. Press Stake again.");
-    expect(words(undefined)).toBe("Your wallet did not answer for 5 minutes, so nothing was sent. Press Yes again.");
+      stakeResultWords(entry({ base }), result("wrong-chain"), "origin", FORMAT).text;
+    expect(words(500n)).toMatch(/, then press Stake again\.$/);
+    expect(words(undefined)).toMatch(/, then press Yes again\.$/);
   });
 
-  it("points to the details below only on the surface that shows them, never in a toast", () => {
-    expect(stakeResultWords(entry(), result("changed"), "origin", FORMAT).text).toBe(
-      "Something changed since you opened this, so nothing was sent. Check the details below and press Stake again.",
+  it("names the send's account in a toast and asks for no press there, since a toast has no Stake or Yes beside it", () => {
+    expect(stakeResultWords(entry(), result("wrong-account"), "toast", FORMAT).text).toBe(
+      `Your wallet was not on account short(${JUROR}), so nothing was sent.`,
     );
-    expect(stakeResultWords(entry(), result("changed"), "toast", FORMAT).text).toBe(
-      "Something changed since you opened this, so nothing was sent.",
-    );
+  });
+
+  it("names the chain in a wrong-chain toast and asks for no press there", () => {
+    const text = stakeResultWords(entry(), result("wrong-chain"), "toast", FORMAT).text;
+    expect(text).toBe(`Your wallet was not on ${chainName(1)}, so nothing was sent.`);
+    expect(text).not.toMatch(/press/i);
+  });
+
+  it("asks for a review of the window only on the surface that shows it, never in a toast", () => {
+    for (const code of ["blocked", "changed"] as const) {
+      expect(stakeResultWords(entry(), result(code), "origin", FORMAT).text, code).toBe(
+        "Something changed since you opened this, so nothing was sent. Review what the window shows now.",
+      );
+      expect(stakeResultWords(entry(), result(code), "toast", FORMAT).text, code).toBe(
+        "Something changed since you opened this, so nothing was sent.",
+      );
+    }
+  });
+
+  it("words a refusal on a moved stake in a toast as nothing sent, with no amount to check", () => {
+    expect(stakeResultWords(entry(), result("base-changed"), "origin", FORMAT).text).toBe(BASE_CHANGED);
+    const toast = stakeResultWords(entry(), result("base-changed"), "toast", FORMAT).text;
+    expect(toast).toBe("Something changed since you opened this, so nothing was sent.");
+    expect(toast).not.toMatch(/Check the amount|Review/);
   });
 
   it("asks for the send's account and chain by name when the wallet is on another one", () => {
     expect(stakeResultWords(entry(), result("wrong-account"), "origin", FORMAT).text).toBe(
-      `Your wallet is on another account, so nothing was sent. Switch back to short(${JUROR}) and press Stake again.`,
+      `Your wallet was not on account short(${JUROR}), so nothing was sent. Switch it to account short(${JUROR}), then press Stake again.`,
     );
-    expect(stakeResultWords(entry(), result("wrong-chain"), "origin", FORMAT).text).toMatch(
-      /^Your wallet is on another network, so nothing was sent\. Switch it to .+, then press Stake again\.$/,
+    expect(stakeResultWords(entry(), result("wrong-chain"), "origin", FORMAT).text).toBe(
+      `Your wallet was not on ${chainName(1)}, so nothing was sent. Switch it to ${chainName(1)}, then press Stake again.`,
     );
   });
 });

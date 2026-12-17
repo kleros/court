@@ -1,3 +1,4 @@
+import { WrongAccountError } from "../../core/index.ts";
 import type { CoreWallet, OpenRequest, SettledRequest } from "../../wallet/index.ts";
 import { deferred } from "../deferred.ts";
 
@@ -61,7 +62,7 @@ export function coreWalletDouble(account: string, answers: CoreWalletAnswers = {
     sendTransaction(request) {
       log.push("sendTransaction");
       if (request.account.toLowerCase() !== shown.toLowerCase())
-        return Promise.reject(new Error("The wallet does not show the account this transaction is for."));
+        return Promise.reject(new WrongAccountError("The wallet does not show the account this transaction is for."));
       return marked("transaction", request.chainId, request.account, () =>
         answers.send ? answers.send(request) : Promise.reject(new Error("no transaction answer")),
       );

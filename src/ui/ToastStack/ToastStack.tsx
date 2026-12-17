@@ -1,7 +1,8 @@
 import { PushMessage } from "@kleros/ui-components-library";
 import { cn } from "@kleros/ui-components-library/kit";
 import { useEffect, useRef } from "react";
-import { TxLink } from "../TxLink/index.ts";
+import { TransactionLine } from "../TransactionLine/index.ts";
+import { isTxHash } from "../TxLink/index.ts";
 import type { Toast } from "./toastStore.ts";
 
 export interface ToastStackProps {
@@ -22,6 +23,9 @@ const CLOSE = "Close";
  */
 function MessageToast({ toast, onClose }: { readonly toast: Toast; readonly onClose: (key: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The store takes any string as a hash; the line and its padding show only for a real one, so no empty line shows.
+  const transaction =
+    toast.transaction !== undefined && isTxHash(toast.transaction.hash) ? toast.transaction : undefined;
   // The library's close button takes no props of its own: it is named after each render.
   useEffect(() => {
     ref.current?.querySelector(":scope > div > button")?.setAttribute("aria-label", CLOSE);
@@ -41,17 +45,16 @@ function MessageToast({ toast, onClose }: { readonly toast: Toast; readonly onCl
         className={cn(
           "h-auto max-w-full bg-transparent pr-12",
           "[&>button]:top-3 [&>button]:right-3 [&>button]:size-6 [&>button]:items-center [&>button]:justify-center",
-          toast.transaction !== undefined && "pb-1",
+          transaction !== undefined && "pb-1",
         )}
       />
-      {toast.transaction === undefined ? null : (
+      {transaction === undefined ? null : (
         <p className="text-klerosUIComponentsWhiteBackground flex gap-4 pr-12 pb-4 pl-6 text-sm">
           <span aria-hidden="true" className="w-8 shrink-0" />
           <span>
-            Transaction{" "}
-            <TxLink
-              chainId={toast.transaction.chainId}
-              hash={toast.transaction.hash}
+            <TransactionLine
+              chainId={transaction.chainId}
+              hash={transaction.hash}
               className="text-klerosUIComponentsWhiteBackground"
             />
           </span>

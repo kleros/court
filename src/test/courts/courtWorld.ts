@@ -1,6 +1,6 @@
 import { parseEther } from "viem";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { CourtParams, GnosisTokens, Juror, PolicyLoad } from "../../core/index.ts";
+import type { CourtParams, GnosisTokens, JurorCourts, PolicyLoad } from "../../core/index.ts";
 import { createQueryClient, type QueryClient } from "../../data/index.ts";
 import { queryKey } from "../../data/queryKeys.ts";
 import { renderRouting, settle } from "../routing/renderRouting.tsx";
@@ -32,10 +32,14 @@ interface WorldCourt {
 
 interface WorldChain {
   readonly courts: Map<bigint, WorldCourt>;
-  /** By lowercased account. */
-  readonly jurors: Map<string, Juror>;
-  /** By `<lowercased account> <court id>`. */
+  /** The Courts page's juror read (its court list as the read gives it), by lowercased account. */
+  readonly jurors: Map<string, JurorCourts>;
+  /** ExtraViews' stake (queued requests included) by `<lowercased account> <court id>`. */
   readonly stakes: Map<string, bigint>;
+  /** KlerosLiquid's applied stake by the same key, where it is not the one in `stakes`. */
+  readonly applied: Map<string, bigint>;
+  /** KlerosLiquid.phase(): 0 staking, 1 generating, 2 drawing. */
+  phase: number;
   readonly pnk: Map<string, bigint>;
   readonly native: Map<string, bigint>;
   /** The Stake press's token read on Gnosis, by lowercased account. */
@@ -92,12 +96,19 @@ function answer<T>(value: T | undefined): Promise<T> {
 /** Answers every mock from `world()`, read at each call, so a test may change the world between reads. */
 export function installCourtWorld(mocks: CourtReadMocks, world: () => CourtWorld): void {
   const chain = (chainId: number) => world().chains[chainId];
-  mocks.readJuror.mockImplementation((_config, chainId, account) =>
+  mocks.readJurorCourts.mockImplementation((_config, chainId, account) =>
     answer(chain(chainId)?.jurors.get(account.toLowerCase())),
   );
-  mocks.readCourtStake.mockImplementation((_config, chainId, account, courtId) =>
-    answer(chain(chainId)?.stakes.get(`${account.toLowerCase()} ${courtId.toString()}`)),
-  );
+  mocks.readCourtCardStake.mockImplementation((_config, chainId, account, courtId) => {
+    const at = chain(chainId);
+    const key = `${account.toLowerCase()} ${courtId.toString()}`;
+    const view = at?.stakes.get(key);
+    return answer(
+      at === undefined || view === undefined
+        ? undefined
+        : { view, applied: at.applied.get(key) ?? view, phase: at.phase },
+    );
+  });
   mocks.readCourtParams.mockImplementation((_config, chainId, courtId) =>
     answer(chain(chainId)?.courts.get(courtId)?.params),
   );
@@ -151,12 +162,22 @@ function standardWorld(): CourtWorld {
       ],
     ]),
     jurors: new Map([
-      [ME, { courtIds: [3n, 2n], stakedTokens: amount("205356.123456789012345678"), lockedTokens: amount("4000.7") }],
+      [
+        ME,
+        {
+          courtIds: [3n, 2n],
+          stakedTokens: amount("205356.123456789123456789"),
+          appliedStakedTokens: amount("205356.123456789123456789"),
+          lockedTokens: amount("4000.7"),
+        },
+      ],
     ]),
     stakes: new Map([
       [`${ME} 3`, amount("66719.9")],
       [`${ME} 2`, amount("71000")],
     ]),
+    applied: new Map(),
+    phase: 0,
     pnk: new Map([[ME, amount("287936.99")]]),
     native: new Map([[ME, amount("1.23455")]]),
   };
@@ -165,11 +186,15 @@ function standardWorld(): CourtWorld {
       [0n, { children: [1n], uri: policyUri("g0"), params: params({ feeForJuror: amount("0.005") }) }],
       [1n, { children: [], uri: policyUri("g1"), params: params({ feeForJuror: amount("0.0049") }) }],
     ]),
-    jurors: new Map([[ME, { courtIds: [1n, 0n], stakedTokens: amount("1500"), lockedTokens: 0n }]]),
+    jurors: new Map([
+      [ME, { courtIds: [1n, 0n], stakedTokens: amount("1500"), appliedStakedTokens: amount("1500"), lockedTokens: 0n }],
+    ]),
     stakes: new Map([
       [`${ME} 1`, amount("1000")],
       [`${ME} 0`, amount("500")],
     ]),
+    applied: new Map(),
+    phase: 0,
     pnk: new Map([[ME, amount("1000")]]),
     native: new Map([[ME, amount("1.23455")]]),
     tokens: new Map([[ME, { xPNK: 0n, stPNK: amount("1000") }]]),

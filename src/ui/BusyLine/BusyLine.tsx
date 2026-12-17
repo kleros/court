@@ -1,7 +1,7 @@
 import { cn, Spinner } from "@kleros/ui-components-library/kit";
 
 export interface BusyLineProps {
-  /** What is happening ("Updating the figures..."), shown and announced once. */
+  /** What is happening ("Checking the latest figures..."), shown and announced once. */
   text: string;
   /** Extra classes, merged last. */
   className?: string;

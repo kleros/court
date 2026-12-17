@@ -6,7 +6,7 @@ import type { CourtChainId } from "./chains.ts";
  * they take is core/staking-read.ts's readStaking; sending setStake is core/staking-send.ts. KlerosLiquid.sol:n cites
  * the verified contract source, and xKlerosLiquid.sol (Gnosis) has the same code at :1860-1902.
  *
- * checkStake decides what the stake form may send (H6, D-26, D-42):
+ * checkStake decides what the stake form may send:
  * - Staking phase (phase() == 0): KlerosLiquid's _setStake runs now on the applied state, and checkStake blocks
  *   exactly what it refuses, in its order (KlerosLiquid.sol:860-877): the court exists; the new stake is 0 or at least
  *   the court's minStake; the cap: the new stake is 0, or the applied stake in this court (KlerosLiquid.stakeOf) is
@@ -15,7 +15,7 @@ import type { CourtChainId } from "./chains.ts";
  *   Nothing else blocks.
  * - Generating and drawing phases: the contract queues every request for an existing court (KlerosLiquid.sol:864) and
  *   decides when the queue is executed, in queue order. checkStake blocks a court that does not exist and the form's
- *   two rules: rule 1, the new stake is 0 (D-42) or at least minStake; rule 2, the change from the shown stake is at
+ *   two rules: rule 1, the new stake is 0 or at least minStake; rule 2, the change from the shown stake is at
  *   most the available amount (wallet balance − ExtraViews stakedTokens), flipped when that is negative, and a new
  *   stake of 0 always passes. The cap never blocks here: the execution is simulated instead (this account's pending
  *   queued set-stakes in order, then this request, each with _setStake's rules, the current balance and minStakes)
@@ -45,10 +45,10 @@ export interface StakingCourt {
   /** KlerosLiquid.courts(court).minStake. */
   readonly minStake: bigint;
   /** KlerosLiquid.stakeOf(account, court): the applied stake of this court's own stake path (what the contract
-   * checks). */
+   * checks); the base of a typed change while staking is open (baseStake). */
   readonly applied: bigint;
-  /** ExtraViews.stakeOf(account, court): queued set-stakes included; the court stake shown and the base for a change
-   * (C5). */
+  /** ExtraViews.stakeOf(account, court): queued set-stakes included; the court card's figure, and the base of a typed
+   * change while staking is paused (baseStake). */
   readonly view: bigint;
 }
 
@@ -87,31 +87,61 @@ export interface StakingRead {
   readonly queue: StakingQueue;
 }
 
-/** Wallet balance minus the total staked as read (ExtraViews' total, queued stakes included). Negative when the
- * balance fell below the total stake; it is shown negative, as in the previous app. */
+/** Wallet balance minus a total stake: the applied one (jurors().stakedTokens) or the queue-inclusive one (ExtraViews'
+ * total), as the caller counts. Negative when the balance fell below that total; it is shown negative. */
 export function availableToStake(balance: bigint, stakedTokens: bigint): bigint {
   return balance - stakedTokens;
 }
 
-/** Rule 1 with D-42: the resulting court stake is 0 (leave the court) or at least the court's minStake. Equal
- * passes. */
+/**
+ * The court stake a typed change counts from: the stake window shows it, adds the change to it and sends the sum.
+ * While staking is open it is the applied stake (KlerosLiquid.stakeOf), because setStake applies at once to it and a
+ * queued request runs only when someone calls executeDelayedSetStakes, which passPhase does not wait for
+ * (KlerosLiquid.sol:390-405, :457, :859-899). While staking is paused it is the queue-inclusive stake (ExtraViews),
+ * because the request is queued after the juror's own queued requests. Undefined when the read has no figures for the
+ * court.
+ */
+export function baseStake(read: StakingRead, court: bigint): bigint | undefined {
+  const entry = read.courts.find((candidate) => candidate.court === court);
+  if (entry === undefined) return undefined;
+  return read.phase === STAKING_PHASE ? entry.applied : entry.view;
+}
+
+/** The juror's total stake that baseStake's stakes count in: jurors().stakedTokens while staking is open, ExtraViews'
+ * total while it is paused. */
+export const baseTotal = (read: StakingRead): bigint =>
+  (read.phase === STAKING_PHASE ? read.applied : read.view).stakedTokens;
+
+/** Rule 1: the resulting court stake is 0 (leave the court) or at least the court's minStake. Equal passes. */
 export function meetsMinStake(newCourtStake: bigint, minStake: bigint): boolean {
   return newCourtStake === 0n || newCourtStake >= minStake;
 }
 
 /**
  * Rule 2: with available ≥ 0 the change must be ≤ available; with available < 0 the check flips to change ≥ available,
- * so any increase passes (COURTS-Q4).
+ * so any increase passes.
  */
 export function withinAvailable(change: bigint, available: bigint): boolean {
   return available >= 0n ? change <= available : change >= available;
 }
 
 /**
- * D-26's condition over a court list: true when the list already has `maxStakePaths` courts and a non-zero stake is
- * asked for a court not in it. KlerosLiquid's own cap (`_stake == 0 || currentStake > 0 || juror.subcourtIDs.length <
- * MAX_STAKE_PATHS`) is KlerosLiquid.sol:874 (xKlerosLiquid.sol:1875); it counts the applied list and exempts a court by
- * its applied stake, which checkStake evaluates as written.
+ * Whether Unstake All would change nothing: neither the court's applied stake now (KlerosLiquid.stakeOf, `applied`)
+ * nor its stake once the queue has run (ExtraViews.stakeOf, `view`). setStake(court, 0) passes every check, now or when
+ * the queue runs it, so it is never dropped (KlerosLiquid.sol:869-878). While staking is open it applies now, before
+ * the queue, so it changes nothing only when the applied stake is 0: then it changes no state and only costs gas
+ * (KlerosLiquid.sol:859-899). While staking is paused it is queued after the juror's queued requests and changes no
+ * applied stake now, so it changes nothing only when the stake after the queue is already 0.
+ */
+export function unstakeChangesNothing(phase: number, applied: bigint, view: bigint): boolean {
+  return phase === STAKING_PHASE ? applied === 0n : view === 0n;
+}
+
+/**
+ * The cap on a juror's courts, over a court list: true when the list already has `maxStakePaths` courts and a non-zero
+ * stake is asked for a court not in it. KlerosLiquid's own cap (`_stake == 0 || currentStake > 0 ||
+ * juror.subcourtIDs.length < MAX_STAKE_PATHS`) is KlerosLiquid.sol:874 (xKlerosLiquid.sol:1875); it counts the applied
+ * list and exempts a court by its applied stake, which checkStake evaluates as written.
  */
 export function stakePathCapReached(
   jurorCourtIds: readonly bigint[],
@@ -137,10 +167,10 @@ export type StakePrediction = "applies" | "dropped-by-min" | "dropped-by-cap" | 
 
 export type StakeWarning =
   /** A pending queued set-stake for this court (the last one, `index`) runs after this request and leaves the court at
-   * `finalStake` instead of the value sent (S4); with a value of 0 on a court whose only stake is still queued, the
+   * `finalStake` instead of the value sent; with a value of 0 on a court whose only stake is still queued, the
    * request changes nothing now and the queued stake applies later. */
   | { readonly kind: "overwritten-by-queued"; readonly index: bigint; readonly finalStake: bigint }
-  /** A pending queued set-stake that the simulated execution drops (S2); `becauseOfThis` when it applies without this
+  /** A pending queued set-stake that the simulated execution drops; `becauseOfThis` when it applies without this
    * request. */
   | {
       readonly kind: "queued-dropped";
@@ -384,10 +414,10 @@ export function parsePnkAmount(text: unknown): AmountResult {
 }
 
 /**
- * The new absolute court stake from the shown stake (`base` = the court's ExtraViews stake, C5; a stake is 0 to
- * MAX_STAKE) and a typed change (negative unstakes), exact to the wei. Leaving the court is the value 0 itself
- * (checkStake(read, court, 0n)), which a typed change reaches only when it is exactly minus the base. A change above
- * MAX_STAKE is "too-large" and one below −MAX_STAKE is "negative-stake", as base + change is for every base.
+ * The new absolute court stake from the shown stake (`base` = baseStake; a stake is 0 to MAX_STAKE) and a typed change
+ * (negative unstakes), exact to the wei. Leaving the court is the value 0 itself (checkStake(read, court, 0n)), which a
+ * typed change reaches only when it is exactly minus the base. A change above MAX_STAKE is "too-large" and one below
+ * −MAX_STAKE is "negative-stake", as base + change is for every base.
  */
 export function newStakeFrom(base: bigint, deltaText: unknown): AmountResult {
   if (typeof base !== "bigint" || base < 0n || base > MAX_STAKE) return { ok: false, error: "invalid-amount" };

@@ -2,6 +2,7 @@ import { Inline } from "@kleros/ui-components-library/kit";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { isBusy } from "../../test/ui/loadingButtons.ts";
 import { FailedFigure, type FailedFigureProps } from "./FailedFigure.tsx";
 
 function draw(onRetry = vi.fn(), title: FailedFigureProps["title"] = "PNK balance not loaded") {
@@ -96,6 +97,27 @@ describe("a failed figure", () => {
     const user = userEvent.setup();
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Retry PNK balance" }));
+    await user.keyboard("{Enter}");
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Retry busy and still pressable while its read runs", async () => {
+    const onRetry = vi.fn();
+    render(
+      <FailedFigure
+        text="PNK not loaded"
+        title="PNK balance not loaded"
+        retryLabel="Retry PNK balance"
+        onRetry={onRetry}
+        retrying
+      />,
+    );
+    const retry = screen.getByRole("button", { name: "Retry PNK balance" });
+    expect(isBusy(retry)).toBe(true);
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    const user = userEvent.setup();
+    await user.tab();
+    expect(document.activeElement).toBe(retry);
     await user.keyboard("{Enter}");
     expect(onRetry).toHaveBeenCalledTimes(1);
   });

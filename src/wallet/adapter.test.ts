@@ -3,6 +3,7 @@ import { getAccount, reconnect } from "wagmi/actions";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAtlasSession, signInToAtlas } from "../core/atlas.ts";
 import { ATLAS_CONFIG, scriptedAtlas } from "../core/testing/atlas-fixture.ts";
+import { WrongAccountError } from "../core/staking-send.ts";
 import { callWallet, createVoteSession } from "../core/vote.ts";
 import { rejection } from "../core/testing/vote-fixture.ts";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
@@ -136,9 +137,9 @@ describe("a transaction", () => {
     const core = createCoreWallet(wallet.config);
     wallet.changeAccount([OTHER_ACCOUNT, TEST_ACCOUNT]);
     const asked = wallet.requests.length;
-    await expect(core.sendTransaction(transaction())).rejects.toThrow(
-      "The wallet does not show the account this transaction is for.",
-    );
+    const refusal = core.sendTransaction(transaction());
+    await expect(refusal).rejects.toThrow("The wallet does not show the account this transaction is for.");
+    await expect(refusal).rejects.toBeInstanceOf(WrongAccountError);
     expect(wallet.requests).toHaveLength(asked);
   });
 

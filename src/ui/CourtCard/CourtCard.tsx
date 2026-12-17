@@ -39,7 +39,7 @@ export function CourtCard({ name, nameNote, details, figures, actions, className
     >
       <FacetTab variant="court" icon={<StrokeIcon name="scales" />} />
       {/* On a phone its parts sit in the card's own rows, under the tab; from 640 px beside it. */}
-      <div className="max-sm:contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2 sm:self-center sm:py-4 sm:pr-6 xl:min-h-22 xl:flex-nowrap xl:py-0">
+      <div className="max-sm:contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2 sm:self-center sm:py-4 sm:pr-6 xl:min-h-22 xl:flex-nowrap">
         <div className="min-w-0 flex-1 max-sm:self-center max-sm:pt-2 max-sm:pr-4 max-sm:pl-2">
           <QueryState
             isLoading={name === undefined}
