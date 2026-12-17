@@ -60,6 +60,19 @@ export const REALITY_PROXIES = {
     localizedLang: "es",
     questionOverride: null,
   },
+  // BSC Testnet-Sepolia Foreign Proxy (dynamic script QmakfDSvTqvAfrUsMQ3NMcAcUQvphASUjrb6F9TCTfDu77)
+  "11155111:0x9f58f9bf79f6e82c0737f69a7f0f2ee7e5d788a0": {
+    proxy: "0x9f58f9bf79f6e82c0737f69a7f0f2ee7e5d788a0",
+    kind: "cross-chain",
+    realityChainId: 97,
+    reality: "0x16e0a06b00020764f3f50bd2e03d73da0253a6ea",
+    proxyDeployBlock: 12330783,
+    realityDeployBlock: 25029439,
+    hasArbitrationCreatedBlock: true,
+    answeredTooSoon: true,
+    localizedLang: null,
+    questionOverride: "title-description",
+  },
   // RealitioArbitratorProxy (RealitioERC20, hardcoded) (dynamic script Qmd4urnZbkk4X9eDk4yYZyqx6ZJJAAkE4TRjiCorVEqq8z)
   "1:0x126697b552b83f08c7ebebae8d13eae2871e4e1e": {
     proxy: "0x126697b552b83f08c7ebebae8d13eae2871e4e1e",

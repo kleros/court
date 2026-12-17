@@ -9,7 +9,7 @@
 // REALITY_PROXIES.
 
 // Arbitrator chain ID => last block covered by KNOWN_DISPUTE_QUESTIONS.
-export const REGISTRY_SNAPSHOT_BLOCKS = { 1: 26091494, 100: 48519269 };
+export const REGISTRY_SNAPSHOT_BLOCKS = { 1: 26644149, 100: 49821639, 11155111: 12350650 };
 
 export const KNOWN_DISPUTE_QUESTIONS = {
   "1:0x126697b552b83f08c7ebebae8d13eae2871e4e1e:156": {
@@ -147,6 +147,11 @@ export const KNOWN_DISPUTE_QUESTIONS = {
     questionBlock: 26086996,
     templateId: 20,
   },
+  "1:0xf72cfd1b34a91a64f9a98537fe63fbab7530adca:1687": {
+    questionId: "0x682aacd3f33c6f1df6b92121b3ec68deed63d15c825c5b57a5ce483504e9e1cb",
+    questionBlock: 26528072,
+    templateId: 22,
+  },
   "1:0xfe0eb5fc686f929eb26d541d75bb59f816c0aa68:1652": {
     questionId: "0x705b9fb6ac4e57f9830e046ff52f263e8f5d3194e04595f790ff548422b873fa",
     questionBlock: 36405120,
@@ -231,5 +236,10 @@ export const KNOWN_DISPUTE_QUESTIONS = {
     questionId: "0x36486725e3931091115fc91440394e91625e251c9ac58b0b508e933d47386df9",
     questionBlock: 35836888,
     templateId: 76,
+  },
+  "11155111:0x9f58f9bf79f6e82c0737f69a7f0f2ee7e5d788a0:468": {
+    questionId: "0xb61caeea88f73b8ac137724fa01676c80f2422d66c2c765361a7648f6fdf6308",
+    questionBlock: 148305097,
+    templateId: 0,
   },
 };
