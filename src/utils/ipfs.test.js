@@ -83,6 +83,12 @@ describe("isContentAddressed", () => {
     expect(isContentAddressed("fs:/ipfs/whatever")).toBe(false);
   });
 
+  it("bounds the CID to 200 characters, at any input size", () => {
+    expect(isContentAddressed(`ipfs://b${"a".repeat(199)}`)).toBe(true);
+    expect(isContentAddressed(`ipfs://b${"a".repeat(200)}`)).toBe(false);
+    expect(isContentAddressed(`ipfs://b${"a".repeat(6000000)}`)).toBe(false);
+  });
+
   it("rejects empty or non-string input", () => {
     expect(isContentAddressed("")).toBe(false);
     expect(isContentAddressed(null)).toBe(false);

@@ -175,9 +175,13 @@ MarkdownImage.propTypes = {
 
 const renderers = { image: MarkdownImage, imageReference: MarkdownImage };
 
-const Markdown = (props) => <ReactMarkdown {...props} renderers={{ ...props.renderers, ...renderers }} />;
+const Markdown = (props) =>
+  typeof props.source === "string" ? (
+    <ReactMarkdown {...props} renderers={{ ...props.renderers, ...renderers }} />
+  ) : null;
 
 Markdown.propTypes = {
+  source: PropTypes.string,
   renderers: PropTypes.object,
 };
 
@@ -185,6 +189,8 @@ export default Markdown;
 
 const StyledImage = styled.img`
   max-width: 100%;
+  max-height: 600px;
+  object-fit: contain;
 `;
 
 const StyledNotice = styled.span`
