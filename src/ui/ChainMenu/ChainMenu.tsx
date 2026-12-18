@@ -1,7 +1,6 @@
 import { Spinner, cn } from "@kleros/ui-components-library/kit";
-import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
-import { POPOVER_SURFACE } from "../HeaderPopover/index.ts";
-import { HeaderTrigger } from "../HeaderTrigger/index.ts";
+import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
+import { HEADER_PLATE, HEADER_TRIGGER, POPOVER_SURFACE } from "../HeaderPopover/index.ts";
 import { StrokeIcon } from "../StrokeIcon/index.ts";
 
 export interface ChainMenuItem {
@@ -39,7 +38,17 @@ export function ChainMenu({
   return (
     <MenuTrigger>
       {/* Named by the chain it shows, so the name a user hears or speaks is the text on the plate. */}
-      <HeaderTrigger variant="plate" isBusy={isPending} isDisabled={isDisabled} className={className}>
+      <Button
+        isPending={isPending}
+        isDisabled={isDisabled}
+        className={cn(
+          HEADER_TRIGGER,
+          HEADER_PLATE,
+          isPending && "cursor-progress",
+          isDisabled && !isPending && "cursor-default",
+          className,
+        )}
+      >
         <span aria-hidden="true" className="bg-klerosUIComponentsSuccess size-2 shrink-0 rounded-full" />
         <span className="min-w-0 truncate">{label}</span>
         {isPending ? (
@@ -53,7 +62,7 @@ export function ChainMenu({
             )}
           />
         )}
-      </HeaderTrigger>
+      </Button>
       <Popover
         placement="bottom start"
         offset={4}

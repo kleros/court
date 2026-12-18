@@ -24,7 +24,7 @@ import {
   markdownWorkers,
   nextMarkdownAnswer,
 } from "../test/safe-content/markdownWorker.ts";
-import { LeavingDialog } from "../ui/index.ts";
+import { LeavingDialog } from "../pages/courts/LeavingDialog.tsx";
 import { CreatorLink } from "./CreatorLink.tsx";
 import { fileTypeAnswer } from "./fileTypeCheck.ts";
 import { FORMAT_TIMEOUT_MS } from "./formatQueue.ts";
@@ -96,6 +96,15 @@ describe("SafeMarkdown formatting", () => {
     expect(container.querySelector("em")?.textContent).toBe("em");
     expect(container.querySelectorAll("li")).toHaveLength(2);
     expect(container.querySelector("blockquote")?.textContent).toContain("quote");
+  });
+
+  it("formats an ordered list from its first number and a thematic break, each spaced as a block", async () => {
+    const { container } = await formatted("Before.\n\n3. three\n4. four\n\n---\n\nAfter.");
+    const list = container.querySelector("ol");
+    expect(list?.getAttribute("start")).toBe("3");
+    expect(list?.className).toBe("mt-3 first:mt-0 list-decimal pl-6");
+    expect([...(list?.querySelectorAll("li") ?? [])].map((item) => item.textContent)).toEqual(["three", "four"]);
+    expect(container.querySelector("hr")?.className).toBe("mt-3 first:mt-0 border-klerosUIComponentsStroke");
   });
 
   it("shows raw HTML and comments as text, never as elements", async () => {

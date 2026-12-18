@@ -1,5 +1,5 @@
 import { createAppRoutes, type CasePageProps, type PageProps } from "../../routing/index.ts";
-import { PageHead, ScreenPage } from "../../ui/index.ts";
+import { Page, PageHead, SCREEN_PAGE } from "../../ui/index.ts";
 
 // The app's routes with every page a placeholder that shows its name and chain, for tests of
 // routing itself, so a page's own reads and controls (and the providers they need) are not part of what they check.
@@ -7,9 +7,9 @@ import { PageHead, ScreenPage } from "../../ui/index.ts";
 function placeholder(name: string) {
   return function Placeholder({ chainLabel }: PageProps) {
     return (
-      <ScreenPage>
+      <Page gap={4} className={SCREEN_PAGE}>
         <PageHead title={name} chain={chainLabel} />
-      </ScreenPage>
+      </Page>
     );
   };
 }
@@ -17,7 +17,7 @@ function placeholder(name: string) {
 function CasePlaceholder({ chainLabel, caseId, followedFromLabel }: CasePageProps) {
   const id = caseId.toString();
   return (
-    <ScreenPage>
+    <Page gap={4} className={SCREEN_PAGE}>
       <PageHead title={`Case ${id}`} chain={chainLabel}>
         {followedFromLabel !== undefined && (
           <p>
@@ -25,7 +25,7 @@ function CasePlaceholder({ chainLabel, caseId, followedFromLabel }: CasePageProp
           </p>
         )}
       </PageHead>
-    </ScreenPage>
+    </Page>
   );
 }
 

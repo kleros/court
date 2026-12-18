@@ -1,16 +1,10 @@
 import { createContext, useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { stakeTokenId } from "../core/index.ts";
 import { stakeLabel, stakeResultWords, useSendToasts, type SendEntry, type StakeTone } from "../data/index.ts";
-import {
-  createToastStore,
-  formatExactAmount,
-  SectionBoundary,
-  shortenAddress,
-  ToastStack,
-  type Toast,
-  type ToastStore,
-} from "../ui/index.ts";
+import { formatExactAmount, SectionBoundary, shortenAddress } from "../ui/index.ts";
 import { reportRenderError } from "./sentry.ts";
+import { ToastStack } from "./ToastStack.tsx";
+import { createToastStore, type Toast, type ToastStore } from "./toastStore.ts";
 
 const ToastContext = createContext<ToastStore | null>(null);
 

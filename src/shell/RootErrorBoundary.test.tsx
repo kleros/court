@@ -31,6 +31,7 @@ describe("the root boundary", () => {
       </RootErrorBoundary>,
     );
     expect(screen.getByRole("alert").textContent).toContain("Something went wrong");
+    expect(screen.getByText("Kleros Court stopped working on this page. Reload it to try again.")).toBeTruthy();
     expect(screen.getByRole("img", { name: "Kleros Court" })).toBeTruthy();
     expect(document.body.textContent).not.toContain("SENTINEL");
     expect(reports.render).toHaveBeenCalledTimes(1);

@@ -5,6 +5,7 @@ import { saltStorageKey, storedVoteKey } from "../core/vote-secrets.ts";
 import { deferred } from "../test/deferred.ts";
 import { renderRouting, settle, testStorage, urlOf } from "../test/routing/renderRouting.tsx";
 import { framedRoutes } from "../test/shell/framedRoutes.tsx";
+import { stockRender } from "../test/ui/libraryLook.tsx";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import {
   createConnectedTestWallet,
@@ -14,6 +15,7 @@ import {
   OTHER_ACCOUNT,
   TEST_ACCOUNT,
 } from "../test/wallet/testWallet.ts";
+import { Identicon } from "../ui/index.ts";
 
 const reads = vi.hoisted(() => ({
   native: vi.fn<(chainId: number, account: string) => Promise<bigint>>(),
@@ -104,6 +106,10 @@ describe("the account plate", () => {
     expect(accountPlate().getAttribute("aria-expanded")).toBe("true");
     expect(popover()).not.toBeNull();
     expect(within(popover() as HTMLElement).getByRole("heading", { name: "Account" })).toBeTruthy();
+    const address = [...(popover()?.querySelectorAll("dt") ?? [])].find((term) => term.textContent === "Address");
+    expect(address?.nextElementSibling?.querySelector("svg")?.outerHTML).toBe(
+      stockRender(<Identicon address={TEST_ACCOUNT} />).outerHTML,
+    );
   });
 
   it("reads nothing before the popover opens", async () => {

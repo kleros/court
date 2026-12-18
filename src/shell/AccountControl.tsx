@@ -2,7 +2,6 @@ import { isCourtChainId, stakeTokenId, type CourtChainId } from "../core/index.t
 import { showsFailure, useNativeBalance, usePnkBalance, type SectionData } from "../data/index.ts";
 import { writeFallbackChain, type FrameChains } from "../routing/index.ts";
 import {
-  AccountPanel,
   AccountRow,
   AmountText,
   ConnectButton,
@@ -24,6 +23,7 @@ import {
   type ConnectUnavailable,
   type Wallet,
 } from "../wallet/index.ts";
+import { AccountPanel } from "./AccountPanel.tsx";
 import { reportRenderError } from "./sentry.ts";
 
 /**

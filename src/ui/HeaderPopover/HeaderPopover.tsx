@@ -1,7 +1,6 @@
 import { cn } from "@kleros/ui-components-library/kit";
 import type { ReactNode } from "react";
-import { Dialog, DialogTrigger, Heading, Popover } from "react-aria-components";
-import { HeaderTrigger, type HeaderTriggerProps } from "../HeaderTrigger/index.ts";
+import { Button, Dialog, DialogTrigger, Heading, Popover } from "react-aria-components";
 
 /** The drawn popover widths: 280 px (the account), and `grid`, which spans the page grid below 640 px and is 240 px
  * from there (the menu). */
@@ -25,9 +24,42 @@ export const POPOVER_SURFACE = cn(
   "motion-safe:data-entering:animate-scale-in origin-top",
 );
 
+/**
+ * The ink focus ring of a react-aria control, which marks keyboard focus with `data-focus-visible`. No `outline-none`
+ * beside it: Tailwind's `outline-2` takes its style from `outline-none`, which would hide the ring.
+ */
+export const ARIA_FOCUS_RING = cn(
+  "data-focus-visible:outline-klerosUIComponentsPrimaryText data-focus-visible:outline-2 data-focus-visible:outline-offset-2",
+);
+
+/**
+ * The classes every header trigger starts from. The trigger must be react-aria's Button: these classes and the plate's
+ * key on its state attributes, and the MenuTrigger or DialogTrigger around it wires its press and focus return.
+ */
+export const HEADER_TRIGGER = cn(
+  "text-klerosUIComponentsPrimaryText rounded-base cursor-pointer",
+  ARIA_FOCUS_RING,
+  "ease-ease motion-safe:transition-colors",
+);
+
+export const HEADER_PLATE = cn(
+  "group bg-klerosUIComponentsLightBlue border-klerosUIComponentsStroke flex h-8.5 items-center gap-2 border px-3",
+  "text-sm font-semibold whitespace-nowrap",
+  "data-hovered:border-klerosUIComponentsPrimaryBlue aria-expanded:border-klerosUIComponentsPrimaryBlue",
+);
+
 export interface HeaderPopoverProps {
   /** The trigger's look, name and content. */
-  trigger: Pick<HeaderTriggerProps, "variant" | "label" | "children" | "className">;
+  trigger: {
+    /** A plate or a 40 px icon button. */
+    readonly variant: "plate" | "icon";
+    /** The trigger's accessible name, for a trigger that shows no text; without it the trigger is named by its text. */
+    readonly label?: string;
+    /** What the trigger shows. */
+    readonly children: ReactNode;
+    /** Extra classes, merged last. */
+    readonly className?: string;
+  };
   /** The popover's title, shown at its top and naming it. */
   title?: string;
   /** The popover's accessible name when it shows no title. */
@@ -47,7 +79,21 @@ export interface HeaderPopoverProps {
 export function HeaderPopover({ trigger, title, label, placement, width, children }: Readonly<HeaderPopoverProps>) {
   return (
     <DialogTrigger>
-      <HeaderTrigger {...trigger} />
+      <Button
+        aria-label={trigger.label}
+        className={cn(
+          HEADER_TRIGGER,
+          trigger.variant === "plate"
+            ? HEADER_PLATE
+            : [
+                "grid size-10 place-items-center",
+                "data-hovered:bg-klerosUIComponentsWhiteBackground/50 aria-expanded:bg-klerosUIComponentsWhiteBackground/50",
+              ],
+          trigger.className,
+        )}
+      >
+        {trigger.children}
+      </Button>
       <Popover
         placement={placement === "start" ? "bottom start" : "bottom end"}
         offset={4}

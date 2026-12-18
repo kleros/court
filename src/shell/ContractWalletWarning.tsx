@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { isCourtChainId, type CourtChainId } from "../core/index.ts";
 import { useContractWallet } from "../data/index.ts";
-import { ContractWalletBanner } from "../ui/index.ts";
+import { AlertMessage, Button, StrokeIcon } from "../ui/index.ts";
 import { useWallet } from "../wallet/index.ts";
 
 /**
@@ -50,13 +50,27 @@ function WarningFor({
     return () => window.removeEventListener("storage", onStorage);
   }, [storage, account]);
   if (!contractWallet || dismissed) return null;
+  // The close control sits beside the warning in one region named Warning, because AlertMessage has no close control of
+  // its own.
   return (
-    <ContractWalletBanner
-      onClose={() => {
-        writeDismissed(storage, account);
-        setDismissed(true);
-      }}
-    />
+    <section aria-label="Warning" className="relative">
+      <AlertMessage
+        variant="warning"
+        title="Warning"
+        msg="You are using a smart contract wallet. This is not recommended."
+        className="w-full pr-12"
+      />
+      <Button
+        text="Close"
+        onPress={() => {
+          writeDismissed(storage, account);
+          setDismissed(true);
+        }}
+        className="hover:bg-klerosUIComponentsMediumBlue absolute top-2 right-2 size-8 bg-transparent p-0"
+      >
+        <StrokeIcon name="cross" className="text-klerosUIComponentsSecondaryText size-4" />
+      </Button>
+    </section>
   );
 }
 

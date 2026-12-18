@@ -5,12 +5,10 @@ import { paths, selectedMenuItem, useFrameChains, type FrameChains, type MenuIte
 import {
   CourtLogo,
   FrameLayout,
+  HeaderPopover,
   MenuLinks,
-  PhoneMenu,
   SectionBoundary,
-  SiteFooter,
-  SiteHeader,
-  ThemeButton,
+  StrokeIcon,
   type MenuLink,
   type MenuLinkComponentProps,
 } from "../ui/index.ts";
@@ -19,6 +17,9 @@ import { useAccountControl } from "./AccountControl.tsx";
 import { ChainControl } from "./ChainControl.tsx";
 import { ContractWalletWarning } from "./ContractWalletWarning.tsx";
 import { reportRenderError } from "./sentry.ts";
+import { SiteFooter } from "./SiteFooter.tsx";
+import { SiteHeader } from "./SiteHeader.tsx";
+import { ThemeButton } from "./ThemeButton.tsx";
 import { useTheme } from "./ThemeProvider.tsx";
 
 const MENU: readonly {
@@ -67,7 +68,20 @@ function Header({ wallet, storage, chains, account }: HeaderProps) {
       chain={<ChainControl wallet={wallet} storage={storage} chains={chains} />}
       account={account}
       theme={<ThemeButton theme={theme} onToggle={toggle} />}
-      menu={<PhoneMenu links={links} linkAs={RouterLink} />}
+      menu={
+        <HeaderPopover
+          trigger={{
+            variant: "icon",
+            label: "Open menu",
+            children: <StrokeIcon name="menu" className="text-klerosUIComponentsPrimaryText size-5" />,
+          }}
+          label="Menu"
+          placement="end"
+          width="grid"
+        >
+          {(close) => <MenuLinks links={links} linkAs={RouterLink} variant="list" onFollow={close} />}
+        </HeaderPopover>
+      }
     />
   );
 }

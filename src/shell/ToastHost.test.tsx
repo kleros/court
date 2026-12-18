@@ -5,8 +5,8 @@ import { JUROR, OTHER } from "../core/testing/staking-fixture.ts";
 import { deliver, startSend } from "../data/sends/outcomes.ts";
 import { fillClasses, stockRender } from "../test/ui/libraryLook.tsx";
 import { setHidden } from "../test/viewport.ts";
-import { ToastStack } from "../ui/index.ts";
 import { ToastHost } from "./ToastHost.tsx";
+import { ToastStack } from "./ToastStack.tsx";
 
 const HASH = `0x${"ab".repeat(32)}` as const;
 

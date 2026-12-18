@@ -1,5 +1,6 @@
 import { cn } from "@kleros/ui-components-library/kit";
 import type { ComponentType } from "react";
+import { LINK_FOCUS_RING } from "../classes.ts";
 import type { MenuLinkComponentProps } from "../MenuLinks/index.ts";
 
 /** The Kleros mark: the faceted stone. */
@@ -47,11 +48,7 @@ export function CourtLogo({ home, className }: Readonly<CourtLogoProps>) {
   if (home === undefined) return logo;
   const { to, linkAs: Link } = home;
   return (
-    <Link
-      to={to}
-      aria-label="Kleros Court home"
-      className="rounded-base focus-visible:outline-klerosUIComponentsPrimaryText focus-visible:outline-2 focus-visible:outline-offset-2"
-    >
+    <Link to={to} aria-label="Kleros Court home" className={cn("rounded-base", LINK_FOCUS_RING)}>
       {logo}
     </Link>
   );

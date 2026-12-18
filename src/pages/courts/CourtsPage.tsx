@@ -18,11 +18,9 @@ import {
 import { paths, useSubject, type PageProps } from "../../routing/index.ts";
 import {
   AmountText,
-  BalanceBand,
   Button,
   Card,
-  ConnectPrompt,
-  CourtCard,
+  ConnectButton,
   EmptyCard,
   ErrorState,
   FailedFigure,
@@ -30,18 +28,21 @@ import {
   formatAmountUpTo,
   InfoCard,
   nativeUnit,
+  Page,
   PageHead,
   PageLink,
   QueryState,
   QueuedFigure,
-  ScreenPage,
+  SCREEN_PAGE,
   SectionBoundary,
   Skeleton,
   Stack,
   withUnit,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
+import { BalanceBand } from "./BalanceBand.tsx";
 import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
+import { CourtCard } from "./CourtCard.tsx";
 import { RouterLink } from "./links.tsx";
 import { useStakePress } from "./stakePress.tsx";
 import { useStakeWindow } from "./stakeWindow.tsx";
@@ -450,16 +451,26 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
     band = <BandLoading />;
     body = <CourtsLoading />;
   } else if (wallet.kind !== "connected")
-    body = <ConnectPrompt busy={connect.busy} isDisabled={connect.disabled} onPress={() => connect.press(chainId)} />;
+    body = (
+      <EmptyCard
+        icon="wallet"
+        title="Connect your wallet"
+        action={
+          <div className="pt-2">
+            <ConnectButton busy={connect.busy} isDisabled={connect.disabled} onPress={() => connect.press(chainId)} />
+          </div>
+        }
+      />
+    );
 
   return (
-    <ScreenPage>
+    <Page gap={4} className={SCREEN_PAGE}>
       <PageHead title="Courts" chain={chainLabel} actions={actions} lower={band}>
         <p>Select courts and stake PNK</p>
       </PageHead>
       {body}
       {stakeWindow.window}
       {unstakeWindow.window}
-    </ScreenPage>
+    </Page>
   );
 }

@@ -20,6 +20,9 @@ describe("the chain menu", () => {
     expect(document.activeElement).toBe(plate);
     await user.keyboard("{Enter}");
     expect(plate.getAttribute("aria-expanded")).toBe("true");
+    expect(plate.classList.contains("group")).toBe(true);
+    expect(plate.classList.contains("aria-expanded:border-klerosUIComponentsPrimaryBlue")).toBe(true);
+    expect(plate.querySelector("svg")?.classList.contains("group-aria-expanded:rotate-180")).toBe(true);
     await nextFrame();
     expect(document.activeElement?.textContent).toBe("Mainnet");
     // react-aria's MenuTrigger names the menu by its trigger, so the menu carries the plate's chain name and no name
@@ -44,10 +47,65 @@ describe("the chain menu", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("is not pressable while disabled with no switch waiting, with the plain cursor", async () => {
+    render(<ChainMenu label="Mainnet" items={ITEMS} isPending={false} isDisabled onSelect={() => undefined} />);
+    const plate = screen.getByRole("button", { name: "Mainnet" });
+    expect(plate.hasAttribute("disabled")).toBe(true);
+    expect(plate.hasAttribute("data-pending")).toBe(false);
+    expect(plate.classList.contains("cursor-default")).toBe(true);
+    expect(plate.classList.contains("cursor-pointer")).toBe(false);
+    expect(plate.classList.contains("cursor-progress")).toBe(false);
+    await userEvent.setup().click(plate);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   it("names the plate by the chain it shows, with no name of its own", () => {
     render(<ChainMenu label="Gnosis Chain" items={ITEMS} isPending={false} onSelect={() => undefined} />);
     const plate = screen.getByRole("button", { name: "Gnosis Chain" });
     expect(plate.hasAttribute("aria-label")).toBe(false);
     expect(plate.textContent).toBe("Gnosis Chain");
   });
+
+  it("shows the progress cursor while a switch waits, disabled or not", () => {
+    for (const isDisabled of [false, true]) {
+      const { unmount } = render(
+        <ChainMenu label="Mainnet" items={ITEMS} isPending isDisabled={isDisabled} onSelect={() => undefined} />,
+      );
+      const plate = screen.getByRole("button", { name: /^Mainnet/ });
+      expect(plate.classList.contains("cursor-progress")).toBe(true);
+      expect(plate.classList.contains("cursor-pointer")).toBe(false);
+      expect(plate.classList.contains("cursor-default")).toBe(false);
+      unmount();
+    }
+  });
+
+  for (const [how, close] of [
+    ["Escape", (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}")],
+    [
+      "a press outside it",
+      (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByText("Outside the menu")),
+    ],
+  ] as const) {
+    it(`opens from the keyboard, then closes on ${how} with no chain picked and focus back on the plate`, async () => {
+      const onSelect = vi.fn();
+      render(
+        <>
+          <ChainMenu label="Chiado" items={ITEMS} isPending={false} onSelect={onSelect} />
+          <p>Outside the menu</p>
+        </>,
+      );
+      const user = userEvent.setup();
+      const plate = screen.getByRole("button", { name: "Chiado" });
+      plate.focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("menu")).toBeTruthy();
+      expect(plate.getAttribute("aria-expanded")).toBe("true");
+      await close(user);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(plate.getAttribute("aria-expanded")).toBe("false");
+      expect(onSelect).not.toHaveBeenCalled();
+      await nextFrame();
+      expect(document.activeElement).toBe(plate);
+    });
+  }
 });

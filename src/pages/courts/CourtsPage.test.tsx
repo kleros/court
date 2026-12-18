@@ -16,13 +16,15 @@ import {
   SENTINEL,
   TOKENS_FAILED,
 } from "../../test/courts/courtWorld.ts";
-import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
+import { renderRouting, settle, urlOf } from "../../test/routing/renderRouting.tsx";
 import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
 import { describeConnect } from "../../test/shell/connectSuite.tsx";
+import { framedRoutes } from "../../test/shell/framedRoutes.tsx";
 import { hideLoadingText, isBusy, isReady, textHidden, withText } from "../../test/ui/loadingButtons.ts";
-import { colourClasses, stockColours } from "../../test/ui/libraryLook.tsx";
-import { TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
-import { StatusBadge } from "../../ui/index.ts";
+import { colourClasses, stockColours, stockRender } from "../../test/ui/libraryLook.tsx";
+import { createTestWallet, TEST_ACCOUNT } from "../../test/wallet/testWallet.ts";
+import { StatusBadge, StrokeIcon } from "../../ui/index.ts";
+import type { ConnectResult, WalletConnect } from "../../wallet/index.ts";
 
 vi.mock("../../core/index.ts", async (importOriginal) =>
   (await import("../../test/courts/coreMocks.ts")).mockedCore(await importOriginal<object>()),
@@ -72,6 +74,13 @@ describe("the Courts page without a wallet", () => {
     openWithoutWallet("/1/courts");
     await settle();
     expect(page().getByText("Connect your wallet")).toBeTruthy();
+    expect(
+      page().getByText("Connect your wallet").previousElementSibling?.querySelector("path")?.getAttribute("d"),
+    ).toBe(
+      stockRender(<StrokeIcon name="wallet" />)
+        .querySelector("path")
+        ?.getAttribute("d"),
+    );
     expect(page().getByRole("button", { name: "Connect Wallet" })).toBeTruthy();
     expect(page().queryByRole("group", { name: "Your PNK" })).toBeNull();
     expect(cards()).toEqual([]);
@@ -85,6 +94,52 @@ describe("the Courts page without a wallet", () => {
     expect(page().getByRole("heading", { level: 1, name: "Courts" })).toBeTruthy();
     expect(page().getByText("Gnosis Chain")).toBeTruthy();
     expect(page().getByText("Select courts and stake PNK")).toBeTruthy();
+  });
+});
+
+/** The Courts page without a wallet, its Connect opening the wallet window through `open`. */
+async function openPrompt(open: WalletConnect["open"]) {
+  renderRouting(framedRoutes(), {
+    config: createTestWallet().config,
+    entries: ["/1/courts"],
+    wallet: { connect: { open, hasEmbeddedWallet: () => Promise.resolve(false) } },
+  });
+  await settle();
+}
+
+describe("the connect prompt", () => {
+  it("says to connect a wallet and presses Connect Wallet", async () => {
+    const open = vi.fn<WalletConnect["open"]>(() => Promise.resolve({ ok: true }));
+    await openPrompt(open);
+    expect(page().getByText("Connect your wallet")).toBeTruthy();
+    fireEvent.click(page().getByRole("button", { name: "Connect Wallet" }));
+    await settle();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the Connect busy as Connecting, not pressable", async () => {
+    await openPrompt(() => new Promise<ConnectResult>(() => undefined));
+    fireEvent.click(page().getByRole("button", { name: "Connect Wallet" }));
+    expect(page().getByRole("button", { name: "Connecting" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("drawn while the header's Connect is already opening, shows Connecting, not pressable", async () => {
+    const open = vi.fn<WalletConnect["open"]>(() => new Promise<ConnectResult>(() => undefined));
+    const view = renderRouting(framedRoutes(), {
+      config: createTestWallet().config,
+      entries: ["/1/cases"],
+      wallet: { connect: { open, hasEmbeddedWallet: () => Promise.resolve(false) } },
+    });
+    await settle();
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Connect Wallet" }));
+    await act(async () => {
+      await view.navigate()("/1/courts");
+    });
+    await settle();
+    const prompt = page().getByRole("button", { name: "Connecting" });
+    expect(prompt.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(prompt);
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });
 

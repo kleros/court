@@ -6,7 +6,9 @@ import { chainPlate } from "../test/shell/chainPlate.ts";
 import { framedRoutes, nextFrame } from "../test/shell/framedRoutes.tsx";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import { setViewportWidth } from "../test/viewport.ts";
+import { stockRender } from "../test/ui/libraryLook.tsx";
 import { createConnectedTestWallet, createTestWallet } from "../test/wallet/testWallet.ts";
+import { StrokeIcon } from "../ui/index.ts";
 
 beforeEach(() => {
   stubOfflineFetch();
@@ -219,6 +221,11 @@ describe("the header", () => {
     const { view } = await openFramed(["/1/courts"]);
     const user = userEvent.setup();
     const button = within(header()).getByRole("button", { name: "Open menu" });
+    expect(button.querySelector("path")?.getAttribute("d")).toBe(
+      stockRender(<StrokeIcon name="menu" />)
+        .querySelector("path")
+        ?.getAttribute("d"),
+    );
     expect(button.getAttribute("aria-expanded")).toBe("false");
     await user.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("true");
@@ -294,5 +301,31 @@ describe("the header", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     await user.click(within(header()).getByRole("button", { name: "Switch to light mode" }));
     expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
+  it("keeps the menu button's popover opened by the keyboard below 640 px, and its focused link, across 640 px and back; Escape then returns focus to the button", async () => {
+    setViewportWidth(639);
+    await openFramed(["/1/courts"]);
+    const user = userEvent.setup();
+    const menuButton = () => within(header({ hidden: true })).getByRole("button", { name: "Open menu", hidden: true });
+    const button = menuButton();
+    button.focus();
+    await user.keyboard("{Enter}");
+    const dialog = screen.getByRole("dialog", { name: "Menu" });
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    await user.tab();
+    const link = within(dialog).getAllByRole("link")[0];
+    expect(document.activeElement).toBe(link);
+    for (const width of [640, 639, 1024, 375]) {
+      setViewportWidth(width);
+      expect(menuButton()).toBe(button);
+      expect(screen.getByRole("dialog", { name: "Menu" })).toBe(dialog);
+      expect(document.activeElement).toBe(link);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+    }
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    await nextFrame();
+    expect(document.activeElement).toBe(button);
   });
 });

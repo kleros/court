@@ -691,3 +691,19 @@ describe("Join a Court under the switch dialog", () => {
     expect(fieldText()).toContain("Blockchain");
   });
 });
+
+describe("Join a Court's terms after a failed read", () => {
+  it("keeps the failure with its Retry in the terms' place, with no terms and no Stake place, after one read", async () => {
+    mocks.readCourtParams.mockRejectedValueOnce(new Error(SENTINEL));
+    openWithoutWallet("/1/courts/join?court=3");
+    expect(await page().findByText("The court terms could not load.")).toBeTruthy();
+    await pickerShown();
+    expect(await page().findByText("Token rules.")).toBeTruthy();
+    await settle();
+    expect(page().getByText("The court terms could not load.")).toBeTruthy();
+    expect(page().getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(terms()).toBeNull();
+    expect(connects()).toHaveLength(0);
+    expect(mocks.readCourtParams.mock.calls.filter(([, , courtId]) => courtId === 3n)).toHaveLength(1);
+  });
+});

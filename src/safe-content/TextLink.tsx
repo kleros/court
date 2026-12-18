@@ -1,3 +1,4 @@
+import { cn } from "@kleros/ui-components-library/kit";
 import { createContext, useContext, type ComponentType, type MouseEvent, type ReactNode } from "react";
 import { linkTarget } from "./linkTarget.ts";
 
@@ -24,8 +25,9 @@ export interface TextLinks {
 export const TextLinksContext = createContext<TextLinks | undefined>(undefined);
 
 /** Links in creator text: the link token, underlined, no arrow, a thicker line on hover, the focus ring on the glyphs. */
-const TEXT_LINK_CLASS =
-  "text-klerosUIComponentsPrimaryBlue underline decoration-1 underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-klerosUIComponentsPrimaryBlue";
+const TEXT_LINK_CLASS = cn(
+  "text-klerosUIComponentsPrimaryBlue underline decoration-1 underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-klerosUIComponentsPrimaryBlue",
+);
 
 /** A press the router takes: the main button with no key that asks the browser for another tab or window. */
 function isPlainPress(event: MouseEvent): boolean {

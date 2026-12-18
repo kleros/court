@@ -4,7 +4,7 @@ import { addressRuns } from "./addressRuns.ts";
 import { TextLink } from "./TextLink.tsx";
 
 /** Plain text keeps its line breaks and spaces, and long words wrap anywhere. */
-export const PLAIN_CLASS = "whitespace-pre-wrap wrap-anywhere";
+export const PLAIN_CLASS = cn("whitespace-pre-wrap wrap-anywhere");
 
 /**
  * Creator text unformatted: every word as written, Markdown marks included, and each absolute address in it a link

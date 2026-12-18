@@ -10,21 +10,14 @@ import {
   type SendResult,
   type StakeResultCode,
 } from "../../data/index.ts";
-import {
-  BusyLine,
-  FailedLine,
-  InfoCard,
-  Skeleton,
-  StatusBadge,
-  UnstakeWindow,
-  type UnstakeWindowActions,
-} from "../../ui/index.ts";
+import { BusyLine, FailedLine, InfoCard, Skeleton, StatusBadge } from "../../ui/index.ts";
 import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
 import { useCourtWindow, useSwitchAnswer, type CourtWindowProps } from "./courtWindow.tsx";
 import { Receipt } from "./receipt.tsx";
 import { courtEntry } from "./stakeForm.ts";
 import { CheckBlock, QueueWarnings, RETRY_FIGURES, SendProgress } from "./stakeNotes.tsx";
 import { CHECKING_FIGURES, overwritten, QUEUED_FORECAST, STAKE_NOT_CHECKED, switchLabel } from "./stakeWindowWords.ts";
+import { UnstakeWindowView, type UnstakeWindowActions } from "./UnstakeWindowView.tsx";
 import {
   exitQueued,
   leaveBeforeQueued,
@@ -233,7 +226,7 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
   }
 
   return (
-    <UnstakeWindow
+    <UnstakeWindowView
       title={name === undefined ? UNSTAKE_TITLE_BEFORE_NAME : unstakeTitle(name)}
       titlePending={name === undefined}
       onClose={onClose}
@@ -254,7 +247,7 @@ function CourtUnstakeWindow({ bound, onClose, switching, switchTo }: CourtWindow
       actions={actions}
     >
       {body}
-    </UnstakeWindow>
+    </UnstakeWindowView>
   );
 }
 

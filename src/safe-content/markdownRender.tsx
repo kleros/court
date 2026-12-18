@@ -1,3 +1,4 @@
+import { cn } from "@kleros/ui-components-library/kit";
 import type { Element, Root } from "hast";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
 import { urlAttributes } from "html-url-attributes";
@@ -87,7 +88,7 @@ function Picture({ src, alt, title }: Props<"img">) {
 }
 
 /** A block's place in the text: 12 px under the block above it, none at the top. */
-const BLOCK = "mt-3 first:mt-0";
+const BLOCK = cn("mt-3 first:mt-0");
 
 /**
  * A heading of the text, two levels down (the page's title and its section's stand above it) and at the text's own
@@ -120,9 +121,9 @@ const COMPONENTS = {
   h4: heading(4),
   h5: heading(5),
   h6: heading(6),
-  ul: ({ children }: Props<"ul">) => <ul className={`${BLOCK} list-disc pl-6`}>{children}</ul>,
+  ul: ({ children }: Props<"ul">) => <ul className={cn(BLOCK, "list-disc pl-6")}>{children}</ul>,
   ol: ({ children, start }: Props<"ol">) => (
-    <ol start={start} className={`${BLOCK} list-decimal pl-6`}>
+    <ol start={start} className={cn(BLOCK, "list-decimal pl-6")}>
       {children}
     </ol>
   ),
@@ -131,14 +132,17 @@ const COMPONENTS = {
   ),
   blockquote: ({ children }: Props<"blockquote">) => (
     <blockquote
-      className={`${BLOCK} border-l-4 border-klerosUIComponentsStroke pl-4 text-klerosUIComponentsSecondaryText`}
+      className={cn(BLOCK, "border-l-4 border-klerosUIComponentsStroke pl-4 text-klerosUIComponentsSecondaryText")}
     >
       {children}
     </blockquote>
   ),
   pre: ({ children }: Props<"pre">) => (
     <pre
-      className={`${BLOCK} overflow-x-auto rounded-base border border-klerosUIComponentsStroke bg-klerosUIComponentsLightBackground p-3 font-mono text-sm [&>code]:bg-transparent [&>code]:p-0`}
+      className={cn(
+        BLOCK,
+        "overflow-x-auto rounded-base border border-klerosUIComponentsStroke bg-klerosUIComponentsLightBackground p-3 font-mono text-sm [&>code]:bg-transparent [&>code]:p-0",
+      )}
     >
       {children}
     </pre>
@@ -148,7 +152,7 @@ const COMPONENTS = {
   ),
   em: ({ children }: Props<"em">) => <em className="italic">{children}</em>,
   strong: ({ children }: Props<"strong">) => <strong className="font-semibold">{children}</strong>,
-  hr: () => <hr className={`${BLOCK} border-klerosUIComponentsStroke`} />,
+  hr: () => <hr className={cn(BLOCK, "border-klerosUIComponentsStroke")} />,
   br: () => <br />,
   // Not an HTML element: the worker's name for text nested past its bound, shown unformatted.
   [PLAIN_RUN]: ({ children }: { readonly children?: ReactNode }) => (

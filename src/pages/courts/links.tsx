@@ -2,7 +2,8 @@ import { useCallback } from "react";
 import { Link, useNavigate } from "react-router";
 import { KLEROS_FILE_SERVERS, KLEROS_SITES } from "../../routing/index.ts";
 import { CreatorLink, type LeavingLinkProps } from "../../safe-content/index.ts";
-import { LeavingDialog, type PageLinkComponentProps } from "../../ui/index.ts";
+import type { PageLinkComponentProps } from "../../ui/index.ts";
+import { LeavingDialog } from "./LeavingDialog.tsx";
 
 const ORIGINS = { sites: KLEROS_SITES, fileServers: KLEROS_FILE_SERVERS };
 

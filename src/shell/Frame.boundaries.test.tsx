@@ -15,23 +15,39 @@ const failing = vi.hoisted(() => ({
 }));
 const reports = vi.hoisted(() => ({ render: vi.fn() }));
 
-/** Frame parts that throw while `failing.part` names them, as a part with a bug would. */
-vi.mock("../ui/index.ts", async (importOriginal) => {
-  const ui = await importOriginal<typeof import("../ui/index.ts")>();
-  const failWhen =
+/** A frame part that throws while `failing.part` names it, as a part with a bug would. */
+const failWhen = vi.hoisted(
+  () =>
     <P extends object>(part: NonNullable<typeof failing.part>, Real: (props: P) => React.ReactNode) =>
     (props: P) => {
       if (failing.part === part) throw new Error("SENTINEL-render-failure");
       return Real(props);
-    };
-  return {
-    ...ui,
-    ThemeButton: failWhen("theme", ui.ThemeButton),
-    SiteFooter: failWhen("footer", ui.SiteFooter),
-    LiveNotice: failWhen("notice", ui.LiveNotice),
-    ToastStack: failWhen("toasts", ui.ToastStack),
-    AccountPanel: failWhen("account", ui.AccountPanel),
-  };
+    },
+);
+
+vi.mock("./ThemeButton.tsx", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./ThemeButton.tsx")>();
+  return { ...real, ThemeButton: failWhen("theme", real.ThemeButton) };
+});
+
+vi.mock("./SiteFooter.tsx", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./SiteFooter.tsx")>();
+  return { ...real, SiteFooter: failWhen("footer", real.SiteFooter) };
+});
+
+vi.mock("../ui/index.ts", async (importOriginal) => {
+  const ui = await importOriginal<typeof import("../ui/index.ts")>();
+  return { ...ui, LiveNotice: failWhen("notice", ui.LiveNotice) };
+});
+
+vi.mock("./ToastStack.tsx", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./ToastStack.tsx")>();
+  return { ...real, ToastStack: failWhen("toasts", real.ToastStack) };
+});
+
+vi.mock("./AccountPanel.tsx", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./AccountPanel.tsx")>();
+  return { ...real, AccountPanel: failWhen("account", real.AccountPanel) };
 });
 
 vi.mock("./sentry.ts", async (importOriginal) => ({

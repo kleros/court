@@ -1,5 +1,6 @@
 import { cn } from "@kleros/ui-components-library/kit";
 import type { ComponentType, ReactNode } from "react";
+import { CAPS_LABEL, LINK_FOCUS_RING } from "../classes.ts";
 
 export interface MenuLink {
   readonly key: string;
@@ -32,11 +33,6 @@ export interface MenuLinksProps {
   className?: string;
 }
 
-const LABEL = "text-xs font-semibold tracking-widest whitespace-nowrap uppercase font-stretch-125%";
-/** The ink focus ring. No `outline-none` beside it: Tailwind's `outline-2` takes its style from `outline-none`. */
-const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-klerosUIComponentsPrimaryText";
-
 /** The main menu: one nav named Main with the app's pages, the open page's item selected. */
 export function MenuLinks({ links, linkAs: Link, variant, onFollow, className }: Readonly<MenuLinksProps>) {
   return (
@@ -49,8 +45,9 @@ export function MenuLinks({ links, linkAs: Link, variant, onFollow, className }:
               aria-current={link.current ? "page" : undefined}
               onClick={onFollow}
               className={cn(
-                LABEL,
-                FOCUS,
+                CAPS_LABEL,
+                "whitespace-nowrap",
+                LINK_FOCUS_RING,
                 "ease-ease motion-safe:transition-colors",
                 variant === "bar"
                   ? [

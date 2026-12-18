@@ -5,7 +5,9 @@ import { createQueryClient, type QueryClient } from "../data/index.ts";
 import { renderRouting, settle, testStorage } from "../test/routing/renderRouting.tsx";
 import { framedRoutes } from "../test/shell/framedRoutes.tsx";
 import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
+import { colourClasses, stockColours } from "../test/ui/libraryLook.tsx";
 import { createConnectedTestWallet, createTestWallet, OTHER_ACCOUNT, TEST_ACCOUNT } from "../test/wallet/testWallet.ts";
+import { AlertMessage } from "../ui/index.ts";
 
 const reads = vi.hoisted(() => ({ code: vi.fn<(chainId: number, account: unknown) => Promise<boolean>>() }));
 
@@ -48,6 +50,9 @@ describe("the smart contract wallet warning", () => {
     await openConnected();
     await waitFor(() => expect(warning()).not.toBeNull());
     expect(warning()?.textContent).toContain("You are using a smart contract wallet. This is not recommended.");
+    expect(colourClasses(warning()?.firstElementChild as Element)).toEqual(
+      stockColours(<AlertMessage variant="warning" title="Warning" msg="A smart contract wallet." />),
+    );
     expect(warning()?.querySelector("a")).toBeNull();
     expect(reads.code).toHaveBeenCalledWith(1, TEST_ACCOUNT);
     expect(

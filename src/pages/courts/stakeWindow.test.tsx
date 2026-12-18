@@ -1912,3 +1912,31 @@ describe("the stake window keeps focus inside it when the control that had it is
     expect(view.onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the stake window's name and its press labels", () => {
+  it("is named by its title once the court's name loads", async () => {
+    open(stakeServices(stakingSpec(1, [[COURT, BASE]])));
+    await ready();
+    expect(await screen.findByRole("dialog", { name: "Stake PNK in Humanity Court" })).toBeDefined();
+  });
+
+  it("wraps Stake's words, and the switch's words in Stake's place after a wrong-chain result, inside the button", async () => {
+    open(
+      stakeServices(stakingSpec(1, [[COURT, BASE]]), {
+        chainId: () => Promise.resolve(100),
+        send: () => Promise.resolve(txHash(3)),
+      }),
+    );
+    await ready();
+    const submit = screen.getByRole("button", { name: "Stake 98,000 PNK" });
+    expect(within(submit).getByText(/^Stake 98,000.PNK$/).className).toBe(
+      "block leading-snug whitespace-normal wrap-anywhere",
+    );
+    await userEvent.setup().click(submit);
+    await screen.findByText("Your wallet was not on Ethereum Mainnet, so nothing was sent.");
+    const label = within(screen.getByRole("button", { name: "Switch to Ethereum Mainnet" })).getByText(
+      "Switch to Ethereum Mainnet",
+    );
+    expect(label.className).toBe("block leading-snug whitespace-normal wrap-anywhere");
+  });
+});

@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { CrashScreen } from "../ui/index.ts";
+import { Button, CourtLogo, FrameLayout, LiveNotice, Page, SCREEN_PAGE } from "../ui/index.ts";
 import { reportRenderError } from "./sentry.ts";
 
 interface RootErrorBoundaryProps {
@@ -24,12 +24,34 @@ export class RootErrorBoundary extends Component<RootErrorBoundaryProps, { reado
 
   override render() {
     if (!this.state.failed) return this.props.children;
+    // The crash screen needs nothing the crash may have taken (no router, theme store or wallet) and never shows the
+    // error's text.
     return (
-      <CrashScreen
-        onReload={() => {
-          window.location.reload();
-        }}
-      />
+      <FrameLayout
+        header={
+          <div className="mx-auto flex h-18 w-full max-w-6xl items-center px-4">
+            <span role="img" aria-label="Kleros Court">
+              <CourtLogo />
+            </span>
+          </div>
+        }
+      >
+        <Page gap={4} className={SCREEN_PAGE}>
+          <LiveNotice
+            variant="error"
+            title="Something went wrong"
+            msg="Kleros Court stopped working on this page. Reload it to try again."
+          />
+          <div>
+            <Button
+              text="Reload"
+              onPress={() => {
+                window.location.reload();
+              }}
+            />
+          </div>
+        </Page>
+      </FrameLayout>
     );
   }
 }

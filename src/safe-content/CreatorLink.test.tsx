@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { LEAVING_LINKS, TEST_KLEROS_ORIGINS } from "../test/creatorLinks.ts";
 import { nextFrame } from "../test/shell/framedRoutes.tsx";
-import { LeavingDialog } from "../ui/index.ts";
+import { LeavingDialog } from "../pages/courts/LeavingDialog.tsx";
 import { CreatorLink } from "./CreatorLink.tsx";
 import { fileTypeAnswer } from "./fileTypeCheck.ts";
 import { linkTarget } from "./linkTarget.ts";

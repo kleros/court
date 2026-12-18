@@ -1821,3 +1821,33 @@ describe("Unstake All's buttons keep their names while the send runs, when the l
     }
   });
 });
+
+describe("Unstake All's window after a wrong-chain result", () => {
+  it("names the switch in Yes' place by its words, which wrap inside the button", async () => {
+    const { t, send } = setup(undefined, undefined, undefined, 100);
+    const user = userEvent.setup();
+    const confirm = await openConfirm(user);
+    const yes = await confirm.findByRole("button", { name: "Yes" });
+    await waitFor(() => {
+      expect(yes.hasAttribute("disabled")).toBe(false);
+    });
+    await user.click(yes);
+    await confirm.findByText(/Your wallet was not on Ethereum Mainnet, so nothing was sent\./);
+    const label = within(confirm.getByRole("button", { name: "Switch to Ethereum Mainnet" })).getByText(
+      "Switch to Ethereum Mainnet",
+    );
+    expect(label.className).toBe("block leading-snug whitespace-normal wrap-anywhere");
+    expect(page.switchTo).not.toHaveBeenCalled();
+    expect(send.sent).toEqual([]);
+    expect(t.log).not.toContain("sendTransaction");
+  });
+});
+
+describe("Unstake All's window name", () => {
+  it("is named by its title once the court's name loads", async () => {
+    setup();
+    const confirm = await openConfirm(userEvent.setup());
+    await confirm.findByRole("heading", { name: "Unstake from Humanity Court" });
+    expect(screen.getByRole("dialog", { name: "Unstake from Humanity Court" })).toBeDefined();
+  });
+});

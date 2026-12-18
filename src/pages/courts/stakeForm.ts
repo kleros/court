@@ -11,7 +11,7 @@ import {
   type StakingCourt,
   type StakingRead,
 } from "../../core/index.ts";
-import { amountRule, TOO_LARGE } from "../../ui/index.ts";
+import { amountRule, TOO_LARGE } from "./amountRule.ts";
 import { balanceTooLow, belowMin, CAP, KEEP_UNSTAKED, onlyAvailable, unstakeAtMost } from "./stakeWindowWords.ts";
 import { whyUnstakingChangesNothing } from "./unstakeWindowWords.ts";
 

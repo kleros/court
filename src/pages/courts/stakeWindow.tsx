@@ -13,16 +13,7 @@ import {
   type SendResult,
   type SendSubject,
 } from "../../data/index.ts";
-import {
-  BusyLine,
-  ClosableAlert,
-  FailedLine,
-  InfoCard,
-  StakeAmountField,
-  StakeWindow,
-  type StakeWindowFigures,
-  type StakeWindowPrimary,
-} from "../../ui/index.ts";
+import { BusyLine, ClosableAlert, FailedLine, InfoCard } from "../../ui/index.ts";
 import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
 import { useCourtWindow, useSwitchAnswer, type CourtWindowProps } from "./courtWindow.tsx";
 import { Receipt } from "./receipt.tsx";
@@ -36,6 +27,7 @@ import {
   sendableOf,
   showsTip,
 } from "./stakeForm.ts";
+import { StakeAmountField } from "./StakeAmountField.tsx";
 import { CheckBlock, QueueWarnings, RETRY_FIGURES, SendProgress } from "./stakeNotes.tsx";
 import {
   balanceForecast,
@@ -55,6 +47,7 @@ import {
   title,
   titleBeforeName,
 } from "./stakeWindowWords.ts";
+import { StakeWindowView, type StakeWindowFigures, type StakeWindowPrimary } from "./StakeWindowView.tsx";
 
 /** The field's name in the form, so a press reads the input's own text. */
 const FIELD_NAME = "amount";
@@ -264,7 +257,7 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
   );
 
   return (
-    <StakeWindow
+    <StakeWindowView
       title={name === undefined ? titleBeforeName(unit) : title(unit, name)}
       titlePending={name === undefined}
       unit={unit}
@@ -337,7 +330,7 @@ export function CourtStakeWindow({ bound, onClose, switching, switchTo }: CourtW
           {progress === undefined ? null : <SendProgress entry={progress} />}
         </>
       )}
-    </StakeWindow>
+    </StakeWindowView>
   );
 }
 

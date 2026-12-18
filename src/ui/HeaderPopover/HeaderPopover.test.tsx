@@ -37,6 +37,7 @@ describe("a header popover", () => {
       expect(trigger().getAttribute("aria-expanded")).toBe("false");
       await user.click(trigger());
       expect(trigger().getAttribute("aria-expanded")).toBe("true");
+      expect(trigger().classList.contains("aria-expanded:border-klerosUIComponentsPrimaryBlue")).toBe(true);
       expect(screen.getByRole("dialog", { name: "Account" }).textContent).toContain("Account rows");
       await close(user);
       expect(screen.queryByRole("dialog", { name: "Account" })).toBeNull();
@@ -45,4 +46,23 @@ describe("a header popover", () => {
       expect(document.activeElement).toBe(trigger());
     });
   }
+
+  it("marks an open icon trigger by its fill, not by the plate's edge", async () => {
+    render(
+      <HeaderPopover
+        trigger={{ variant: "icon", label: "Open menu", children: "x" }}
+        label="Menu"
+        placement="end"
+        width="grid"
+      >
+        <p>Menu links</p>
+      </HeaderPopover>,
+    );
+    const icon = screen.getByRole("button", { name: "Open menu" });
+    await userEvent.setup().click(icon);
+    expect(icon.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("dialog", { name: "Menu" }).textContent).toContain("Menu links");
+    expect(icon.classList.contains("aria-expanded:bg-klerosUIComponentsWhiteBackground/50")).toBe(true);
+    expect(icon.classList.contains("aria-expanded:border-klerosUIComponentsPrimaryBlue")).toBe(false);
+  });
 });

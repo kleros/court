@@ -20,20 +20,21 @@ import {
   DropdownCascader,
   HelpTooltip,
   nativeUnit,
+  Page,
   PageHead,
   PageLink,
   PolicySection,
   QueryState,
-  ScreenPage,
+  SCREEN_PAGE,
   Skeleton,
   Stack,
-  TermsBand,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
 import { numberedCourt, POLICY_ERROR } from "./courtLabel.ts";
 import { PolicyLink, RouterLink, usePolicyNavigate } from "./links.tsx";
 import { useStakePress } from "./stakePress.tsx";
 import { useStakeWindow } from "./stakeWindow.tsx";
+import { TermsBand } from "./TermsBand.tsx";
 
 export interface JoinCourtPageProps extends RoutedProps {
   /** Reports a section that failed to draw, once; injected, so pages import no reporting code. */
@@ -371,7 +372,7 @@ export function JoinCourtPage({ chainLabel, courtId, selectCourt, onError }: Rea
     );
 
   return (
-    <ScreenPage>
+    <Page gap={4} className={SCREEN_PAGE}>
       <PageHead
         title="Join a Court"
         chain={chainLabel}
@@ -387,7 +388,7 @@ export function JoinCourtPage({ chainLabel, courtId, selectCourt, onError }: Rea
         <p>Select a court and stake PNK</p>
       </PageHead>
       {stakeWindow.window}
-    </ScreenPage>
+    </Page>
   );
 }
 

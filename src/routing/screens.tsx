@@ -1,23 +1,23 @@
 import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
 import { chainName, chainShortName, courtChainIds, type CourtChainId } from "../core/index.ts";
-import { Button, Modal, PageHead, ScreenPage, SwitchButtons } from "../ui/index.ts";
+import { Button, Modal, Page, PageHead, SCREEN_PAGE, SwitchButtons } from "../ui/index.ts";
 import type { NetworkSwitch } from "../wallet/index.ts";
 
 /** The 404 inside the frame, naming the chain it is shown on. */
 export function NotFound({ chainId }: { readonly chainId: CourtChainId }) {
   return (
-    <ScreenPage>
+    <Page gap={4} className={SCREEN_PAGE}>
       <PageHead title="Page not found" chain={chainName(chainId)} />
-    </ScreenPage>
+    </Page>
   );
 }
 
 /** A case link whose number is not a case number. The segment itself is never shown. */
 export function InvalidCase({ chainId }: { readonly chainId: CourtChainId }) {
   return (
-    <ScreenPage>
+    <Page gap={4} className={SCREEN_PAGE}>
       <PageHead title="Case not found" chain={chainName(chainId)} />
-    </ScreenPage>
+    </Page>
   );
 }
 
@@ -105,7 +105,7 @@ export function UnsupportedNetwork({
   readonly networkSwitch: NetworkSwitch;
 }) {
   return (
-    <ScreenPage>
+    <Page gap={4} className={SCREEN_PAGE}>
       <PageHead title="Unsupported network" chain={chainName(pageChain)}>
         <p>
           {walletChain === undefined
@@ -114,6 +114,6 @@ export function UnsupportedNetwork({
         </p>
       </PageHead>
       <NetworkSwitchButtons networkSwitch={networkSwitch} chainIds={courtChainIds} label={chainShortName} />
-    </ScreenPage>
+    </Page>
   );
 }
