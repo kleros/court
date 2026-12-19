@@ -18,7 +18,7 @@ import type { RealityProxy } from "./reality-proxies.ts";
 
 /**
  * The Reality.eth question behind a registry Reality dispute, read from the chain as the previous app reads it, on the
- * court's own read RPC of each chain (A10; the Reality chains 137, 130 and 8453 included), with these rules on top:
+ * court's own read RPC of each chain (A10; the Reality chains 97, 137, 130 and 8453 included), with these rules on top:
  * - P13: KNOWN_QUESTION_ROWS is a speed-up only; a dispute missing there is searched from its proxy's deployment
  *   block (the previous app: from the snapshot block).
  * - P15: a whole-range log search that timed out is sent once more before the search switches to windows.

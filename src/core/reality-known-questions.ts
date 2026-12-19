@@ -1,6 +1,6 @@
 import type { Hex } from "viem";
 
-// Copied field for field from the previous app's src/temp/reality-known-questions.js (commit 6df637a; the previous app
+// Copied field for field from the previous app's src/temp/reality-known-questions.js (commit 582ddb9; the previous app
 // generates it with scripts/generate-reality-known-questions.js) by script, never edited by hand. Rows rather than the
 // previous app's "<chain>:<proxy>:<dispute id>" keys; reality-proxies.test.ts rebuilds those keys and compares a digest
 // of every field with one computed from the previous app's file. Kleros-made and bundled, so trusted (A9).
@@ -13,7 +13,11 @@ import type { Hex } from "viem";
 // REGISTRY_SNAPSHOT_BLOCKS, KNOWN_QUESTION_ROWS: the registry test only.
 
 /** Arbitrator chain ID => last block covered by KNOWN_QUESTION_ROWS. */
-export const REGISTRY_SNAPSHOT_BLOCKS: Readonly<Record<number, number>> = { 1: 26091494, 100: 48519269 };
+export const REGISTRY_SNAPSHOT_BLOCKS: Readonly<Record<number, number>> = {
+  1: 26644149,
+  100: 49821639,
+  11155111: 12350650,
+};
 
 export interface KnownQuestion {
   readonly questionId: Hex;
@@ -248,6 +252,14 @@ export const KNOWN_QUESTION_ROWS: readonly KnownQuestionRow[] = [
   },
   {
     chainId: 1,
+    proxy: "0xf72cfd1b34a91a64f9a98537fe63fbab7530adca",
+    disputeId: 1687n,
+    questionId: "0x682aacd3f33c6f1df6b92121b3ec68deed63d15c825c5b57a5ce483504e9e1cb",
+    questionBlock: 26528072,
+    templateId: 22,
+  },
+  {
+    chainId: 1,
     proxy: "0xfe0eb5fc686f929eb26d541d75bb59f816c0aa68",
     disputeId: 1652n,
     questionId: "0x705b9fb6ac4e57f9830e046ff52f263e8f5d3194e04595f790ff548422b873fa",
@@ -381,6 +393,14 @@ export const KNOWN_QUESTION_ROWS: readonly KnownQuestionRow[] = [
     questionId: "0x36486725e3931091115fc91440394e91625e251c9ac58b0b508e933d47386df9",
     questionBlock: 35836888,
     templateId: 76,
+  },
+  {
+    chainId: 11155111,
+    proxy: "0x9f58f9bf79f6e82c0737f69a7f0f2ee7e5d788a0",
+    disputeId: 468n,
+    questionId: "0xb61caeea88f73b8ac137724fa01676c80f2422d66c2c765361a7648f6fdf6308",
+    questionBlock: 148305097,
+    templateId: 0,
   },
 ];
 

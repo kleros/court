@@ -27,6 +27,7 @@ export const env = {
     11155111: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_SEPOLIA_HTTPS_URL),
     10200: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_CHIADO_HTTPS_URL),
     // Reality.eth chains of cross-chain registry proxies, read by the question lookup (core/reality-question.ts).
+    97: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_BSC_TESTNET_HTTPS_URL),
     130: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_UNICHAIN_HTTPS_URL),
     137: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_POLYGON_HTTPS_URL),
     8453: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_BASE_HTTPS_URL),
