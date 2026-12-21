@@ -1,4 +1,4 @@
-import { ARIA_FOCUS_RING, Button, cn, StrokeIcon } from "../ui/index.ts";
+import { ARIA_FOCUS_RING, Button, cn, HEADER_ICON, StrokeIcon } from "../ui/index.ts";
 
 interface ThemeButtonProps {
   /** The page's theme: light shows the moon, dark the sun. */
@@ -21,7 +21,7 @@ export function ThemeButton({ theme, onToggle }: Readonly<ThemeButtonProps>) {
         ARIA_FOCUS_RING,
       )}
     >
-      <StrokeIcon name={theme === "dark" ? "sun" : "moon"} className="text-klerosUIComponentsPrimaryText size-5" />
+      <StrokeIcon name={theme === "dark" ? "sun" : "moon"} className={HEADER_ICON} />
     </Button>
   );
 }

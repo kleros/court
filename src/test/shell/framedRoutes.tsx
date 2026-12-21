@@ -7,6 +7,7 @@ import {
   QueryProvider,
   ServicesProvider,
   type QueryClient,
+  type Services,
 } from "../../data/index.ts";
 import type { AppRoutingProps } from "../../routing/index.ts";
 import { Frame } from "../../shell/Frame.tsx";
@@ -18,17 +19,18 @@ import { ConnectProvider } from "../../wallet/index.ts";
 
 /**
  * The app's routes inside the frame and the providers App.tsx puts around the frame, for renderRouting: what App
- * renders, on a MemoryRouter and a test wallet, with the app's services over that wallet. The QueryClient and the
- * routes may be the test's.
+ * renders, on a MemoryRouter and a test wallet, with the app's services over that wallet. The QueryClient, the
+ * routes and the services may be the test's.
  */
 export function framedRoutes(
   queryClient: QueryClient = createQueryClient(),
   Routes: ComponentType<AppRoutingProps> = AppRoutes,
+  testServices?: Services,
 ): ComponentType<AppRoutingProps> {
   const theme = createThemeStore(window, undefined);
   return function FramedRoutes({ wallet, storage }: AppRoutingProps) {
     // The boot makes the document's services once; the test makes them once per render of the app.
-    const [services] = useState(() => createAppServices(wallet, storage));
+    const [services] = useState(() => testServices ?? createAppServices(wallet, storage));
     return (
       <ConnectProvider wallet={wallet} onEmbeddedWallet={reportEmbeddedWallet}>
         <QueryProvider client={queryClient}>

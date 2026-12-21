@@ -85,11 +85,16 @@ export function useFloor(chainId: number, account: string | undefined): Floor | 
   );
 }
 
+/** Whether a read that started at `started` began after the view opened (`opened`) and after the last result that
+ * had no receipt. */
+export function startedAfter(started: number, opened: number, floor: Floor | undefined): boolean {
+  return started > opened && (floor?.after === undefined || started > floor.after);
+}
+
 /** Whether `answer` may let a send go out: read after the view opened (`opened`) and newer than every result. */
 export function isFresh(answer: StakingAnswer, opened: number, floor: Floor | undefined): boolean {
-  if (answer.started <= opened) return false;
   return (
-    (floor?.block === undefined || answer.read.blockNumber >= floor.block) &&
-    (floor?.after === undefined || answer.started > floor.after)
+    startedAfter(answer.started, opened, floor) &&
+    (floor?.block === undefined || answer.read.blockNumber >= floor.block)
   );
 }

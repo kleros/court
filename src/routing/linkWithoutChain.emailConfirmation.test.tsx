@@ -15,7 +15,7 @@ const run = () => {
 };
 const started: (Promise<EmailConfirmationOutcome> | undefined)[] = [];
 
-/** A confirmation page that starts the confirmation when it mounts, as the real page will. */
+/** A stand-in confirmation page that starts the confirmation when it mounts. */
 function EmailConfirmation({ chainLabel, entryId }: EmailConfirmationPageProps) {
   useEffect(() => {
     started.push(startEmailConfirmation(entryId, run));

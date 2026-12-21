@@ -46,7 +46,7 @@ async function settle() {
   });
 }
 
-/** A confirmation page that starts the operation when it mounts, as the real page will, recording what it got. */
+/** A stand-in confirmation page that starts the operation when it mounts, recording what it got. */
 function startingPage(
   routing: RoutingModule,
   run: (params: EmailConfirmationParams) => Promise<EmailConfirmationOutcome>,
@@ -282,7 +282,7 @@ describe("an email confirmation link", () => {
     expect(heading()).toBe("Home");
   });
 
-  it("the confirmation page placeholder starts nothing and sends nothing", async () => {
+  it("the placeholder routes' confirmation page starts nothing and sends nothing", async () => {
     const { helper, PlaceholderRoutes, config, routing } = await openDocument(`/1/${LINK}`);
     const view = helper.renderRouting(PlaceholderRoutes, { config, entries: ["/1/"] });
     await settle();
@@ -295,7 +295,7 @@ describe("an email confirmation link", () => {
   });
 });
 
-describe("a confirmation link under StrictMode with the app's own placeholder", () => {
+describe("a confirmation link under StrictMode with the placeholder routes", () => {
   it("renders the placeholder", async () => {
     const { helper, PlaceholderRoutes, config } = await openDocument(`/1/${LINK}`);
     helper.renderRouting(PlaceholderRoutes, { config, entries: ["/1/"], strict: true });

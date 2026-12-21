@@ -11,7 +11,8 @@ export type QueryKind =
   | "court-tree-levels"
   | "policy"
   | "staking"
-  | "tokens";
+  | "tokens"
+  | "email-settings";
 
 /** A key part: chain ids and indices as numbers, case numbers and amounts as decimal strings. */
 type KeyPart = string | number;

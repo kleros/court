@@ -23,6 +23,9 @@ export type SettledRequest = OpenRequest & Answer;
  * waited; a reload forgets it.
  */
 export interface CoreWallet extends VoteWallet {
+  /** The chain of the wallet's connection in wagmi's state, as the wallet reported it, a chain the app cannot use
+   * included; undefined without a connection. A signature is marked on it. */
+  connectionChainId(): number | undefined;
   /** True while a request for this chain and account (any letter case) waits in the wallet. */
   hasOpenRequest(chainId: number, account: string): boolean;
   /** The requests waiting in the wallet: the same array until one opens or settles. */
@@ -72,6 +75,8 @@ export function createCoreWallet(config: Config): CoreWallet {
     return answer;
   }
 
+  const connectionChainId = () => walletConnection(getAccount(config))?.chainId;
+
   return {
     get account() {
       return walletConnection(getAccount(config))?.address ?? "";
@@ -87,7 +92,7 @@ export function createCoreWallet(config: Config): CoreWallet {
     signMessage({ account, message }) {
       // Core checks the account right before each signature; wagmi checks the account is on the connection, and the
       // wallet refuses one it does not hold. A personal_sign names no chain: it is marked on the connection's chain.
-      const chainId = walletConnection(getAccount(config))?.chainId;
+      const chainId = connectionChainId();
       const call = () => signMessage(config, { account, message });
       // Without a connection wagmi refuses before any prompt, so there is nothing to mark.
       return chainId === undefined ? call() : marked("signature", chainId, account, call);
@@ -105,6 +110,8 @@ export function createCoreWallet(config: Config): CoreWallet {
         sendTransaction(config, { account, chainId, to, data, value }),
       );
     },
+
+    connectionChainId,
 
     hasOpenRequest(chainId, account) {
       const lower = account.toLowerCase();

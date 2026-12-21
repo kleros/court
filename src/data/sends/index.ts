@@ -1,4 +1,11 @@
 export {
+  useAtlasOrigin,
+  useAtlasPending,
+  useAtlasToasts,
+  type AtlasAction,
+  type AtlasPressLine,
+} from "./atlasOutcomes.ts";
+export {
   dismissResult,
   useSendingCourts,
   useSendOrigin,
@@ -21,5 +28,7 @@ export {
   type StakeWordsFormat,
 } from "./stakeWords.ts";
 export { unreachable } from "./unreachable.ts";
+export { useAtlasSignIn, useAtlasSignInLock } from "./useAtlasSignIn.ts";
+export { useEmailWrite } from "./useEmailWrite.ts";
 export { OPEN_REQUEST_NOTICE, useSendLock, type SendLock } from "./useSendLock.ts";
 export { useStakeSend, type PressStart, type StakePress } from "./useStakeSend.ts";

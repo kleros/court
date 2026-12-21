@@ -11,7 +11,7 @@ import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import { createConnectedTestWallet, createTestWallet } from "../test/wallet/testWallet.ts";
 
 const failing = vi.hoisted(() => ({
-  part: undefined as "theme" | "footer" | "notice" | "toasts" | "account" | undefined,
+  part: undefined as "theme" | "footer" | "notice" | "toasts" | "account" | "mail" | undefined,
 }));
 const reports = vi.hoisted(() => ({ render: vi.fn() }));
 
@@ -48,6 +48,18 @@ vi.mock("./ToastStack.tsx", async (importOriginal) => {
 vi.mock("./AccountPanel.tsx", async (importOriginal) => {
   const real = await importOriginal<typeof import("./AccountPanel.tsx")>();
   return { ...real, AccountPanel: failWhen("account", real.AccountPanel) };
+});
+
+// The notification settings popover's content reads the account's sign-in first.
+vi.mock("../data/index.ts", async (importOriginal) => {
+  const data = await importOriginal<typeof import("../data/index.ts")>();
+  return {
+    ...data,
+    useAtlasSignInState: (account: string) => {
+      if (failing.part === "mail") throw new Error("SENTINEL-render-failure");
+      return data.useAtlasSignInState(account);
+    },
+  };
 });
 
 vi.mock("./sentry.ts", async (importOriginal) => ({
@@ -166,6 +178,29 @@ describe("a frame part that fails while rendering", () => {
     await settle();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(accountPlate()).toBeTruthy();
+    expect(chainPlate()).toBeTruthy();
+    expectPageWorks();
+  });
+
+  it("in the notification settings popover shows its fallback there, reports once and leaves the header and the page working", async () => {
+    failing.part = "mail";
+    await open(true, true);
+    const user = userEvent.setup();
+    const trigger = () =>
+      within(screen.getByRole("banner", { hidden: true })).getByRole("button", {
+        name: "Notification settings",
+        hidden: true,
+      });
+    await user.click(trigger());
+    await settle();
+    const dialog = screen.getByRole("dialog", { name: "Notification Settings" });
+    expect(within(dialog).getByRole("alert").textContent).toContain("Notification settings could not be shown.");
+    expect(reports.render).toHaveBeenCalledTimes(1);
+    expect(Object.keys(reports.render.mock.calls[0]?.[1] as object)).toContain("componentStack");
+    await user.keyboard("{Escape}");
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger()).toBeTruthy();
     expect(chainPlate()).toBeTruthy();
     expectPageWorks();
   });

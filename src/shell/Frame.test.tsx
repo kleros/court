@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deferred } from "../test/deferred.ts";
 import { renderRouting, settle, testStorage } from "../test/routing/renderRouting.tsx";
 import { chainPlate } from "../test/shell/chainPlate.ts";
 import { framedRoutes, nextFrame } from "../test/shell/framedRoutes.tsx";
@@ -8,7 +9,8 @@ import { stubOfflineFetch } from "../test/wallet/appKitEnvironment.ts";
 import { setViewportWidth } from "../test/viewport.ts";
 import { stockRender } from "../test/ui/libraryLook.tsx";
 import { createConnectedTestWallet, createTestWallet } from "../test/wallet/testWallet.ts";
-import { StrokeIcon } from "../ui/index.ts";
+import { ConnectButton, StrokeIcon } from "../ui/index.ts";
+import type { ConnectResult, WalletConnect } from "../wallet/index.ts";
 
 beforeEach(() => {
   stubOfflineFetch();
@@ -142,7 +144,7 @@ describe("the header", () => {
     const user = userEvent.setup();
     const names: string[] = [];
     await user.tab();
-    for (let index = 0; index < 8; index++) {
+    for (let index = 0; index < 9; index++) {
       const active = document.activeElement as HTMLElement;
       names.push(active.getAttribute("aria-label") ?? active.textContent ?? "");
       await user.tab();
@@ -154,24 +156,32 @@ describe("the header", () => {
       "My Cases",
       "Mainnet",
       "Connect Wallet",
+      "Notification settings",
       "Switch to dark mode",
       "Open menu",
     ]);
   });
 
-  it("below 640 px keeps the keyboard in the drawn order: logo, theme, menu, then the chain plate and Connect Wallet", async () => {
+  it("below 640 px keeps the keyboard in the drawn order: logo, notification settings, theme, menu, then the chain plate and Connect Wallet", async () => {
     setViewportWidth(375);
     await openFramed(["/1/courts"]);
     const user = userEvent.setup();
     const names: string[] = [];
     await user.tab();
-    for (let index = 0; index < 8; index++) {
+    for (let index = 0; index < 9; index++) {
       const active = document.activeElement as HTMLElement;
       // The menu links are hidden below 900 px by CSS, which jsdom does not apply.
       if (active.closest("nav") === null) names.push(active.getAttribute("aria-label") ?? active.textContent ?? "");
       await user.tab();
     }
-    expect(names).toEqual(["Kleros Court home", "Switch to dark mode", "Open menu", "Mainnet", "Connect Wallet"]);
+    expect(names).toEqual([
+      "Kleros Court home",
+      "Notification settings",
+      "Switch to dark mode",
+      "Open menu",
+      "Mainnet",
+      "Connect Wallet",
+    ]);
   });
 
   it("keeps an open popover and its trigger across a resize past 640 px, the groups reordered", async () => {
@@ -186,13 +196,25 @@ describe("the header", () => {
       within(header({ hidden: true }))
         .getAllByRole("button", { hidden: true })
         .map((button) => button.getAttribute("aria-label") ?? button.textContent);
-    expect(order()).toEqual(["Switch to dark mode", "Open menu", "Mainnet", "Account 0x0000…11cE"]);
+    expect(order()).toEqual([
+      "Notification settings",
+      "Switch to dark mode",
+      "Open menu",
+      "Mainnet",
+      "Account 0x0000…11cE",
+    ]);
     expect(within(header({ hidden: true })).getByRole("button", { name: /^Account /, hidden: true })).toBe(account);
     expect(within(header({ hidden: true })).getByRole("button", { name: "Mainnet", hidden: true })).toBe(chain);
     expect(account.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("dialog", { name: "Account" })).toBeTruthy();
     setViewportWidth(1024);
-    expect(order()).toEqual(["Mainnet", "Account 0x0000…11cE", "Switch to dark mode", "Open menu"]);
+    expect(order()).toEqual([
+      "Mainnet",
+      "Account 0x0000…11cE",
+      "Notification settings",
+      "Switch to dark mode",
+      "Open menu",
+    ]);
     expect(account.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("dialog", { name: "Account" })).toBeTruthy();
   });
@@ -209,12 +231,57 @@ describe("the header", () => {
       expect(chain.textContent).toBe(name);
     });
 
+  it("below 640 px without a wallet, opens the page chain's Connect from the notification settings too, in full width, closing the popover; busy with the header's", async () => {
+    setViewportWidth(375);
+    const opening = deferred<ConnectResult>();
+    const open = vi.fn<WalletConnect["open"]>(() => opening.promise);
+    try {
+      renderRouting(framedRoutes(), {
+        config: createTestWallet().config,
+        entries: ["/100/courts"],
+        wallet: { connect: { open, hasEmbeddedWallet: () => Promise.resolve(false) } },
+      });
+      await settle();
+      const user = userEvent.setup();
+      const trigger = within(header()).getByRole("button", { name: "Notification settings" });
+      await user.click(trigger);
+      const connect = within(screen.getByRole("dialog", { name: "Notification Settings" })).getByRole("button", {
+        name: "Connect Wallet",
+      });
+      const fullWidth = stockRender(
+        <ConnectButton busy={false} isDisabled={false} onPress={() => undefined} className="w-full" />,
+      );
+      expect(connect.className).toBe(fullWidth.className);
+      await user.click(connect);
+      expect(open.mock.calls).toEqual([[100]]);
+      // The open popover would keep the wallet's window inert, so the press closes it.
+      expect(screen.queryByRole("dialog", { name: "Notification Settings" })).toBeNull();
+      // One Connect for the document: the header's shows the press, and so does the popover's when it is reopened.
+      const headerBusy = within(header()).getByRole("button", { name: "Connecting" }) as HTMLButtonElement;
+      expect(headerBusy.disabled).toBe(true);
+      await user.click(trigger);
+      const popoverBusy = within(screen.getByRole("dialog", { name: "Notification Settings" })).getByRole("button", {
+        name: "Connecting",
+      }) as HTMLButtonElement;
+      expect(popoverBusy.disabled).toBe(true);
+    } finally {
+      opening.resolve({ ok: true });
+      await settle();
+    }
+  });
+
   it("puts the account plate in Connect's place with a wallet", async () => {
     await openFramed(["/1/courts"], { walletChain: 1 });
     const controls = within(header())
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label") ?? button.textContent);
-    expect(controls).toEqual(["Mainnet", "Account 0x0000…11cE", "Switch to dark mode", "Open menu"]);
+    expect(controls).toEqual([
+      "Mainnet",
+      "Account 0x0000…11cE",
+      "Notification settings",
+      "Switch to dark mode",
+      "Open menu",
+    ]);
   });
 
   it("opens the menu button's popover with the same links, the open page marked; following one closes it", async () => {

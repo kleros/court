@@ -151,7 +151,9 @@ export function createWallet(origin: string, themeMode: ThemeMode): Wallet {
     // onramp takes the dashboard's), so they must stay off there too.
     features: { analytics: false, email: false, socials: [], swaps: false, onramp: false },
     themeMode,
-    themeVariables: { "--w3m-font-family": FONT_FAMILY },
+    // The window, with every layer AppKit draws inside it, just above the app's toast stack (z-100001 in
+    // src/shell/ToastStack.tsx), so no toast covers it; that is also above react-aria's popovers (100000).
+    themeVariables: { "--w3m-font-family": FONT_FAMILY, "--w3m-z-index": 100002 },
   });
   return {
     config: adapter.wagmiConfig,

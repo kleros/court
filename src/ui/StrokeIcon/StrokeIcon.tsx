@@ -29,6 +29,7 @@ const ICONS = {
   close: { box: 16, d: "M4 4l8 8M12 4l-8 8" },
   info: { box: 16, d: "M8 1.4a6.6 6.6 0 1 0 0 13.2a6.6 6.6 0 1 0 0-13.2M8 7.3v3.9M8 4.8v.3" },
   menu: { box: 24, d: "M4 7h16M4 12h16M4 17h16" },
+  mail: { box: 24, d: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 7l8.5 6.5L20.5 7" },
   chevronDown: { box: 12, d: "M2.5 4.5L6 8l3.5-3.5", stroke: 1.6 },
   cross: { box: 16, d: "M3.5 3.5l9 9M12.5 3.5l-9 9", stroke: 1.6 },
   sun: {

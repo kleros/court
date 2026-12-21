@@ -1,5 +1,12 @@
 import { isCourtChainId, stakeTokenId, type CourtChainId } from "../core/index.ts";
-import { showsFailure, useNativeBalance, usePnkBalance, type SectionData } from "../data/index.ts";
+import {
+  showsFailure,
+  useAtlasSignOut,
+  useNativeBalance,
+  usePnkBalance,
+  useServices,
+  type SectionData,
+} from "../data/index.ts";
 import { writeFallbackChain, type FrameChains } from "../routing/index.ts";
 import {
   AccountRow,
@@ -132,11 +139,26 @@ const REFUSAL_NOTICE: Record<ConnectUnavailable | ConnectRefusal, LiveNoticeProp
  * The account control: Connect Wallet without a wallet, else the account plate and its popover. Connect is the
  * document's one Connect (useConnect), opened on the page's chain, so it shows the same state as a page's Connect
  * Wallet; the notice it may need (Connect unavailable, or the window failed, after a press here or on a page) goes to
- * the frame's banner region.
+ * the frame's banner region. `popoverConnect` is the same Connect in full width, for the notification settings
+ * popover, which covers the header's on phones; its press closes that popover first, so the wallet's window opens
+ * pressable.
  */
 export function useAccountControl(wallet: Wallet, storage: Storage | undefined, chains: FrameChains) {
   const state = useWallet();
   const connect = useConnect();
+  const services = useServices();
+  const signOut = useAtlasSignOut();
+  const popoverConnect = (close: () => void) => (
+    <ConnectButton
+      busy={connect.busy}
+      isDisabled={connect.disabled}
+      onPress={() => {
+        close();
+        connect.press(chains.pageChain);
+      }}
+      className="w-full"
+    />
+  );
 
   if (state.kind === "connected") {
     const walletChain = state.chainId !== undefined && isCourtChainId(state.chainId) ? state.chainId : undefined;
@@ -158,7 +180,13 @@ export function useAccountControl(wallet: Wallet, storage: Storage | undefined, 
             onDisconnect={() => {
               // The chain a later visit without a wallet opens on, then the disconnect; nothing reloads.
               writeFallbackChain(storage, chains.headerChain);
-              void disconnectWallet(wallet.config);
+              const departing = state.address;
+              // The email notifications sign-in goes after the disconnect, once the wallet shows another account or
+              // none: a sign-in answered while it still showed this one is stored by then. While the wallet still
+              // shows this account after the attempt, as after a failed disconnect, its sign-in stays.
+              void disconnectWallet(wallet.config).then(() => {
+                if (services.wallet.account.toLowerCase() !== departing.toLowerCase()) signOut(departing);
+              });
             }}
           >
             {walletChain === undefined ? (
@@ -170,7 +198,7 @@ export function useAccountControl(wallet: Wallet, storage: Storage | undefined, 
         </SectionBoundary>
       </HeaderPopover>
     );
-    return { control, notice: undefined };
+    return { control, popoverConnect, notice: undefined };
   }
 
   const control = (
@@ -184,6 +212,7 @@ export function useAccountControl(wallet: Wallet, storage: Storage | undefined, 
   );
   return {
     control,
+    popoverConnect,
     notice: connect.notice === undefined ? undefined : <LiveNotice {...REFUSAL_NOTICE[connect.notice]} />,
   };
 }

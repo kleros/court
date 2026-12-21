@@ -67,6 +67,7 @@ export function coreWalletDouble(account: string, answers: CoreWalletAnswers = {
         answers.send ? answers.send(request) : Promise.reject(new Error("no transaction answer")),
       );
     },
+    connectionChainId: () => chainId,
     hasOpenRequest(requestChain, from) {
       return open.some((entry) => entry.chainId === requestChain && entry.account.toLowerCase() === from.toLowerCase());
     },

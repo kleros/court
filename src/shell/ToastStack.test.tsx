@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { explorerTransactionUrl } from "../core/index.ts";
 import { fillClasses, recolouringAround, ringClasses, stockRender, surfaceOf } from "../test/ui/libraryLook.tsx";
+import { HeaderPopover } from "../ui/index.ts";
 import { setHidden } from "../test/viewport.ts";
 import { ToastStack } from "./ToastStack.tsx";
 import { createToastStore, type ToastStore } from "./toastStore.ts";
@@ -260,6 +261,40 @@ describe("toasts", () => {
     expect(store.list()).toEqual([]);
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "A window" })).toBeDefined();
+  });
+
+  it("show over an open popover, above the z-index react-aria gives it, and their Close leaves it open", async () => {
+    // The popover's press handling runs on the real clock.
+    vi.useRealTimers();
+    const store = createToastStore();
+    const user = userEvent.setup();
+    render(
+      <>
+        <HeaderPopover
+          trigger={{ variant: "icon", label: "Open the popover", children: "Open" }}
+          title="A popover"
+          placement="end"
+          width="w-80"
+        >
+          <Button text="Inside" />
+        </HeaderPopover>
+        <Host store={store} />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Open the popover" }));
+    const popover = screen.getByRole("dialog", { name: "A popover" });
+    act(() => {
+      store.push(OUTCOME, 10_000);
+    });
+    // jsdom applies no Tailwind: the stack's z class is compared with the popover's inline z-index.
+    const layer = popover.closest<HTMLElement>('[style*="z-index"]');
+    const stack = screen.getByRole("status").parentElement as HTMLElement;
+    const stackZ = Number(/(?:^|\s)z-(\d+)(?:\s|$)/.exec(stack.className)?.[1]);
+    expect(Number(layer?.style.zIndex)).toBeGreaterThan(0);
+    expect(stackZ).toBeGreaterThan(Number(layer?.style.zIndex));
+    await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Close" }));
+    expect(store.list()).toEqual([]);
+    expect(screen.getByRole("dialog", { name: "A popover" })).toBeDefined();
   });
 
   it("put an outcome that is an error in the alert region, on the library's own fill", () => {

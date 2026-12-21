@@ -1,11 +1,12 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chainName } from "../core/index.ts";
 import { JUROR, OTHER } from "../core/testing/staking-fixture.ts";
+import { deliverAtlas, startAtlasPress } from "../data/sends/atlasOutcomes.ts";
 import { deliver, startSend } from "../data/sends/outcomes.ts";
 import { fillClasses, stockRender } from "../test/ui/libraryLook.tsx";
 import { setHidden } from "../test/viewport.ts";
-import { ToastHost } from "./ToastHost.tsx";
+import { ToastHost, useAtlasResultToasts } from "./ToastHost.tsx";
 import { ToastStack } from "./ToastStack.tsx";
 
 const HASH = `0x${"ab".repeat(32)}` as const;
@@ -116,5 +117,84 @@ describe("ToastHost's outcome toasts", () => {
       vi.advanceTimersByTime(1);
     });
     expect(screen.getByRole("status").textContent).toBe("");
+  });
+});
+
+/** The frame's part: the Atlas results of the account the wallet shows. */
+function AtlasToasts({ account }: { readonly account: string }) {
+  useAtlasResultToasts(account);
+  return null;
+}
+
+/** An Atlas press whose view is not mounted, settled at once with `line`, so its line is a toast. */
+function atlasResult(line: { readonly tone: "success" | "warning" | "error"; readonly text: string }) {
+  const id = startAtlasPress({ account: JUROR, label: "sign-in", origin: "gone" });
+  if (id === undefined) throw new Error("A press of the account is still running.");
+  deliverAtlas(id, line, JUROR);
+}
+
+describe("ToastHost's Atlas result toasts", () => {
+  it("shows each press's line as a small toast of its tone, with no close control", () => {
+    render(
+      <ToastHost>
+        <AtlasToasts account={JUROR} />
+      </ToastHost>,
+    );
+    act(() => {
+      atlasResult({ tone: "error", text: "You rejected the request in your wallet." });
+      atlasResult({ tone: "warning", text: "Couldn't confirm unsubscribe." });
+      atlasResult({ tone: "success", text: "You have been unsubscribed from email notifications." });
+    });
+    const alert = screen.getByRole("alert");
+    const status = screen.getByRole("status");
+    expect([...alert.children].map((toast) => toast.textContent)).toEqual(["You rejected the request in your wallet."]);
+    expect([...status.children].map((toast) => toast.textContent)).toEqual([
+      "Couldn't confirm unsubscribe.",
+      "You have been unsubscribed from email notifications.",
+    ]);
+    expect(within(alert).queryByRole("button")).toBeNull();
+    expect(within(status).queryByRole("button")).toBeNull();
+    const sync = stockRender(<ToastStack toasts={[{ key: "sync", variant: "sync", title: "Sync" }]} />);
+    expect(status.querySelector("svg")?.outerHTML).toBe(sync.querySelector("svg")?.outerHTML);
+  });
+
+  it("shows Atlas's words whole in a small toast, a run with no space breaking anywhere", () => {
+    render(
+      <ToastHost>
+        <AtlasToasts account={JUROR} />
+      </ToastHost>,
+    );
+    const words = "Refused".padEnd(200, "x");
+    act(() => {
+      atlasResult({ tone: "error", text: words });
+    });
+    const toast = screen.getByRole("alert").firstElementChild;
+    expect(toast?.textContent).toBe(words);
+    expect(toast?.classList.contains("wrap-anywhere")).toBe(true);
+  });
+
+  it("counts an Atlas toast's 10 seconds only while the page is visible", () => {
+    render(
+      <ToastHost>
+        <AtlasToasts account={JUROR} />
+      </ToastHost>,
+    );
+    act(() => {
+      atlasResult({ tone: "error", text: "Failed to sign in" });
+    });
+    act(() => {
+      setHidden(true);
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByRole("alert").textContent).toBe("Failed to sign in");
+    act(() => {
+      setHidden(false);
+      vi.advanceTimersByTime(9_999);
+    });
+    expect(screen.getByRole("alert").textContent).toBe("Failed to sign in");
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByRole("alert").textContent).toBe("");
   });
 });

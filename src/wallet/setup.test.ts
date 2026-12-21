@@ -110,7 +110,10 @@ describe("createWallet with a Reown project id", () => {
   it("gives the modal the page's own font token and no default network", () => {
     createWallet("https://court.invalid", "light");
     const [options] = appKit.state.options;
-    expect(options?.themeVariables).toEqual({ "--w3m-font-family": "var(--font-sans)" });
+    expect(options?.themeVariables).toEqual({
+      "--w3m-font-family": "var(--font-sans)",
+      "--w3m-z-index": expect.any(Number),
+    });
     expect(options).not.toHaveProperty("defaultNetwork");
   });
 

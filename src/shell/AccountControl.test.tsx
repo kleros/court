@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saltStorageKey, storedVoteKey } from "../core/vote-secrets.ts";
+import { storedSignIn } from "../test/atlas/atlasServices.tsx";
 import { deferred } from "../test/deferred.ts";
 import { renderRouting, settle, testStorage, urlOf } from "../test/routing/renderRouting.tsx";
 import { framedRoutes } from "../test/shell/framedRoutes.tsx";
@@ -367,30 +368,35 @@ describe("answers that arrive late", () => {
 });
 
 describe("Disconnect", () => {
-  it("stores the wallet's court chain, disconnects once, and leaves the page on its address with nothing reloaded", async () => {
+  it("stores the wallet's court chain, disconnects once, signs the account out of email notifications, and leaves the page on its address with nothing reloaded", async () => {
     const vote = storedVoteKey(TEST_ACCOUNT, 5n) as string;
     const salt = saltStorageKey(TEST_ACCOUNT) as string;
     const storage = testStorage({
       [KEY]: "1",
       [vote]: "vote-record",
       [salt]: "salt-record",
-      atlas_auth_token: "atlas-token",
-      atlas_auth_account: TEST_ACCOUNT.toLowerCase(),
+      ...storedSignIn(TEST_ACCOUNT, Date.now() + 3_600_000),
     });
     const { wallet, view } = await openConnected("/100/courts", 100, storage);
+    // The account's own sign-in, which decodes: the page keeps it until the press.
+    expect(storage.items.has("atlas_auth_token")).toBe(true);
+    expect(storage.items.has("atlas_auth_account")).toBe(true);
     const disconnects = vi.spyOn(wallet.connector, "disconnect");
     const user = await openPopover();
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
     await user.click(within(popover() as HTMLElement).getByRole("button", { name: "Disconnect" }));
     await settle();
     expect(storage.items.get(KEY)).toBe("100");
     expect(disconnects).toHaveBeenCalledTimes(1);
     expect(wallet.config.state.status).toBe("disconnected");
-    expect(urlOf(view.current())).toBe("/100/courts");
+    expect(view.seen.map(urlOf)).toEqual(["/100/courts"]);
+    expect(reload).not.toHaveBeenCalled();
     expect(within(screen.getByRole("banner")).getByRole("button", { name: "Connect Wallet" })).toBeTruthy();
     expect(storage.items.get(vote)).toBe("vote-record");
     expect(storage.items.get(salt)).toBe("salt-record");
-    expect(storage.items.get("atlas_auth_token")).toBe("atlas-token");
-    expect(storage.items.get("atlas_auth_account")).toBe(TEST_ACCOUNT.toLowerCase());
+    expect(storage.items.has("atlas_auth_token")).toBe(false);
+    expect(storage.items.has("atlas_auth_account")).toBe(false);
   });
 
   it("with two wallets connected, one press ends both and keeps the case page, never following the other wallet", async () => {

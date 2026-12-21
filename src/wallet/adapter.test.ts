@@ -217,6 +217,20 @@ describe("the requests waiting in the wallet", () => {
     expect(core.openRequests()).toEqual([]);
   });
 
+  it("hold a signature on the connection's chain as the wallet reported it, one the app cannot use too, which connectionChainId gives", async () => {
+    const wallet = await createConnectedTestWallet();
+    const core = createCoreWallet(wallet.config);
+    wallet.changeChain(0);
+    expect(core.connectionChainId()).toBe(0);
+    const held = wallet.holdNext("personal_sign");
+    const signed = core.signMessage({ account: TEST_ACCOUNT, message: "Sign in" });
+    expect(core.openRequests()).toEqual([{ id: 1, kind: "signature", chainId: 0, account: TEST_ACCOUNT }]);
+    held.release();
+    await expect(signed).resolves.toBe(TEST_SIGNATURE);
+    await wallet.disconnect();
+    expect(core.connectionChainId()).toBeUndefined();
+  });
+
   it("do not include a refused transaction or a chain read", async () => {
     const wallet = await createConnectedTestWallet();
     const core = createCoreWallet(wallet.config);

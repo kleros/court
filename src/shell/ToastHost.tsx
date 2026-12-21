@@ -1,6 +1,14 @@
 import { createContext, useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { stakeTokenId } from "../core/index.ts";
-import { stakeLabel, stakeResultWords, useSendToasts, type SendEntry, type StakeTone } from "../data/index.ts";
+import {
+  stakeLabel,
+  stakeResultWords,
+  useAtlasToasts,
+  useSendToasts,
+  type AtlasPressLine,
+  type SendEntry,
+  type StakeTone,
+} from "../data/index.ts";
 import { formatExactAmount, SectionBoundary, shortenAddress } from "../ui/index.ts";
 import { reportRenderError } from "./sentry.ts";
 import { ToastStack } from "./ToastStack.tsx";
@@ -68,4 +76,20 @@ export function useToasts(): ToastStore {
   const store = useContext(ToastContext);
   if (store === null) throw new Error("useToasts is used outside ToastHost.");
   return store;
+}
+
+/**
+ * The email notification results that go to the toast, each as a small outcome toast keyed by its press; a toast of an
+ * account other than `account`, the one the wallet shows, goes at once. The frame calls it with that account, because
+ * ToastHost reads no wallet.
+ */
+export function useAtlasResultToasts(account: string | undefined): void {
+  const store = useToasts();
+  const show = useCallback(
+    ({ id, line }: AtlasPressLine) => {
+      store.push({ key: id, variant: VARIANT[line.tone], title: line.text }, OUTCOME_MS, { visibleOnly: true });
+    },
+    [store],
+  );
+  useAtlasToasts(account, show, store.dismiss);
 }

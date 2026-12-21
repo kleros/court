@@ -1,5 +1,12 @@
 import { CourtsPage, JoinCourtPage } from "./pages/courts/index.ts";
-import { createAppRoutes, type CasePageProps, type JoinCourtPageProps, type PageProps } from "./routing/index.ts";
+import { EmailConfirmationPage } from "./pages/email-confirmation/index.ts";
+import {
+  createAppRoutes,
+  type CasePageProps,
+  type EmailConfirmationPageProps,
+  type JoinCourtPageProps,
+  type PageProps,
+} from "./routing/index.ts";
 import { reportRenderError } from "./shell/sentry.ts";
 import { Page, PageHead, SCREEN_PAGE } from "./ui/index.ts";
 
@@ -38,9 +45,13 @@ function JoinCourt(props: JoinCourtPageProps) {
   return <JoinCourtPage {...props} onError={reportRenderError} />;
 }
 
+function EmailConfirmation(props: EmailConfirmationPageProps) {
+  return <EmailConfirmationPage {...props} onError={reportRenderError} />;
+}
+
 export const AppRoutes = createAppRoutes({
   Home: placeholder("Home"),
-  EmailConfirmation: placeholder("Email confirmation"),
+  EmailConfirmation,
   Courts,
   JoinCourt,
   Cases: placeholder("My Cases"),

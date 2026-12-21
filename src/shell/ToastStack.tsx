@@ -63,7 +63,8 @@ function MessageToast({ toast, onClose }: { readonly toast: Toast; readonly onCl
  * Errors are in an alert region and the rest in a status region, because PushMessage has no role of its own; the
  * regions stay mounted, so a toast added to them is announced. The stack is a React Aria top layer, as the library's
  * dialogs know it: with a window open it stays out of the window's aria-hidden, a press on it does not close the
- * window, and focus may move to its close control.
+ * window, and focus may move to its close control. It is drawn over every popover and window but the wallet's, above
+ * the z-index 100000 react-aria gives a popover, so a toast that comes while one is open shows whole.
  */
 export function ToastStack({ toasts, onClose = () => undefined }: Readonly<ToastStackProps>) {
   const region = (variants: readonly Toast["variant"][]) =>
@@ -77,7 +78,8 @@ export function ToastStack({ toasts, onClose = () => undefined }: Readonly<Toast
             variant={toast.variant}
             title={toast.title}
             callback={() => undefined}
-            className="animate-fade-in h-auto min-h-12 w-75 max-w-full motion-reduce:animate-none"
+            // A title can be Atlas's own words, which may hold a run with no space: it breaks inside the toast.
+            className="animate-fade-in h-auto min-h-12 w-75 max-w-full wrap-anywhere motion-reduce:animate-none"
           />
         ) : (
           <MessageToast key={toast.key} toast={toast} onClose={onClose} />
@@ -86,7 +88,7 @@ export function ToastStack({ toasts, onClose = () => undefined }: Readonly<Toast
   return (
     <div
       data-react-aria-top-layer="true"
-      className="pointer-events-none fixed inset-x-4 bottom-4 z-40 flex flex-col items-center gap-2 sm:items-end"
+      className="pointer-events-none fixed inset-x-4 bottom-4 z-100001 flex flex-col items-center gap-2 sm:items-end"
     >
       <div role="alert" className="flex max-w-full flex-col items-center gap-2 sm:items-end">
         {region(["error"])}

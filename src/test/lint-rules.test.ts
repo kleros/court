@@ -273,6 +273,19 @@ const CASES: readonly RuleCase[] = [
     allowedAt: [NO_ROW],
   },
   {
+    name: "src/atlas imports only core, ui, safe-content, the wallet and data layers, src/env.ts, React and react-router",
+    fixture: "atlas-imports",
+    reports: [
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-syntax",
+    ],
+    at: "src/atlas/settings/SettingsView.tsx",
+    allowedAt: [NO_ROW],
+  },
+  {
     name: "only src/data starts stake sends: core's send parts and a press's observer are its own",
     fixture: "stake-sends",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports"],
@@ -334,8 +347,8 @@ describe("lint rules of the import table", () => {
   }
 
   // A pair still counts when the pattern misses some of its relative imports, as long as it finds one.
-  it("checks the relative imports of the 16 fixture pairs that have any", () => {
-    expect(relativeChecks).toBe(16);
+  it("checks the relative imports of the 17 fixture pairs that have any", () => {
+    expect(relativeChecks).toBe(17);
   });
 
   it("judges core and test-support imports written from the project root as the relative ones", async () => {
@@ -367,6 +380,22 @@ describe("lint rules of the import table", () => {
     expect(
       await reportedFor('export { createCoreWallet } from "../wallet/index.ts";\n', "src/data/services.ts"),
     ).toEqual([]);
+  });
+
+  it("applies the atlas row to the files directly in src/atlas", async () => {
+    const at = "src/atlas/EmailPopover.tsx";
+    for (const line of [
+      'export { readAtlasSignIn } from "../core/index.ts";',
+      'export { useServices } from "../data/index.ts";',
+      'export { env } from "../env.ts";',
+      'export { EmailSettings } from "./EmailSettings.tsx";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual([]);
+    for (const line of ['export { boot } from "../shell/boot.ts";', 'export { paths } from "../routing/index.ts";'])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual(["no-restricted-imports"]);
+    expect(await reportedFor('export const load = () => import("../shell/boot.ts");\n', at)).toEqual([
+      "no-restricted-syntax",
+    ]);
   });
 
   it("applies the ui row to the files directly in src/ui, safe-content and the library's own paths included", async () => {
@@ -557,6 +586,17 @@ describe("lint rules of the import table", () => {
       expect(await reportedFor('export { FileViewer } from "@kleros/ui-components-library";\n', at), at).toEqual([
         "no-restricted-imports",
       ]);
+    }
+  });
+
+  it("holds src/atlas and the email confirmation page to the rules on Markdown, raw links and HTML strings", async () => {
+    for (const at of ["src/atlas/EmailPopover.tsx", "src/pages/email-confirmation/EmailConfirmationPage.tsx"]) {
+      // Each Markdown package is reported twice: by the rule that keeps it to src/safe-content and by the folder's row.
+      expect(await reported("markdown.fail.ts", at), at).toEqual(
+        [...Array(8).fill("no-restricted-imports"), "no-restricted-syntax"].flatMap((rule) => [rule, rule]),
+      );
+      expect(await reported("raw-anchor.fail.tsx", at), at).toEqual(["no-restricted-syntax", "no-restricted-syntax"]);
+      expect(await reported("inner-html.fail.ts", at), at).toEqual(Array(5).fill("no-restricted-syntax"));
     }
   });
 

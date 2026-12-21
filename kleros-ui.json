@@ -395,6 +395,20 @@
       ],
       "importPath": "./ui/AccountRow",
       "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "PressLine",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "result line",
+        "press result",
+        "action result",
+        "closable result",
+        "save result"
+      ],
+      "importPath": "./ui/PressLine",
+      "createdWith": "3.11.0-beta.1"
     }
   ]
 }
