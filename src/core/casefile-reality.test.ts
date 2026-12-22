@@ -506,14 +506,14 @@ describe("loadCaseFile: registry Reality disputes on cards", () => {
 });
 
 describe("loadCaseFile: other arbitrables get no Reality lookup", () => {
-  it("a non-registry file with a script link: the script step, no lookup, not cached", async () => {
+  it("a non-registry file with a script link: no lookup, its script not run, not cached", async () => {
     const other = getAddress("0x00000000000000000000000000000000000ab1e0");
     const storage = memoryStorage();
     const { config, session, calls, realityGetLogs } = world({ storage, logs: boundLogs(other) });
     const result = await loadCaseFile(config, session, request({ arbitrated: other, ruled: true }));
-    expect(result.script).toMatchObject({ dynamicScriptURI: SCRIPT_URI });
+    expect(result.script).toBe("not-run");
     expect(result.reality).toBeUndefined();
-    expect(result.caseFile).toEqual({ ...FILE });
+    expect(result.caseFile).toEqual({ ...FILE, rulingOptions: { type: "single-select", titles: [] } });
     expect(realityGetLogs()).toBe(0);
     expect(calls()).toBe(0);
     expect(storage.items.size).toBe(0);
@@ -527,7 +527,7 @@ describe("loadCaseFile: other arbitrables get no Reality lookup", () => {
       request({ chainId: 100 }),
     );
     expect(result.reality).toBeUndefined();
-    expect(result.script).toMatchObject({ dynamicScriptURI: SCRIPT_URI });
+    expect(result.script).toBe("not-run");
     expect(calls()).toBe(0);
   });
 });

@@ -215,13 +215,13 @@ describe("loadCaseFile: a body flagged from its bytes is downloaded once more (D
       file: inTurn(link("https://example.com/one.js"), link("https://example.com/two.js"), link(`/ipfs/${SCRIPT_CID}`)),
     });
     const result = await loadCaseFile(config, session, request());
-    expect(result.script).toMatchObject({ dynamicScriptURI: `/ipfs/${SCRIPT_CID}` });
+    expect(result.script).toBe("not-run");
     expect(result.fallback).toBeUndefined();
     expect(modes()).toEqual([undefined, "reload", "reload"]);
     expect(clock.now()).toBe(5000);
   });
 
-  it("a file with a script: a flagged body in the loop's next attempt gets its second download there, which passes: the script step at 5 s, 4 file GETs", async () => {
+  it("a file with a script: a flagged body in the loop's next attempt gets its second download there, which passes: the file, its script not run, at 5 s, 4 file GETs", async () => {
     const link = (uri: string) => () => answer(JSON.stringify({ ...CASE, dynamicScriptURI: uri }));
     const { config, session, clock, modes } = world({
       file: inTurn(
@@ -232,7 +232,7 @@ describe("loadCaseFile: a body flagged from its bytes is downloaded once more (D
       ),
     });
     const result = await loadCaseFile(config, session, request());
-    expect(result.script).toMatchObject({ dynamicScriptURI: `/ipfs/${SCRIPT_CID}` });
+    expect(result.script).toBe("not-run");
     expect(result.fallback).toBeUndefined();
     expect(modes()).toEqual([undefined, "reload", "reload", "reload"]);
     expect(clock.now()).toBe(5000);
@@ -251,7 +251,7 @@ describe("loadCaseFile: a body flagged from its bytes is downloaded once more (D
     expect(clock.now()).toBe(120000);
   });
 
-  it("a file with a script: a cut, then the full file gives the script step", async () => {
+  it("a file with a script: a cut, then the full file is used, its script not run", async () => {
     const full = JSON.stringify({ ...CASE, dynamicScriptURI: `/ipfs/${SCRIPT_CID}` });
     const { config, session, modes } = world({
       file: inTurn(
@@ -260,7 +260,7 @@ describe("loadCaseFile: a body flagged from its bytes is downloaded once more (D
       ),
     });
     const result = await loadCaseFile(config, session, request());
-    expect(result.script).toMatchObject({ dynamicScriptURI: `/ipfs/${SCRIPT_CID}` });
+    expect(result.script).toBe("not-run");
     expect(result.fallback).toBeUndefined();
     expect(modes()).toEqual([undefined, "reload"]);
   });

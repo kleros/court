@@ -369,8 +369,8 @@ export interface VotePlanRequest {
   readonly state: VoteState;
   readonly answer: VoteAnswer;
   /** The case file's ruling options as loaded (finishCaseFile's file.rulingOptions); absent = not loaded, and so is a
-   * single-select with no titles and no reserved answer (the tamper notice's, a failed Reality lookup's) for the
-   * reveal search (core/vote-recovery.ts loadedOptions). A reveal and Refuse never need them. */
+   * single-select with no titles and no reserved answer for the reveal search (core/vote-recovery.ts loadedOptions).
+   * A reveal and Refuse never need them. */
   readonly rulingOptions?: unknown;
   /** The options were derived from a Reality.eth question (core/casefile.ts registry disputes). */
   readonly reality?: boolean;

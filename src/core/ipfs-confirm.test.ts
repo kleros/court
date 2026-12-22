@@ -113,6 +113,13 @@ describe("the D-58 rule", () => {
     expect(http.requests).toHaveLength(1);
   });
 
+  it("the judge gets the bytes as they came, a byte-order mark and invalid UTF-8 included", async () => {
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0xff, 0xc3]);
+    serve(() => answer(bytes));
+    const read = fetchConfirmedFile(URL_, {}, (file) => ({ value: file, invalid: false }));
+    expect(await read).toEqual({ status: 200, bytes, text: "a\ufffd\ufffd", data: "a\ufffd\ufffd" });
+  });
+
   it("a cut body, then the full one: the full one is the result", async () => {
     const http = serve(
       () => answer(CUT, { declared: FULL.length }),

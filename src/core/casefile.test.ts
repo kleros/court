@@ -767,38 +767,12 @@ describe("loadCaseFile: the load steps", () => {
     expect(storage.items.size).toBe(0);
   });
 
-  it("returns a file with a content-addressed dynamic script as it is, with the script step, and does not cache it", async () => {
-    const storage = memoryStorage();
-    const body = {
-      title: "T",
-      dynamicScriptURI: `/ipfs/${SCRIPT_CID}`,
-      arbitrableChainID: 100,
-      rulingOptions: { titles: [1] },
-    };
-    const { config, session } = world({ storage, files: { [gateway(CREATION_URI)]: { body } } });
-    const result = await loadCaseFile(config, session, request({ ruled: true }));
-    expect(result).toMatchObject({
-      status: "verified",
-      caseFile: { ...body, rulingOptions: { titles: [1], type: "single-select" } },
-      script: {
-        dynamicScriptURI: `/ipfs/${SCRIPT_CID}`,
-        fetchURI: `/ipfs/${SCRIPT_CID}`,
-        arbitratorChainID: 1,
-        arbitrableChainID: 100,
-      },
-    });
-    expect(result.fallback).toBeUndefined();
-    expect(storage.items.size).toBe(0);
-  });
-
-  it("selects a fixed script for Mainnet dispute 1621, keeping the file's dynamicScriptURI beside it", async () => {
+  it("Mainnet dispute 1621 without a runner is not run either, and its file keeps its own dynamicScriptURI", async () => {
     const body = { title: "T", dynamicScriptURI: `/ipfs/${SCRIPT_CID}` };
     const { config, session } = world({ logs: boundLogs(1621n), files: { [gateway(CREATION_URI)]: { body } } });
     const result = await loadCaseFile(config, session, request({ disputeId: 1621n }));
-    expect(result.script).toMatchObject({
-      dynamicScriptURI: `/ipfs/${SCRIPT_CID}`,
-      fetchURI: "/ipfs/Qmf1k727vP7qZv21MDB8vwL6tfVEKPCUQAiw8CTfHStkjf",
-    });
+    expect(result.script).toBe("not-run");
+    expect(result.caseFile).toMatchObject(body);
   });
 
   it("a dynamic script URI that is not content-addressed gives the tamper notice at once", async () => {
@@ -1315,7 +1289,7 @@ describe("loadCaseFile: realityQuestion comes only from the Reality derivation (
     expect(cached.caseFile).not.toHaveProperty("realityQuestion");
   });
 
-  it("drops it from a non-registry file returned with a script step and from a card load", async () => {
+  it("drops it from a non-registry file with a script link and from a card load", async () => {
     const body = { ...CASE, realityQuestion: OWN, dynamicScriptURI: `/ipfs/${SCRIPT_CID}` };
     const scripted = world({ files: { [gateway(CREATION_URI)]: { body } } });
     const withScript = await loadCaseFile(scripted.config, scripted.session, request());

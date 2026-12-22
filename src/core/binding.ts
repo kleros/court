@@ -738,6 +738,8 @@ export interface CachedEntry {
   readonly file: unknown;
   /** Set only by core/casefile.ts's Reality step, on a file whose options it derived from the chain (T15#2). */
   readonly realityDerived?: true;
+  /** The SHA-256 of the dynamic script whose result `file` carries; set only for a merged file. */
+  readonly scriptSha256?: string;
 }
 
 function cacheKey(chainId: CourtChainId, arbitrator: Address, disputeId: bigint): string {
@@ -807,6 +809,7 @@ export function writeCachedEntry(
     metaEvidence: { ...positionText(facts.metaEvidence), uri: facts.metaEvidence.uri },
     metaEvidenceCandidates: facts.metaEvidenceCandidates,
     ...(entry.realityDerived ? { realityDerived: true } : {}),
+    scriptSha256: entry.scriptSha256,
     file: entry.file,
   };
   try {
@@ -874,6 +877,7 @@ function parseEntry(
     pointer: stored.pointer,
     file: stored.file,
     ...(stored.realityDerived === true ? { realityDerived: true as const } : {}),
+    ...(typeof stored.scriptSha256 === "string" ? { scriptSha256: stored.scriptSha256 } : {}),
     facts: {
       arbitrated,
       arbitrator,

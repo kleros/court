@@ -13,6 +13,14 @@ import {
 import type { CourtChainId } from "./chains.ts";
 import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
 import type { Dispute } from "./dispute.ts";
+import { reviewedScript, type ReviewedScript } from "./dynamic-script-manifest.ts";
+import {
+  noRulingOptions,
+  runScriptStep,
+  type ScriptOutcome,
+  type ScriptParameters,
+  type ScriptRunner,
+} from "./dynamic-script.ts";
 import { fetchConfirmedFile, fetchFile, isContentAddressed, isFileTooLarge, toHttpUrl, toIpfsPath } from "./ipfs.ts";
 import { getRealityProxy } from "./reality-proxies.ts";
 import {
@@ -45,19 +53,27 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * service answer are in. A 2xx file above the per-file byte cap (T22#2, core/ipfs.ts isFileTooLarge) is never
  * repeated: the tamper notice at once.
  *
- * D-58: a body the load steps or the schema flag (`schema`, `script-uri-not-content-addressed`) is downloaded once
- * more in the same attempt, with cache mode 'reload', ended after CONFIRM_TIMEOUT_MS or at the window's end
- * (T01#8; core/ipfs.ts fetchConfirmedFile): a body that passes is used; bytes fetchConfirmedFile confirms as equal
- * give the second body's fallback at once; any other outcome but an over-cap file (above) is a failed GET for the
- * loop. A broken verdict reached once the window is spent gets no second download: a failed GET. The load has one
- * Reality step: the first body that reaches it starts it, a second download's included, and later bodies reuse it.
+ * D-58: a body the load steps or the schema flag (`schema`, `script-uri-not-content-addressed`,
+ * `script-not-allowlisted`) is downloaded once more in the same attempt, with cache mode 'reload', ended after
+ * CONFIRM_TIMEOUT_MS or at the window's end (T01#8; core/ipfs.ts fetchConfirmedFile): a body that passes is used; bytes
+ * fetchConfirmedFile confirms as equal give the second body's fallback at once; any other outcome but an over-cap file
+ * (above) is a failed GET for the loop. A broken verdict reached once the window is spent gets no second download: a
+ * failed GET. The load has one Reality step: the first body that reaches it starts it, a second download's included,
+ * and later bodies reuse it.
  *
  * Load steps (02.3.3, 02.3.4 row 1), as in the previous app: the content-address check (core/ipfs.ts, T33#1 included;
  * not content-addressed = the tamper notice at once), the gateway GET (any 2xx body), the legacy key moves, the
- * rulingOptions.type default, then a content-addressed dynamicScriptURI or the tamper notice. A file with a dynamic
- * script is returned as is with `script` set: running the script and finishCaseFile on the merged result are the
- * runner's steps; such a file is not cached here. Otherwise finishCaseFile: sanitizeRulingOptions on a valid file, then
- * the schema; a file that fails the schema gives the tamper notice and `fallback: "schema"`.
+ * rulingOptions.type default, then a dynamicScriptURI that is content-addressed and on the reviewed list of the
+ * dispute's chain (T13#1: never of a chain the file names), or the tamper notice. Then finishCaseFile:
+ * sanitizeRulingOptions on a valid file, then the schema; a file that fails the schema gives the tamper notice and
+ * `fallback: "schema"`.
+ *
+ * A file with a dynamic script passes finishCaseFile without its ruling options, which the script may replace. When the
+ * request has a runner, the file with the result of runScriptStep (core/dynamic-script.ts, DR-4) over it then passes
+ * finishCaseFile whole (T13#3). A failed script download, an over-cap one included, is a failed GET for the loop and is
+ * cut at the window's end; the run, at most one per load, has its own time limit and may go past the window. A run that
+ * fails gives the file without ruling options, not the tamper notice: a refused chain read fails it too, and says
+ * nothing about the case (duplicate keys do: `script-duplicate-keys`).
  *
  * Registry Reality disputes (getRealityProxy(chainId, arbitrated), core/reality-proxies.ts): the file's script link is
  * ignored (P12: never fetched or run, never a script step, content-addressed or not). A case page load of a valid file
@@ -70,19 +86,20 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * `reality` says why and the file keeps no ruling options (never the tamper notice; the display is the page's). Card
  * loads read no question (cards show title and category only) and drop the file's own `realityQuestion`. Every other
  * dispute's file loses its own `realityQuestion` too, cached copies included: the Reality notice inputs come only from
- * the derivation (T15#2).
+ * the derivation and the script step (T15#2).
  *
  * Cache (storage passed in through the session; key prefix `@@kleros/court/case-file/v1`, never the previous app's
  * `@@kleros/court/metaevidence/v2`): written only for a ruled dispute whose status is verified, mismatch or no-pointer
- * and whose file passed finishCaseFile with no script pending, with its status, pointer and binding facts; never for
- * unverifiable, throttled, failed or fallback results. A registry Reality file is written only by a case page load,
- * once derived (T01#7: never after a failed lookup), with a mark on the entry, outside the file (T15#2); a cached one
- * is accepted only with that mark and a derived `realityQuestion` status, and costs no request at all. Read only for
- * ruled disputes. A cached copy is accepted when its stored facts name the same chain, KlerosLiquid, dispute id and the
- * caller's fresh `disputes(id).arbitrated`, its stored status agrees with its stored pointer, and its file passes the
- * same steps, sanitize and schema as a fresh one (finishCaseFile: M-B3 for fresh, cached and merged files alike). The
- * logs themselves are not read again: the stored facts are what this code wrote after reading them; the read checks
- * them against the dispute, it does not prove them.
+ * and whose file passed finishCaseFile with no script left to run, with its status, pointer and binding facts; never
+ * for unverifiable, throttled, failed or fallback results. A merged file's entry holds the digest of the script that
+ * ran, and is accepted only while this dispute would run that same script. A registry Reality file is written only by a
+ * case page load, once derived (T01#7: never after a failed lookup), with a mark on the entry, outside the file
+ * (T15#2); a cached one is accepted only with that mark and a derived `realityQuestion` status, and costs no request at
+ * all. Read only for ruled disputes. A cached copy is accepted when its stored facts name the same chain, KlerosLiquid,
+ * dispute id and the caller's fresh `disputes(id).arbitrated`, its stored status agrees with its stored pointer, and
+ * its file passes the same steps, sanitize and schema as a fresh one (finishCaseFile: M-B3 for fresh, cached and merged
+ * files alike). The logs themselves are not read again: the stored facts are what this code wrote after reading them;
+ * the read checks them against the dispute, it does not prove them.
  */
 
 /** D-14 "Service requests unchanged." The loop below repeats the service GET only while unverifiable; true = in every
@@ -96,9 +113,6 @@ const RETRY_WINDOW_MS = 120000;
 /** The longest a case file's second download (D-58) may take, its body included; the window's end comes first. */
 const CONFIRM_TIMEOUT_MS = 20_000;
 
-/** The previous app's dispute 1621 script (quirk DATA-Q9), recorded for the runner. */
-const DISPUTE_1621_SCRIPT = "/ipfs/Qmf1k727vP7qZv21MDB8vwL6tfVEKPCUQAiw8CTfHStkjf";
-
 /** Old case file keys, moved to their current names as the previous app does. */
 const LEGACY_KEYS = [
   ["evidenceDisplayInterfaceURL", "evidenceDisplayInterfaceURI"],
@@ -109,13 +123,22 @@ export type CaseFileStatus = BoundStatus | "unverifiable";
 
 /**
  * Why `caseFile` is the tamper notice: `schema` (T01#0, the flagged fallback; a `rulingOptions` that is truthy and not
- * an object gives it at once, before any later step), `uri-not-content-addressed` and
- * `script-uri-not-content-addressed` (an immediate stop), `file-too-large` (the gateway sent a 2xx body above the
- * per-file byte cap, T22#2; stopped at once, as the same address gives the same bytes), `retry-window` (the 120 s
- * window ran out).
+ * an object gives it at once, before any later step), `uri-not-content-addressed` (the file is not downloaded),
+ * `script-uri-not-content-addressed` and `script-not-allowlisted` (the script's link is not content-addressed, or not
+ * on the reviewed list of the dispute's chain; the script is not downloaded), `script-mismatch` (its bytes are not the
+ * reviewed ones, the same again on a second download; it is not run), `script-duplicate-keys` (it failed on a Reality
+ * question whose JSON names a key twice), `file-too-large` (the gateway sent a 2xx body above the per-file byte cap,
+ * T22#2; stopped at once, as the same address gives the same bytes), `retry-window` (the 120 s window ran out).
  */
 export type CaseFileFallback =
-  "schema" | "uri-not-content-addressed" | "script-uri-not-content-addressed" | "file-too-large" | "retry-window";
+  | "schema"
+  | "uri-not-content-addressed"
+  | "script-uri-not-content-addressed"
+  | "script-not-allowlisted"
+  | "script-mismatch"
+  | "script-duplicate-keys"
+  | "file-too-large"
+  | "retry-window";
 
 /**
  * What happened to a registry Reality dispute's options (absent for other disputes):
@@ -139,16 +162,14 @@ export interface CaseFileProblem {
     "not an object" | "no title or ruling options" | "not a string" | "not a chain id" | "not a list of strings";
 }
 
-/** What the dynamic-script runner needs (02.3.4); the allowlist check (row 3) runs on dynamicScriptURI. */
-export interface ScriptStep {
-  /** The file's dynamicScriptURI, content-addressed (row 1 passed). */
-  readonly dynamicScriptURI: string;
-  /** The script to fetch: dynamicScriptURI, except Mainnet dispute 1621 (row 4). */
-  readonly fetchURI: string;
-  /** The chain ids passed to the script: the file's own value, else the page chain. */
-  readonly arbitratorChainID: unknown;
-  readonly arbitrableChainID: unknown;
-}
+/**
+ * What happened to a file's dynamic script (absent for a file without one and for fallback results):
+ * - `merged`: it ran, now or before the file was cached, and `caseFile` carries its result.
+ * - `failed`: its run failed, or it could not be downloaded inside the window. A new load tries again.
+ * - `not-run`: the request has no runner.
+ * After the last two, `caseFile` is the file with no ruling options.
+ */
+export type ScriptStep = "merged" | "failed" | "not-run";
 
 export interface CaseFileRequest {
   readonly chainId: CourtChainId;
@@ -156,21 +177,19 @@ export interface CaseFileRequest {
   /** disputes(id) as readDispute (core/dispute.ts) read it. */
   readonly dispute: Pick<Dispute, "arbitrated" | "ruled">;
   readonly context: ReadContext;
+  /** Runs the file's dynamic script. Absent (cards, which show title and category only): the script is not run. */
+  readonly runScript?: ScriptRunner;
 }
 
 export interface CaseFileLoad {
   readonly status: CaseFileStatus;
   /** Why the binding gave no facts (unverifiable only). */
   readonly reason?: UnverifiableReason;
-  /**
-   * The file after the load steps and finishCaseFile; the tamper notice when `fallback` is set; the file before the
-   * script and Reality steps when `script` is set.
-   */
+  /** The file after the load steps and finishCaseFile; the tamper notice when `fallback` is set. */
   readonly caseFile: unknown;
   readonly fallback?: CaseFileFallback;
   /** Schema problems (set with `fallback: "schema"`). */
   readonly problems: readonly CaseFileProblem[];
-  /** Set when the file has a content-addressed dynamicScriptURI: the later steps still have to run. */
   readonly script?: ScriptStep;
   /** The binding facts (verified, mismatch, no-pointer). */
   readonly binding?: BindingFacts;
@@ -190,6 +209,15 @@ export interface CaseFileLoad {
 /** A load's fields beside the ones every result sets. */
 type LoadFields = Pick<CaseFileLoad, "caseFile"> & Partial<CaseFileLoad>;
 
+/** A file that names a listed script: that script, and the file with its own ruling options. */
+interface ScriptedFile {
+  readonly script: ReviewedScript;
+  readonly file: Record<string, unknown>;
+}
+
+/** The load's fields drawn from one downloaded body; `scripted` is set when the file's script is still to run. */
+type JudgedFile = LoadFields & { readonly scripted?: ScriptedFile };
+
 /** The previous app's tamper notice title; the case page compares it exactly. */
 export const TAMPER_NOTICE_TITLE = "Invalid or tampered case data, refuse to arbitrate.";
 
@@ -199,7 +227,7 @@ function tamperNotice() {
     description:
       "In case you have an AdBlock enabled, please disable it and refresh the page. It may be preventing the correct working of the page. If that's not the case, the data for this case is not formatted correctly or has been tampered since the time of its submission. Please refresh the page and refuse to arbitrate if the problem persists.",
     title: TAMPER_NOTICE_TITLE,
-    rulingOptions: { type: "single-select", titles: [] },
+    rulingOptions: noRulingOptions(),
   };
 }
 
@@ -212,7 +240,7 @@ export async function loadCaseFile(
   session: CaseFileSession,
   request: CaseFileRequest,
 ): Promise<CaseFileLoad> {
-  const { chainId, disputeId, dispute, context } = request;
+  const { chainId, disputeId, dispute, context, runScript } = request;
   if (typeof disputeId !== "bigint" || disputeId < 0n) throw new Error("The dispute id is not a non-negative integer");
   const arbitrator = contractAddress(config, chainId, "klerosLiquid");
   readRpcUrl(config, chainId);
@@ -249,10 +277,25 @@ export async function loadCaseFile(
   // D-58: a GET of a file URL this load already requested is a retry of that download and uses cache mode 'reload';
   // a URL's first GET in the load keeps the browser's default mode.
   const requested = new Set<string>();
+  const cacheMode = (url: string): { cache?: "reload" } => {
+    const retry = requested.has(url);
+    requested.add(url);
+    return retry ? { cache: "reload" } : {};
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // T01#8: aborts after `limit` ms or at the window's end, whichever comes first; throws once the window is spent.
+  // The caller clears `timer`.
+  const windowSignal = (limit: number): AbortSignal => {
+    const left = start + RETRY_WINDOW_MS - clock.now();
+    if (left <= 0) throw new Error("The retry window ended before the download could start");
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), Math.min(limit, left));
+    return controller.signal;
+  };
   // The load's one Reality step, started by the first downloaded body that reaches it; a later body reuses its outcome.
   let step: ReturnType<typeof realityStep> | undefined;
   // The load steps and the schema on one downloaded body; invalid = a fallback drawn from its bytes (D-58).
-  const judgeFile = async ({ data }: { readonly data: unknown }): Promise<{ value: LoadFields; invalid: boolean }> => {
+  const judgeFile = async ({ data }: { readonly data: unknown }): Promise<{ value: JudgedFile; invalid: boolean }> => {
     const prepared = prepareCaseFile(data, chainId, disputeId, entry !== undefined);
     if (prepared.fallback !== undefined)
       return {
@@ -263,8 +306,13 @@ export async function loadCaseFile(
           ...(prepared.problems ? { problems: prepared.problems } : {}),
         },
       };
-    if (prepared.script !== undefined)
-      return { invalid: false, value: { caseFile: prepared.file, script: prepared.script } };
+    const { scripted } = prepared;
+    if (scripted !== undefined) {
+      // Replaced, not removed: a file with neither a title nor options is valid here, as its script may set them.
+      const checked = finishCaseFile({ ...scripted.file, rulingOptions: noRulingOptions() });
+      if (checked.fallback !== undefined) return { invalid: true, value: checked };
+      return { invalid: false, value: { ...checked, script: "not-run", scripted } };
+    }
     let finished: ReturnType<typeof finishCaseFile>;
     let reality: RealityStep | undefined;
     if (entry !== undefined && context === "card") {
@@ -286,6 +334,8 @@ export async function loadCaseFile(
       value: { ...finished, ...(finished.fallback || reality === undefined ? {} : { reality }) },
     };
   };
+  // What a failed script gives, also when the window ends after an attempt that reached the script step.
+  let scriptFailed: LoadFields | undefined;
   for (let attempt = 0; attempt === 0 || clock.now() - start < RETRY_WINDOW_MS; attempt++) {
     try {
       if (attempt > 0 && (facts === undefined || SERVICE_GET_IN_EVERY_STATUS))
@@ -295,23 +345,11 @@ export async function loadCaseFile(
       if (!isContentAddressed(uri) || text === undefined)
         return result({ caseFile: tamperNotice(), fallback: "uri-not-content-addressed", uri: text });
       const url = toHttpUrl(config, text) as string;
-      const retry = requested.has(url);
-      requested.add(url);
-      let file: LoadFields;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let judged: JudgedFile;
       try {
-        file = await fetchConfirmedFile(
+        judged = await fetchConfirmedFile(
           url,
-          {
-            ...(retry ? { cache: "reload" as const } : {}),
-            confirmSignal: () => {
-              const left = start + RETRY_WINDOW_MS - clock.now();
-              if (left <= 0) throw new Error("The retry window ended before the case file could be downloaded again");
-              const controller = new AbortController();
-              timer = setTimeout(() => controller.abort(), Math.min(CONFIRM_TIMEOUT_MS, left));
-              return controller.signal;
-            },
-          },
+          { ...cacheMode(url), confirmSignal: () => windowSignal(CONFIRM_TIMEOUT_MS) },
           judgeFile,
         );
       } catch (error) {
@@ -321,13 +359,31 @@ export async function loadCaseFile(
       } finally {
         clearTimeout(timer);
       }
-      const loaded = result({ ...file, uri: text });
+      const { scripted, ...checked } = judged;
+      let fields: LoadFields = { ...checked, uri: text };
+      if (scripted !== undefined && runScript !== undefined) {
+        scriptFailed = { ...fields, script: "failed" };
+        const { path, sha256 } = scripted.script;
+        const script = {
+          url: toHttpUrl(config, path) as string,
+          sha256,
+          parameters: scriptParameters(config, request, scripted.file),
+        };
+        try {
+          const download = { ...cacheMode(script.url), signal: windowSignal(RETRY_WINDOW_MS) };
+          const run = await runScriptStep(runScript, script, download);
+          fields = run.outcome === "failed" ? scriptFailed : { ...afterScript(scripted.file, run), uri: text };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      const loaded = result(fields);
       if (
         dispute.ruled &&
         facts !== undefined &&
         loaded.status !== "unverifiable" &&
         loaded.fallback === undefined &&
-        loaded.script === undefined &&
+        (loaded.script === undefined || loaded.script === "merged") &&
         (entry === undefined || loaded.reality?.outcome === "derived")
       )
         writeCachedEntry(session, chainId, disputeId, {
@@ -336,6 +392,7 @@ export async function loadCaseFile(
           facts,
           file: loaded.caseFile,
           ...(entry === undefined ? {} : { realityDerived: true }),
+          scriptSha256: scripted?.script.sha256,
         });
       return loaded;
     } catch (error) {
@@ -343,12 +400,46 @@ export async function loadCaseFile(
       console.warn("Failed to get the evidence:", error);
     }
   }
-  return result({ caseFile: tamperNotice(), fallback: "retry-window" });
+  return result(scriptFailed ?? { caseFile: tamperNotice(), fallback: "retry-window" });
+}
+
+/**
+ * What a script receives: the dispute's id and contract, and per chain the id the checked file writes (else the
+ * dispute's chain; 0 counts as absent) with our read RPC for it. The file's own RPC and contract fields are not used.
+ */
+function scriptParameters(
+  config: CourtConfig,
+  { chainId, disputeId, dispute }: CaseFileRequest,
+  file: Record<string, unknown>,
+): ScriptParameters {
+  const arbitratorChainID = (file.arbitratorChainID || chainId) as number | string;
+  const arbitrableChainID = (file.arbitrableChainID || chainId) as number | string;
+  // Not readRpcUrl, which throws: a script may need nothing from a chain we have no RPC for.
+  const rpcUrl = (id: number | string) => config.rpcUrls[id as number] || null;
+  return {
+    disputeID: disputeId.toString(),
+    arbitrableContractAddress: dispute.arbitrated,
+    arbitratorChainID,
+    arbitrableChainID,
+    arbitratorJsonRpcUrl: rpcUrl(arbitratorChainID),
+    arbitrableJsonRpcUrl: rpcUrl(arbitrableChainID),
+  };
+}
+
+function afterScript(
+  file: Record<string, unknown>,
+  run: Exclude<ScriptOutcome, { readonly outcome: "failed" }>,
+): LoadFields {
+  if (run.outcome === "mismatch") return { caseFile: tamperNotice(), fallback: "script-mismatch" };
+  if (run.outcome === "duplicate-keys") return { caseFile: tamperNotice(), fallback: "script-duplicate-keys" };
+  const finished = finishCaseFile({ ...file, ...run.fields });
+  return finished.fallback === undefined ? { ...finished, script: "merged" } : finished;
 }
 
 /**
  * A cached copy that passes every check a fresh file passes (for a registry Reality dispute: the entry's derivation
- * mark and a derived `realityQuestion` status too); otherwise the entry is removed and undefined.
+ * mark and a derived `realityQuestion` status too; for a file with a script: the digest of the script this dispute
+ * would run now, and a `realityQuestion` only the script step sets); otherwise the entry is removed and undefined.
  */
 function loadCached(
   session: CaseFileSession,
@@ -360,12 +451,17 @@ function loadCached(
 ): CaseFileLoad | undefined {
   const entry = cachedEntry(session, chainId, arbitrator, disputeId, arbitrated);
   if (entry === undefined) return undefined;
+  // Read first: prepareCaseFile drops it from every file but a registry dispute's.
+  const realityQuestion = isPlainObject(entry.file) ? entry.file.realityQuestion : undefined;
   const prepared = prepareCaseFile(entry.file, chainId, disputeId, registry);
-  const finished =
-    prepared.fallback === undefined && prepared.script === undefined ? finishCaseFile(prepared.file) : undefined;
+  const { scripted } = prepared;
+  const file = scripted && realityQuestion !== undefined ? { ...scripted.file, realityQuestion } : prepared.file;
+  const finished = prepared.fallback === undefined ? finishCaseFile(file) : undefined;
   if (
     finished === undefined ||
     finished.fallback !== undefined ||
+    entry.scriptSha256 !== scripted?.script.sha256 ||
+    (scripted && realityQuestion !== undefined && !isScriptQuestion(realityQuestion)) ||
     (registry && (entry.realityDerived !== true || !isDerivedFile(finished.caseFile))) ||
     !isContentAddressed(entry.facts.metaEvidence.uri) ||
     boundStatus(entry.facts, entry.pointer) !== entry.status
@@ -384,7 +480,17 @@ function loadCached(
     ignoredLogs: 0,
     disputeLogs: 1,
     ...(registry ? { reality: { outcome: "derived" } } : {}),
+    ...(scripted ? { script: "merged" } : {}),
   };
+}
+
+/** Exactly what the script step sets as `realityQuestion` (core/dynamic-script.ts): a status and nothing else. */
+function isScriptQuestion(value: unknown): boolean {
+  return (
+    isPlainObject(value) &&
+    Object.keys(value).length === 1 &&
+    (value.status === "unverified" || value.status === "unresolvable")
+  );
 }
 
 /** A file whose `realityQuestion` carries a status the derivation sets (core/reality-ruling-options.ts). */
@@ -443,7 +549,7 @@ async function realityStep(
           : { outcome: "unavailable", reason: lookup.reason };
       return {
         fields: {
-          rulingOptions: { type: "single-select", titles: [] },
+          rulingOptions: noRulingOptions(),
           realityQuestion: { status: lookup.failure, reason: lookup.reason, divergent: false },
         },
         reality,
@@ -507,11 +613,13 @@ function pointerUri(answer: PointerAnswer, chainId: CourtChainId, disputeId: big
 }
 
 /**
- * The steps after the gateway GET: the legacy key moves, the rulingOptions.type default and the dynamicScriptURI check
- * (not for a registry Reality dispute, P12), on the parsed body in place; for any other dispute the file's own
- * `realityQuestion` is removed first (T15#2). A `rulingOptions` that is truthy, has no `type` and is not an object
- * cannot take the type default: `fallback: "schema"` with the schema's problems at once (the same file gives the same
- * result on every try), before the script step. Never throws on data that JSON produces.
+ * The steps after the gateway GET: the legacy key moves, the rulingOptions.type default and the dynamicScriptURI
+ * checks, content-addressed and on the reviewed list of the dispute's chain (not for a registry Reality dispute, P12),
+ * on the parsed body in place; for any other dispute the file's own `realityQuestion` is removed first (T15#2). A
+ * `rulingOptions` that is truthy, has no `type` and is not an object cannot take the type default: `fallback: "schema"`
+ * with the schema's problems at once (the same file gives the same result on every try), before the script checks.
+ * `scripted` is set for a file with a listed script, a cached file whose script already ran included. Never throws on
+ * data that JSON produces.
  */
 function prepareCaseFile(
   data: unknown,
@@ -520,9 +628,9 @@ function prepareCaseFile(
   registry: boolean,
 ): {
   file: unknown;
-  fallback?: "schema" | "script-uri-not-content-addressed";
+  fallback?: "schema" | "script-uri-not-content-addressed" | "script-not-allowlisted";
   problems?: CaseFileProblem[];
-  script?: ScriptStep;
+  scripted?: ScriptedFile;
 } {
   // A null, string, number or boolean body has no keys to move: it passes these steps unchanged, and finishCaseFile
   // flags it like any other bad body.
@@ -534,8 +642,8 @@ function prepareCaseFile(
     delete file[legacyKey];
     file[updatedKey] = value;
   }
-  // T15#2: only the Reality derivation of a registry dispute gives a realityQuestion; any other file's own is dropped
-  // (fresh, cached and script-pending files alike).
+  // T15#2: the file's own realityQuestion is dropped (fresh, cached and scripted files alike): only the Reality
+  // derivation of a registry dispute and the script step set one.
   if (!registry) delete file.realityQuestion;
   const rulingOptions = file.rulingOptions;
   if (rulingOptions && !(rulingOptions as { type?: unknown }).type) {
@@ -544,22 +652,14 @@ function prepareCaseFile(
   }
   if (file.dynamicScriptURI && !registry) {
     if (!isContentAddressed(file.dynamicScriptURI)) return { file, fallback: "script-uri-not-content-addressed" };
-    const dynamicScriptURI = file.dynamicScriptURI as string;
-    return {
-      file,
-      script: {
-        dynamicScriptURI,
-        fetchURI: chainId === 1 && disputeId === 1621n ? DISPUTE_1621_SCRIPT : dynamicScriptURI,
-        arbitratorChainID: file.arbitratorChainID || chainId,
-        arbitrableChainID: file.arbitrableChainID || chainId,
-      },
-    };
+    const script = reviewedScript(chainId, disputeId, file.dynamicScriptURI);
+    return script === undefined ? { file, fallback: "script-not-allowlisted" } : { file, scripted: { script, file } };
   }
   return { file };
 }
 
 /**
- * The last step every case file passes, fresh, cached, or merged by the script runner or the Reality step (T01#0,
+ * The last step every case file passes, fresh, cached, or merged by the script step or the Reality step (T01#0,
  * T13#3): sanitizeRulingOptions on a valid file, then the schema. Returns the file (a copy with sanitized ruling
  * options) and no problems, or the tamper notice with `fallback: "schema"` and the problems. A ruling option title or
  * reserved label that is a list or has no text form gives the tamper notice and the schema's problems for the file as
@@ -602,7 +702,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
  * (beyond number range) is kept as its text, so the cached copy stays unreadable too.
  */
 function sanitizeRulingOptions(rulingOptions: unknown): Record<string, unknown> {
-  if (!isPlainObject(rulingOptions)) return { type: "single-select", titles: [] };
+  if (!isPlainObject(rulingOptions)) return noRulingOptions();
 
   const sanitized: Record<string, unknown> = { ...rulingOptions };
   if (typeof sanitized.type !== "string") sanitized.type = "single-select";

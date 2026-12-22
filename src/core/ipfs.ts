@@ -170,9 +170,10 @@ async function readFile(url: string, options: FetchFileOptions): Promise<RawFile
   return { status, bytes, contentType, declared };
 }
 
-/** One downloaded body as a loader judges it: its status, its text (decodeLikeXhr) and fetchFile's parse of it. */
+/** One downloaded body as a loader judges it: its status, bytes, text (decodeLikeXhr) and fetchFile's parse of that. */
 interface DownloadedFile {
   readonly status: number;
+  readonly bytes: Uint8Array;
   readonly text: string;
   readonly data: unknown;
 }
@@ -228,7 +229,7 @@ export async function fetchConfirmedFile<T>(
 
 function downloaded({ status, bytes, contentType }: RawFile): DownloadedFile {
   const text = decodeLikeXhr(bytes, contentType);
-  return { status, text, data: parseLikeAxios(text) };
+  return { status, bytes, text, data: parseLikeAxios(text) };
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -251,7 +252,7 @@ async function refuse(response: Response): Promise<undefined> {
 const tooLarge = new WeakSet<Error>();
 
 /**
- * Whether fetchFile rejected with the size error of a 2xx body. The content-addressed file GETs (core/casefile.ts,
+ * Whether fetchFile rejected with the size error of a 2xx body. The case file and evidence GETs (core/casefile.ts,
  * core/evidence.ts) take it as final, since the same address gives the same bytes again. A size error with another
  * status is a failed request like any other (false).
  */

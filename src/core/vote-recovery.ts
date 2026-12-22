@@ -78,9 +78,9 @@ function candidates(
 
 /**
  * The options a search counts as the case file's: undefined for absent options and for a single-select with no titles
- * and no reserved answer (the ruling options of the tamper notice and of a Reality lookup that derived nothing,
- * core/casefile.ts), which offer nothing but Refuse to Arbitrate: a commit a search under them does not find is
- * `no-case-file`, never `not-recoverable`.
+ * and no reserved answer (the ruling options of the tamper notice, of a Reality lookup that derived nothing and of a
+ * file whose dynamic script failed, core/casefile.ts), which offer nothing but Refuse to Arbitrate: a commit a search
+ * under them does not find is `no-case-file`, never `not-recoverable`.
  */
 export function loadedOptions(rulingOptions: unknown, options: AnswerOptions): AnswerOptions | undefined {
   if (rulingOptions === undefined || rulingOptions === null) return undefined;
