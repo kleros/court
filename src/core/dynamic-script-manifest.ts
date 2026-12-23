@@ -10,7 +10,8 @@ import { toIpfsPath } from "./ipfs.ts";
  *
  * To check or add a row: read the script, then take the digest of a copy that was checked against its CID, for example
  * `ipfs cat <path> | sha256sum` on an IPFS node, which checks every block. Never take it from a gateway's answer: that
- * would list whatever the gateway sent.
+ * would list whatever the gateway sent. Do not list a script that can answer with a `titles` list that has a gap in it:
+ * the checks on the merged case file (core/casefile.ts) skip a missing entry.
  *
  * A row names no contract. A dispute of any contract may use a listed script, because whoever writes a case file
  * already writes its ruling options.

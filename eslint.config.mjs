@@ -164,6 +164,7 @@ const RESTRICTIONS = {
   walletIndex: indexOnly("wallet"),
   dataIndex: indexOnly("data"),
   routingIndex: indexOnly("routing"),
+  runnerIndex: indexOnly("runner"),
   reactRouter: {
     patterns: [
       {
@@ -307,6 +308,16 @@ const dataRow = (depth) =>
     depth,
   );
 
+/** Few on purpose: the runner page's script is built from these files, apart from the app and as one small file. */
+const runnerRow = (depth) =>
+  importRow(
+    "runner",
+    "$",
+    String.raw`core/index(?:\.ts)?$`,
+    "src/runner imports only core, through its index, and no package.",
+    depth,
+  );
+
 const routingRow = (depth) =>
   importRow(
     "routing",
@@ -443,6 +454,7 @@ const SCOPES = [
   { files: ["src/core/**"], lifts: ["coreBarrel", "addressLiteral", "stakeSends"], adds: [CORE_LIBRARIES] },
   ...directoryScopes("wallet", ["reown", "walletIndex"], walletRow),
   ...directoryScopes("data", ["dataIndex", "stakeSends"], dataRow),
+  ...directoryScopes("runner", ["runnerIndex"], runnerRow),
   ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
   ...directoryScopes("shell", ["reactRouter"], shellRow),
   ...directoryScopes("atlas", ["reactRouter"], atlasRow),
@@ -503,6 +515,8 @@ const app = tseslint.config(
     ignores: TEST_CODE,
     rules: { "no-eval": "error", "no-implied-eval": "error", "no-new-func": "error" },
   },
+  // Dynamic scripts arrive as text; the runner page, a frame without an origin, evaluates them here and nowhere else.
+  { files: ["src/runner/page/evaluate.ts"], rules: { "no-eval": "off" } },
   {
     files: ["src/core/**"],
     ignores: TEST_CODE,

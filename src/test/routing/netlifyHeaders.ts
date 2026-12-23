@@ -40,18 +40,31 @@ function matchesPattern(pattern: string, path: string): boolean {
   return new RegExp(`^${source}$`).test(path);
 }
 
-/** Every value of header `name` (case-insensitive) that the rules matching `path` add, in file order. */
-export function headerValues(rules: readonly HeaderRule[], path: string, name: string): readonly string[] {
+/** The values of header `name` (case-insensitive) in each rule that matches `path` and sets it, in file order. */
+function valuesByRule(rules: readonly HeaderRule[], path: string, name: string): readonly (readonly string[])[] {
   const wanted = name.toLowerCase();
   return rules
     .filter((rule) => matchesPattern(rule.pattern, path))
-    .flatMap((rule) => rule.headers.filter(([header]) => header.toLowerCase() === wanted).map(([, value]) => value));
+    .map((rule) => rule.headers.filter(([header]) => header.toLowerCase() === wanted).map(([, value]) => value))
+    .filter((values) => values.length > 0);
+}
+
+/** Every value of header `name` for `path`. Throws when two rules set it: Netlify does not say what it sends then. */
+export function headerValues(rules: readonly HeaderRule[], path: string, name: string): readonly string[] {
+  const [values = [], ...others] = valuesByRule(rules, path, name);
+  if (others.length > 0) throw new Error(`Two rules set ${name} for ${path}.`);
+  return values;
 }
 
 /**
- * The policies a browser enforces for `path`: Netlify joins the values of every matching rule with commas, and a comma
- * separates policies in one header.
+ * The values of header `name` for the runner page, whose own rule, the last one, is meant to win over the rule for every
+ * path. An assumption: only the headers of a deploy show whether Netlify applies it so.
  */
+export function runnerPageValues(rules: readonly HeaderRule[], name: string): readonly string[] {
+  return valuesByRule(rules, RUNNER_PAGE, name).at(-1) ?? [];
+}
+
+/** The policies a browser enforces for `path`: Netlify joins a rule's equal names with commas, which separate policies. */
 export function policies(rules: readonly HeaderRule[], path: string): readonly string[] {
   return headerValues(rules, path, "Content-Security-Policy")
     .join(",")
@@ -60,7 +73,13 @@ export function policies(rules: readonly HeaderRule[], path: string): readonly s
     .filter((policy) => policy !== "");
 }
 
-/** The response paths the headers are checked for: every route, the files the build publishes, and unknown paths. */
+/** The one path with a rule of its own. */
+export const RUNNER_PAGE = "/__runner/index.html";
+
+/**
+ * The response paths checked for the app's headers: every route, the files the build publishes, and unknown paths, those
+ * beside the runner page included.
+ */
 export const SAMPLE_PATHS = [
   "/",
   "/index.html",
@@ -73,7 +92,9 @@ export const SAMPLE_PATHS = [
   "/a/b/c",
   "/137/courts",
   "/%31%30%30/courts",
-  "/__runner/index.html",
+  "/__runner/bootstrap.js",
+  "/__runner/",
+  "/__runner/x",
   "/assets/x.js",
   "/manifest.json",
   "/snapshots.json",

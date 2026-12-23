@@ -31,6 +31,12 @@ export const env = {
     130: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_UNICHAIN_HTTPS_URL),
     137: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_POLYGON_HTTPS_URL),
     8453: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_BASE_HTTPS_URL),
+    // Test networks that case files on Sepolia name. Only their scripts read them, so the app's policy leaves them out.
+    300: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_ZKSYNCSEPOLIA_HTTPS_URL),
+    1301: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_UNICHAINSEPOLIA_HTTPS_URL),
+    84532: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_BASE_SEPOLIA_HTTPS_URL),
+    421614: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_ARBITRUMSEPOLIA_HTTPS_URL),
+    11155420: setting(import.meta.env.REACT_APP_WEB3_FALLBACK_OPTIMISMSEPOLIA_HTTPS_URL),
   },
 } as const;
 

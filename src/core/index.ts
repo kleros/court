@@ -155,6 +155,7 @@ export {
   type RoundCauseResult,
 } from "./decision.ts";
 export * from "./dispute.ts";
+export type { ScriptParameters, ScriptRun, ScriptRunner, ScriptRunResult } from "./dynamic-script.ts";
 export * from "./evidence.ts";
 export * from "./ipfs.ts";
 export {

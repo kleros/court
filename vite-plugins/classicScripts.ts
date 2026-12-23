@@ -1,16 +1,16 @@
 import path from "node:path";
 import { build, type Plugin } from "vite";
 
-/** A classic script index.html loads: the path it is served at and the module it is built from, from the root. */
+/** A classic script a page loads: the path it is served at and the module it is built from, from the root. */
 interface ClassicScript {
   readonly path: `/${string}.js`;
   readonly entry: string;
 }
 
 /**
- * One classic script, built from `entry` as a single IIFE with no module syntax, so it runs as a plain `<script>`
- * before the app's module script. Built on its own (no config file, no env files, no public folder), so none of the
- * app's plugins, the headers plugin with its settings included, runs for it.
+ * One classic script, built from `entry` as a single IIFE with no module syntax, so it runs as a plain `<script>`.
+ * Built on its own (no config file, no env files, no public folder), so none of the app's plugins, the headers plugin
+ * with its settings included, runs for it.
  */
 export async function buildClassicScript(root: string, entry: string): Promise<string> {
   const result = await build({

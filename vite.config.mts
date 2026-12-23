@@ -12,8 +12,17 @@ const { version } = JSON.parse(readFileSync(new URL("./package.json", import.met
 const ids = moduleIds();
 
 export default defineConfig({
-  // The theme before the first paint: index.html loads /theme-init.js in <head>, ahead of the app's module script.
-  plugins: [react(), classicScripts([{ path: "/theme-init.js", entry: "src/shell/theme-init.ts" }]), headers(), ids],
+  plugins: [
+    react(),
+    classicScripts([
+      // The theme before the first paint: index.html loads it in <head>, ahead of the app's module script.
+      { path: "/theme-init.js", entry: "src/shell/theme-init.ts" },
+      // The script of public/__runner/index.html. Classic, because that page has no origin to load a module with.
+      { path: "/__runner/bootstrap.js", entry: "src/runner/page/main.ts" },
+    ]),
+    headers(),
+    ids,
+  ],
   // The Markdown formatter's worker (src/safe-content) is bundled apart from the page; its modules join the list.
   worker: { plugins: () => [ids.worker()] },
   define: { __COURT_VERSION__: JSON.stringify(version) },

@@ -580,6 +580,35 @@ describe("lint rules of the import table", () => {
     ).toEqual(["no-restricted-imports"]);
   });
 
+  it("lets one file evaluate text, the runner page's evaluate.ts, and only through eval", async () => {
+    const evaluate = "export const evaluate = (text: string): unknown => (0, eval)(text);\n";
+    expect(await reportedFor(evaluate, "src/runner/page/evaluate.ts")).toEqual([]);
+    expect(await reported("eval.fail.ts", "src/runner/page/evaluate.ts")).toEqual(["no-new-func", "no-implied-eval"]);
+    for (const at of ["src/runner/host.ts", "src/runner/page/run.ts", "src/runner/page/again/evaluate.ts"])
+      expect(await reportedFor(evaluate, at), at).toEqual(["no-eval"]);
+  });
+
+  it("keeps the runner's files behind src/runner/index.ts, and lets them import only core's index", async () => {
+    const run = 'export { run } from "../../runner/page/run.ts";\n';
+    for (const at of [NO_ROW, "src/pages/case/Case.tsx", "src/data/sends/stake.ts"])
+      expect(await reportedFor(run, at), at).toContain("no-restricted-imports");
+    expect(await reportedFor('export { runScript } from "../../runner/index.ts";\n', NO_ROW)).toEqual([]);
+
+    const at = "src/runner/page/run.ts";
+    for (const line of [
+      'export type { ScriptRun } from "../../core/index.ts";',
+      'export { readRunMessage } from "../messages.ts";',
+      'export { evaluate } from "./evaluate.ts";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual([]);
+    for (const line of [
+      'export { sha256 } from "viem";',
+      'export { env } from "../../env.ts";',
+      'export { createServices } from "../../data/index.ts";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toContain("no-restricted-imports");
+  });
+
   it("reports rehype-raw and the library's FileViewer everywhere, safe content included", async () => {
     for (const at of ["src/safe-content/SafeMarkdown.tsx", "src/ui/Viewer/Viewer.tsx", NO_ROW]) {
       expect(await reportedFor('export { default } from "rehype-raw";\n', at), at).toContain("no-restricted-imports");

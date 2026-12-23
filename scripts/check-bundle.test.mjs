@@ -20,6 +20,7 @@ import {
   packageFingerprints,
   packageFolder,
   packageTextProblems,
+  runnerPageProblems,
   stylesheetProblems,
   workerConditionChanges,
   workerConditionProblems,
@@ -45,14 +46,14 @@ const INDEX_HTML = `<!doctype html>
   </body>
 </html>`;
 
-/** A built dist/_headers: the policy filled in, as the headers plugin writes it. */
-const CLEAN_HEADERS = `# Netlify response headers.
-/*
-  Content-Security-Policy: default-src 'self'; frame-ancestors 'none'
-  X-Frame-Options: DENY
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-`;
+/** A built dist/_headers: the app's own file, with the policy filled in as the headers plugin does. */
+const CLEAN_HEADERS = (await readFile(path.join(PROJECT, "public", "_headers"), "utf8")).replace(
+  "__APP_CSP__",
+  "default-src 'self'; frame-ancestors 'none'",
+);
+
+/** The runner page, which the build copies as it is. */
+const RUNNER_PAGE = await readFile(path.join(PROJECT, "public", "__runner", "index.html"), "utf8");
 
 const CLEAN_LIST = {
   chunks: [
@@ -61,9 +62,10 @@ const CLEAN_LIST = {
   ],
 };
 
-/** The classic scripts as the build writes them: the theme script and the two retirement workers. */
+/** The classic scripts as the build writes them: the theme's, the runner page's and the two retirement workers. */
 const CLEAN_CLASSIC = {
   "theme-init.js": '(function(){document.documentElement.classList.toggle("dark",false)})();\n',
+  "__runner/bootstrap.js": '(function(){window.addEventListener("message",()=>{})})();\n',
   "sw.js": 'self.addEventListener("install",()=>{self.skipWaiting()});\n',
   "service-worker.js": 'self.addEventListener("activate",()=>{self.registration.unregister()});\n',
 };
@@ -75,13 +77,14 @@ afterAll(() => rm(scratch, { recursive: true, force: true }));
 let counter = 0;
 
 /**
- * A build: a dist directory with the given index.html, _headers, chunk files (by default the clean list's), classic
- * scripts (by default the clean ones; a `null` value leaves one out) and other files by content, and its module list
- * beside it; `null` leaves that file out.
+ * A build: a dist directory with the given index.html, _headers, runner page, chunk files (by default the clean
+ * list's), classic scripts (by default the clean ones; a `null` value leaves one out) and other files by content, and
+ * its module list beside it; `null` leaves that file out.
  */
 async function makeBuild({
   html = INDEX_HTML,
   headers = CLEAN_HEADERS,
+  runnerPage = RUNNER_PAGE,
   list = CLEAN_LIST,
   files = CLEAN_LIST.chunks.map((chunk) => chunk.file),
   classic = {},
@@ -93,6 +96,7 @@ async function makeBuild({
   const listFile = path.join(root, MODULE_IDS_FILE);
   await mkdir(path.dirname(listFile), { recursive: true });
   await mkdir(path.join(dist, "assets"), { recursive: true });
+  await mkdir(path.join(dist, "__runner"), { recursive: true });
   for (const file of files) await writeFile(path.join(dist, file), 'console.log("chunk");\n');
   for (const [file, text] of Object.entries({ ...CLEAN_CLASSIC, ...classic }))
     if (text !== null) await writeFile(path.join(dist, file), text);
@@ -102,6 +106,7 @@ async function makeBuild({
   }
   if (html !== null) await writeFile(path.join(dist, "index.html"), html);
   if (headers !== null) await writeFile(path.join(dist, "_headers"), headers);
+  if (runnerPage !== null) await writeFile(path.join(dist, "__runner", "index.html"), runnerPage);
   if (list !== null) await writeFile(listFile, typeof list === "string" ? list : JSON.stringify(list));
   return { dist, listFile };
 }
@@ -145,6 +150,15 @@ describe("the module list", () => {
     expect(moduleListProblems(list)).toEqual([
       "dist/assets/index-abc.js bundles the test module src/core/testing/rpc-fixture.ts.",
     ]);
+  });
+
+  it("rejects a chunk that bundles a module of the runner page, and accepts the app's side of the runner", () => {
+    const app = ["src/runner/host.ts", "src/runner/messages.ts"];
+    const list = withChunkModules("assets/index-abc.js", [...app, "src/runner/page/evaluate.ts"]);
+    expect(moduleListProblems(list)).toEqual([
+      "dist/assets/index-abc.js bundles src/runner/page/evaluate.ts, which belongs to the runner page alone.",
+    ]);
+    expect(moduleListProblems(withChunkModules("assets/index-abc.js", app))).toEqual([]);
   });
 
   it("accepts modules whose names only start like the test folders", () => {
@@ -356,7 +370,7 @@ describe("dist/index.html", () => {
 });
 
 describe("dist/_headers", () => {
-  it("accepts one rule for /* with one policy, DENY, nosniff and the referrer policy", () => {
+  it("accepts the app's own file: a rule for /*, then the runner page's", () => {
     expect(headersProblems(CLEAN_HEADERS)).toEqual([]);
   });
 
@@ -366,16 +380,43 @@ describe("dist/_headers", () => {
     );
   });
 
-  it("rejects a rule other than /*", () => {
+  const rulesProblem = (found) =>
+    `dist/_headers has rules for ${found}; expected are one for /* and, after it, one for /__runner/index.html.`;
+
+  it("rejects a third rule", () => {
     expect(headersProblems(`${CLEAN_HEADERS}/__runner/*\n  X-Frame-Options: SAMEORIGIN\n`)).toEqual([
-      "dist/_headers has a rule for /__runner/*; only the rule for /* is expected.",
+      rulesProblem("/*, /__runner/index.html, /__runner/*"),
     ]);
   });
 
   it("rejects the four headers split between two rules for /*", () => {
     const split = CLEAN_HEADERS.replace("  X-Content-Type-Options", "/*\n  X-Content-Type-Options");
-    expect(headersProblems(split)).toEqual(["dist/_headers has 2 rules for /* instead of one."]);
+    expect(headersProblems(split)).toEqual([rulesProblem("/*, /*, /__runner/index.html")]);
   });
+
+  it("rejects the runner page's rule before the one for /*", () => {
+    const at = CLEAN_HEADERS.indexOf("/__runner/index.html\n");
+    expect(headersProblems(`${CLEAN_HEADERS.slice(at)}${CLEAN_HEADERS.slice(0, at)}`)).toEqual([
+      rulesProblem("/__runner/index.html, /*"),
+    ]);
+  });
+
+  for (const [name, from, to] of [
+    ["a sandbox that keeps the origin", "sandbox allow-scripts;", "sandbox allow-scripts allow-same-origin;"],
+    ["no sandbox", "sandbox allow-scripts; ", ""],
+    ["framing by any page", "frame-ancestors 'self'", "frame-ancestors *"],
+    ["scripts from any https address", "script-src 'self'", "script-src https:"],
+    ["scripts without eval", " 'unsafe-eval'", ""],
+    ["inline scripts", "'unsafe-eval'", "'unsafe-eval' 'unsafe-inline'"],
+    ["another framing header", "X-Frame-Options: SAMEORIGIN", "X-Frame-Options: DENY"],
+    ["a header more", "X-Frame-Options: SAMEORIGIN", "X-Frame-Options: SAMEORIGIN\n  Cache-Control: no-store"],
+  ]) {
+    it(`rejects a runner page rule with ${name}`, () => {
+      expect(headersProblems(CLEAN_HEADERS.replace(from, to))).toEqual([
+        "dist/_headers does not give /__runner/index.html exactly its policy and X-Frame-Options: SAMEORIGIN.",
+      ]);
+    });
+  }
 
   for (const [line, problem] of [
     [
@@ -420,6 +461,35 @@ describe("dist/_headers", () => {
 
   it("rejects a file that is not a headers file", () => {
     expect(headersProblems("  X-Frame-Options: DENY\n")).toEqual(["dist/_headers is not a headers file."]);
+  });
+});
+
+describe("dist/__runner/index.html", () => {
+  const CHARSET = '<meta charset="utf-8" />';
+  const SCRIPT_TAG = '<script src="/__runner/bootstrap.js"></script>';
+  const charsetProblem = "dist/__runner/index.html does not declare UTF-8 first in its <head>.";
+  const scriptProblem = "dist/__runner/index.html does not load exactly one script, /__runner/bootstrap.js.";
+
+  for (const [name, from, to, problem] of [
+    ["without a charset", CHARSET, "", charsetProblem],
+    ["with another charset", CHARSET, '<meta charset="windows-1252">', charsetProblem],
+    ["with its charset on an element that sets none", CHARSET, '<title charset="utf-8"></title>', charsetProblem],
+    ["with its charset after another element", "<head>", '<head><link rel="icon" href="/x.ico">', charsetProblem],
+    ["without the script", SCRIPT_TAG, "", scriptProblem],
+    ["with a second script", SCRIPT_TAG, `${SCRIPT_TAG}<script>1</script>`, scriptProblem],
+    ["with the script as a module", "<script src", '<script type="module" src', scriptProblem],
+    ["with the script async", "<script src", "<script async src", scriptProblem],
+  ]) {
+    it(`rejects a page ${name}`, () => {
+      expect(runnerPageProblems(RUNNER_PAGE.replace(from, to))).toEqual([problem]);
+    });
+  }
+
+  it("rejects a dist directory without the page or its script", async () => {
+    expect((await checkMade({ runnerPage: null })).problems).toEqual(["dist/__runner/index.html is missing."]);
+    expect((await checkMade({ classic: { "__runner/bootstrap.js": null } })).problems).toEqual([
+      "dist/__runner/bootstrap.js is missing.",
+    ]);
   });
 });
 
@@ -744,6 +814,7 @@ describe("a real build with vite-plugins/moduleIds.ts", { timeout: 60_000 }, () 
       "src/test/doubles.js": 'export const double = "test double";\n',
       "src/core/testing/fixture.js": 'export const fixture = "core fixture";\n',
       "public/_headers": CLEAN_HEADERS,
+      "public/__runner/index.html": RUNNER_PAGE,
       ...extra,
     };
     for (const [name, content] of Object.entries(files)) {
@@ -873,5 +944,32 @@ describe("the app's Markdown formatter in a production build", { timeout: 120_00
     expect(pageModules.some((id) => id.endsWith("src/safe-content/SafeMarkdown.tsx"))).toBe(true);
     expect(pageModules.filter((id) => PARSE_PACKAGE.test(id))).toEqual([]);
     expect(await workerConditionProblems(list, root)).toEqual([]);
+  });
+});
+
+describe("the runner page in a production build", { timeout: 60_000 }, () => {
+  it("is published with the one script the app's own config builds for it, which evaluates text", async () => {
+    counter += 1;
+    const root = path.join(scratch, `runner-${String(counter)}`);
+    await mkdir(root, { recursive: true });
+    await writeFile(path.join(root, "main.js"), 'console.log("main");\n');
+    const outDir = path.join(root, "dist");
+    // The app's own public folder and classic scripts around a small entry.
+    await build({
+      root: PROJECT,
+      configFile: false,
+      envDir: false,
+      logLevel: "silent",
+      build: { outDir, emptyOutDir: true, rollupOptions: { input: path.join(root, "main.js") } },
+      plugins: [config.plugins?.flat().find((plugin) => plugin?.name === "court:classic-scripts")],
+    });
+    expect(runnerPageProblems(await readFile(path.join(outDir, "__runner", "index.html"), "utf8"))).toEqual([]);
+    const bootstrap = await readFile(path.join(outDir, "__runner", "bootstrap.js"), "utf8");
+    expect(classicScriptProblems("__runner/bootstrap.js", bootstrap)).toEqual([]);
+    // Indirect, so it evaluates in the global scope: a plain eval(...) would do so inside the bootstrap's function.
+    expect(bootstrap.match(/\beval\b/g)).toHaveLength(1);
+    expect(bootstrap).toMatch(/\(0,\s*eval\)\(/);
+    // It takes types from core, no code: with core's code it would be many times as large.
+    expect(bootstrap.length).toBeLessThan(5000);
   });
 });

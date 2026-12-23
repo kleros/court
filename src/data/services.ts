@@ -16,11 +16,13 @@ import {
   type DashboardSession,
   type EvidenceReloads,
   type NotificationSession,
+  type ScriptRunner,
   type StakeSession,
   type VoteSession,
   type VoteStorage,
 } from "../core/index.ts";
 import { courtConfig } from "../env.ts";
+import { runScript } from "../runner/index.ts";
 import { createCoreWallet, type CoreWallet, type Wallet } from "../wallet/index.ts";
 
 /** Core's sessions for one document, with the config and wallet they work with. */
@@ -38,6 +40,8 @@ export interface Services {
   readonly dashboard: DashboardSession;
   readonly appeal: AppealSession;
   readonly evidenceReloads: EvidenceReloads;
+  /** Runs a case file's dynamic script. Only the case page loads a file with it: a list of cases never runs one. */
+  readonly runScript: ScriptRunner;
 }
 
 /** Called once per document, outside render. `storage` undefined: nothing is stored or read back. */
@@ -54,6 +58,7 @@ export function createServices(config: CourtConfig, storage: VoteStorage | undef
     dashboard: createDashboardSession(config),
     appeal: createAppealSession(),
     evidenceReloads: createEvidenceReloads(),
+    runScript,
   };
 }
 

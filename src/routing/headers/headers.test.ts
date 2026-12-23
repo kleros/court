@@ -7,6 +7,8 @@ import {
   KEYED_ENV,
   parseNetlifyHeaders,
   policies,
+  RUNNER_PAGE,
+  runnerPageValues,
   SAMPLE_PATHS,
 } from "../../test/routing/netlifyHeaders.ts";
 import { DEFAULT_IPFS_GATEWAY, KLEROSBOARD_URLS } from "../../core/index.ts";
@@ -55,6 +57,15 @@ const NOT_ENDPOINTS = [
   "REACT_APP_WALLETCONNECT_PROJECT_ID",
 ];
 
+/** RPCs src/env.ts reads for dynamic scripts alone: the runner page connects to them, under its own policy. */
+const SCRIPT_RPC_SETTINGS = [
+  "REACT_APP_WEB3_FALLBACK_ARBITRUMSEPOLIA_HTTPS_URL",
+  "REACT_APP_WEB3_FALLBACK_BASE_SEPOLIA_HTTPS_URL",
+  "REACT_APP_WEB3_FALLBACK_OPTIMISMSEPOLIA_HTTPS_URL",
+  "REACT_APP_WEB3_FALLBACK_UNICHAINSEPOLIA_HTTPS_URL",
+  "REACT_APP_WEB3_FALLBACK_ZKSYNCSEPOLIA_HTTPS_URL",
+];
+
 /**
  * The wallet stack's fixed endpoints, written out so removing one fails: AppKit's API and remote configuration, its
  * RPC, its analytics events and WalletConnect's relay; and the frame of WalletConnect's verify server.
@@ -77,6 +88,14 @@ const FOUR_HEADERS = [
   ["Referrer-Policy", "strict-origin-when-cross-origin"],
 ];
 
+const RUNNER_PAGE_HEADERS = [
+  [
+    "Content-Security-Policy",
+    "sandbox allow-scripts; frame-ancestors 'self'; script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'",
+  ],
+  ["X-Frame-Options", "SAMEORIGIN"],
+] as const;
+
 /** The message the policy build fails with; the test fails if it does not throw. */
 function failureOf(env: Record<string, string>): string {
   try {
@@ -88,9 +107,11 @@ function failureOf(env: Record<string, string>): string {
 }
 
 describe("public/_headers", () => {
-  it("is one rule for every path with the policy placeholder, DENY, nosniff and the referrer policy", () => {
-    expect(RULES.map((rule) => rule.pattern)).toEqual(["/*"]);
-    expect(RULES[0]?.headers).toEqual(FOUR_HEADERS);
+  it("is one rule for every path with the policy placeholder, DENY, nosniff and the referrer policy, then the runner page's", () => {
+    expect(RULES).toEqual([
+      { pattern: "/*", headers: FOUR_HEADERS },
+      { pattern: RUNNER_PAGE, headers: RUNNER_PAGE_HEADERS },
+    ]);
     expect(HEADERS_TEXT).not.toMatch(/Report-Only/i);
   });
 
@@ -109,6 +130,15 @@ describe("public/_headers", () => {
         expect(headerValues(built, path, "Content-Security-Policy-Report-Only")).toEqual([]);
       });
     }
+
+    it("gives the runner page its own policy and framing header, and the other two of every path", () => {
+      for (const [name, value] of RUNNER_PAGE_HEADERS) {
+        expect(runnerPageValues(built, name), name).toEqual([value]);
+        expect(() => headerValues(built, RUNNER_PAGE, name), name).toThrow("Two rules set");
+      }
+      expect(headerValues(built, RUNNER_PAGE, "X-Content-Type-Options")).toEqual(["nosniff"]);
+      expect(headerValues(built, RUNNER_PAGE, "Referrer-Policy")).toEqual(["strict-origin-when-cross-origin"]);
+    });
   });
 });
 
@@ -301,8 +331,16 @@ describe("the endpoint settings and src/env.ts", () => {
     expect(settingNames(source)).toEqual(["REACT_APP_DOT_URL", "REACT_APP_BRACKET_URL", "REACT_APP_DESTRUCTURED_URL"]);
   });
 
-  it("every setting src/env.ts reads is either an endpoint or a known setting that is none", () => {
-    for (const name of read) expect([...ENDPOINT_SETTINGS, ...NOT_ENDPOINTS], name).toContain(name);
+  it("every setting src/env.ts reads is an endpoint of the app, an RPC for scripts, or a known setting that is none", () => {
+    const known = [...ENDPOINT_SETTINGS, ...SCRIPT_RPC_SETTINGS, ...NOT_ENDPOINTS];
+    for (const name of read) expect(known, name).toContain(name);
+  });
+
+  it("an RPC for scripts is one src/env.ts reads, and changes nothing in the app's policy", () => {
+    for (const name of SCRIPT_RPC_SETTINGS) {
+      expect(read, name).toContain(name);
+      expect(buildAppCsp({ [name]: "https://script-rpc.example" }), name).toBe(buildAppCsp({}));
+    }
   });
 
   it("every endpoint setting is one src/env.ts reads", () => {

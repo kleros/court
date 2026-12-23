@@ -12,17 +12,21 @@
  *   different entries anywhere in it, or, with "worker" tried before its other keys, gives another entry than the
  *   page's own conditions: vite.config.mts puts "worker" first for every bundle, so such a package could load its
  *   worker file on the page;
+ * - a chunk bundles a module of src/runner/page, which evaluates scripts and belongs to the runner page alone;
  * - dist/index.html has an inline script, or a script, module preload, stylesheet or font from another origin, or does
  *   not load /theme-init.js as a classic script in <head> before its module scripts;
- * - dist/theme-init.js, dist/sw.js or dist/service-worker.js is missing or is no classic script (an import or export
- *   statement, or an import() call), or one of the two workers has a fetch handler;
+ * - dist/theme-init.js, dist/__runner/bootstrap.js, dist/sw.js or dist/service-worker.js is missing or is no classic
+ *   script (an import or export statement, or an import() call), or one of the two workers has a fetch handler;
+ * - dist/__runner/index.html is missing, does not declare UTF-8 first in its <head>, or does not load
+ *   /__runner/bootstrap.js as its one script;
  * - a stylesheet in dist imports a stylesheet, or loads a font, from another origin; or dist holds a font file;
  * - a chunk or source map holds a fingerprint of package.json: its description, its repository, or the quoted text
  *   "devDependencies" or "packageManager";
- * - dist/_headers is missing, still holds the policy placeholder, has a rule other than /*, or its /* rule does not
+ * - dist/_headers is missing, still holds the policy placeholder, has other rules than one for /* and, after it, one for
+ *   the runner page, or gives the runner page other headers than its own policy and SAMEORIGIN; or its /* rule does not
  *   give each of X-Frame-Options, X-Content-Type-Options and Referrer-Policy as exactly one field with its value (DENY,
  *   nosniff, the referrer policy), or gives other than one nonempty Content-Security-Policy policy (its field values
- *   split at commas), or a policy holds 'unsafe-eval'.
+ *   split at commas), or one that holds 'unsafe-eval'.
  * It also fails when dist/ or dist/index.html is missing, or when the module list that vite-plugins/moduleIds.ts writes
  * is missing, unreadable or not a module list, because then there is nothing to check (so a build without the plugin
  * cannot pass); and when the list is not this build's: it names a chunk the dist directory lacks, or leaves out a module
@@ -45,12 +49,14 @@ const DEFAULT_MODULE_IDS = fileURLToPath(new URL(`../${MODULE_IDS_FILE}`, import
 const DEFAULT_PACKAGE = fileURLToPath(new URL("../package.json", import.meta.url));
 
 /** The classic scripts the build writes from public/ and vite-plugins/classicScripts.ts; the last two are workers. */
-const CLASSIC_SCRIPTS = ["theme-init.js", "sw.js", "service-worker.js"];
+const CLASSIC_SCRIPTS = ["theme-init.js", "__runner/bootstrap.js", "sw.js", "service-worker.js"];
 const WORKERS = new Set(["sw.js", "service-worker.js"]);
 
 const FONT_FILE = /\.(?:woff2?|ttf|otf|eot)$/i;
 
 const TEST_MODULE = /^src\/(?:test|core\/testing)\//;
+
+const RUNNER_PAGE_MODULE = /^src\/runner\/page\//;
 
 /** Whether a module id carries Vite's query for a worker inlined into its importer (`?worker&inline`). */
 function isInlineWorker(id) {
@@ -96,6 +102,9 @@ export function moduleListProblems(list) {
   for (const chunk of list.chunks) {
     for (const module of chunk.modules.filter((id) => TEST_MODULE.test(id))) {
       problems.push(`dist/${chunk.file} bundles the test module ${module}.`);
+    }
+    for (const module of chunk.modules.filter((id) => RUNNER_PAGE_MODULE.test(id))) {
+      problems.push(`dist/${chunk.file} bundles ${module}, which belongs to the runner page alone.`);
     }
     for (const module of chunk.modules.filter(isInlineWorker)) {
       problems.push(`dist/${chunk.file} inlines the worker ${module}, which would start as a blob: worker.`);
@@ -256,6 +265,18 @@ function loadsThemeInitFirst(document) {
   return false;
 }
 
+/** Problems with dist/__runner/index.html, the page that runs dynamic scripts. */
+export function runnerPageProblems(html) {
+  const { document } = new JSDOM(html).window;
+  const problems = [];
+  if (!document.head.firstElementChild?.matches('meta[charset="utf-8" i]'))
+    problems.push("dist/__runner/index.html does not declare UTF-8 first in its <head>.");
+  const scripts = [...document.scripts].map((script) => script.outerHTML);
+  if (scripts.join() !== '<script src="/__runner/bootstrap.js"></script>')
+    problems.push("dist/__runner/index.html does not load exactly one script, /__runner/bootstrap.js.");
+  return problems;
+}
+
 /** Problems with a classic script the build writes: it must run as a plain <script> or worker, without modules. */
 export function classicScriptProblems(name, text) {
   if (text === undefined) return [`dist/${name} is missing.`];
@@ -301,11 +322,22 @@ export function packageTextProblems(name, text, fingerprints) {
     : [];
 }
 
-/** The headers every response gets, from dist/_headers' one rule `/*`; the policy's value is the build's. */
+/** The headers every response gets, from dist/_headers' rule for /*; the policy's value is the build's. */
 const REQUIRED_HEADERS = [
   ["X-Frame-Options", "DENY"],
   ["X-Content-Type-Options", "nosniff"],
   ["Referrer-Policy", "strict-origin-when-cross-origin"],
+];
+
+const RUNNER_PAGE = "/__runner/index.html";
+
+/** The runner page's own two headers, in the form parseHeaders gives. */
+const RUNNER_PAGE_HEADERS = [
+  [
+    "content-security-policy",
+    "sandbox allow-scripts; frame-ancestors 'self'; script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'",
+  ],
+  ["x-frame-options", "SAMEORIGIN"],
 ];
 
 /**
@@ -335,11 +367,15 @@ export function headersProblems(text) {
   const rules = parseHeaders(text);
   if (rules === undefined) return ["dist/_headers is not a headers file."];
   const problems = [];
-  for (const { pattern } of rules.filter((rule) => rule.pattern !== "/*"))
-    problems.push(`dist/_headers has a rule for ${pattern}; only the rule for /* is expected.`);
-  const catchAll = rules.filter((rule) => rule.pattern === "/*");
-  if (catchAll.length !== 1) problems.push(`dist/_headers has ${String(catchAll.length)} rules for /* instead of one.`);
-  const all = catchAll.flatMap((rule) => rule.headers);
+  const patterns = rules.map((rule) => rule.pattern).join(", ");
+  if (patterns !== `/*, ${RUNNER_PAGE}`)
+    problems.push(
+      `dist/_headers has rules for ${patterns}; expected are one for /* and, after it, one for ${RUNNER_PAGE}.`,
+    );
+  const headersOf = (pattern) => rules.filter((rule) => rule.pattern === pattern).flatMap((rule) => rule.headers);
+  if (JSON.stringify(headersOf(RUNNER_PAGE)) !== JSON.stringify(RUNNER_PAGE_HEADERS))
+    problems.push(`dist/_headers does not give ${RUNNER_PAGE} exactly its policy and X-Frame-Options: SAMEORIGIN.`);
+  const all = headersOf("/*");
   const values = (name) => all.filter(([header]) => header === name.toLowerCase()).map(([, value]) => value);
   const policies = values("Content-Security-Policy")
     .flatMap((value) => value.split(","))
@@ -444,6 +480,10 @@ export async function checkBundle(distDirectory, moduleIdsFile, packageFile = DE
   if (html === undefined) problems.push("dist/index.html is missing.");
   else problems.push(...indexHtmlProblems(html));
 
+  const runnerPage = await readText(path.join(distDirectory, RUNNER_PAGE));
+  if (runnerPage === undefined) problems.push(`dist${RUNNER_PAGE} is missing.`);
+  else problems.push(...runnerPageProblems(runnerPage));
+
   const headers = await readText(path.join(distDirectory, "_headers"));
   if (headers === undefined) problems.push("dist/_headers is missing.");
   else problems.push(...headersProblems(headers));
@@ -488,7 +528,7 @@ async function main() {
     return 1;
   }
   console.info(
-    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inlined worker, no page module of a package whose worker condition picks another file, no inline script, no script, module preload, stylesheet or font from another origin, no font file, the theme script and both workers classic, no worker fetch handler, no package.json text but the version, every response gets the app's policy and DENY.`,
+    `Bundle check passed: ${String(chunks)} chunks, ${String(modules)} modules, the module list is this build's, no test module, no inlined worker, no page module of a package whose worker condition picks another file, no inline script, no script, module preload, stylesheet or font from another origin, no font file, the theme script, the runner page's script and both workers classic, no worker fetch handler, the runner page whole and its code in no chunk, no package.json text but the version, the app's policy and DENY for every response and the runner page's own for that page.`,
   );
   return 0;
 }

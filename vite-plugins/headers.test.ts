@@ -73,6 +73,9 @@ describe("the headers plugin in a real build", { timeout: 120_000 }, () => {
       ]);
       expect(headerValues(rules, samplePath, "Content-Security-Policy-Report-Only"), samplePath).toEqual([]);
     }
+    // The runner page's rule is published as it is: no setting reaches it.
+    const published = parseNetlifyHeaders(await readFile(PUBLIC_HEADERS, "utf8"));
+    expect(rules.slice(1)).toEqual(published.slice(1));
   });
 
   for (const name of ENDPOINT_SETTINGS) {
