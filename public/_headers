@@ -1,0 +1,12 @@
+# Netlify response headers: the first rule for every response, the second for the one page that differs.
+# vite-plugins/headers.ts fills in the app's policy at build.
+/*
+  Content-Security-Policy: __APP_CSP__
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# The runner page (src/runner): only the court frames it, and it evaluates dynamic scripts without an origin of its own.
+/__runner/index.html
+  Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'; script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'
+  X-Frame-Options: SAMEORIGIN

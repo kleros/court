@@ -1,0 +1,91 @@
+/* The app's theme. kleros-ui.json "theme" names this file, and src/index.css imports it right after the library's
+   theme.css, so a value set here replaces the library's, for its components and the app's classes alike.
+   Each commented line is a library token with the library's own value. To change one, uncomment it and set the
+   value: in :root for light, in :root.dark for dark. A token set in :root only keeps the library's dark value.
+   npm run ui:check holds this file to this shape: @layer base, rules on :root and :root.dark only, the library's
+   own token names only, no !important. One theme per app, and no themes on a part of the page. The theme's
+   contrast is the app's to check: the library's own light theme has known AA contrast gaps.
+   Court's values: the Facet Cards design's tokens, light and dark; 8px corners everywhere; the stock shadow. */
+@layer base {
+  :root {
+    /* --klerosUIComponentsPrimaryPurple: #4d00b4; */
+    /* --klerosUIComponentsSecondaryPurple: #9013fe; */
+    --klerosUIComponentsMediumPurple: #ede6f8;
+    /* --klerosUIComponentsLightPurple: #fbf9fe; */
+    --klerosUIComponentsPrimaryBlue: #0072c6;
+    --klerosUIComponentsSecondaryBlue: #005a9c;
+    /* --klerosUIComponentsMediumBlue: #f0f9ff; */
+    /* --klerosUIComponentsLightBlue: #fcfeff; */
+    --klerosUIComponentsPrimaryText: #1b003f;
+    --klerosUIComponentsSecondaryText: #5a5874;
+    --klerosUIComponentsStroke: #ddd0f1;
+    /* --klerosUIComponentsLightGrey: #fafafa; */
+    /* --klerosUIComponentsWhiteBackground: #ffffff; */
+    --klerosUIComponentsLightBackground: #ede6f8;
+    /* --klerosUIComponentsImageCheckerColor: #e0e0e0; */
+    /* --klerosUIComponentsDefaultShadow: #00000002; */
+    /* --klerosUIComponentsHoveredShadow: #00000002; */
+    --klerosUIComponentsSuccess: #00873a;
+    /* --klerosUIComponentsSuccessLight: #f0fbf2; */
+    /* --klerosUIComponentsWarning: #ff9900; */
+    /* --klerosUIComponentsWarningLight: #fff9f0; */
+    --klerosUIComponentsError: #d5002c;
+    /* --klerosUIComponentsErrorLight: #fef0f3; */
+    /* --klerosUIComponentsTint: #d14eff; */
+    /* --klerosUIComponentsTintMedium: #fcf4ff; */
+    /* --klerosUIComponentsTintPurple: #f4f0fa; */
+    /* --klerosUIComponentsDarkPurple: #220050; */
+    /* --klerosUIComponentsVioletPurple: #6a1dcd; */
+    /* --klerosUIComponentsLavenderPurple: #bb72ff; */
+    /* --klerosUIComponentsWhiteLowOpacitySubtle: #ffffff0d; */
+    /* --klerosUIComponentsWhiteLowOpacityStrong: #ffffff26; */
+    /* --klerosUIComponentsBlackLowOpacity: #00000080; */
+    /* --klerosUIComponentsSkeletonBackground: #ebebeb; */
+    /* --klerosUIComponentsSkeletonHighlight: #f5f5f5; */
+    /* --klerosUIComponentsPaleCyan: #acffff; */
+    /* --klerosUIComponentsLimeGreen: #f3ffd9; */
+    /* --klerosUIComponentsTransitionSpeed: .25s; */
+    --klerosUIComponentsBaseRadius: 8px;
+  }
+
+  :root.dark {
+    /* --klerosUIComponentsName: dark; */
+    /* --klerosUIComponentsPrimaryPurple: #7e1bd4; */
+    /* --klerosUIComponentsSecondaryPurple: #b45fff; */
+    --klerosUIComponentsMediumPurple: #4a1a8c;
+    /* --klerosUIComponentsLightPurple: #fcfbff; */
+    --klerosUIComponentsPrimaryBlue: #52aff2;
+    --klerosUIComponentsSecondaryBlue: #7cc6fa;
+    /* --klerosUIComponentsMediumBlue: #2e206c; */
+    --klerosUIComponentsLightBlue: #4a1a8c;
+    /* --klerosUIComponentsPrimaryText: #daf0ff; */
+    /* --klerosUIComponentsSecondaryText: #becce5; */
+    --klerosUIComponentsStroke: #5746a6;
+    /* --klerosUIComponentsLightGrey: #2d1865; */
+    --klerosUIComponentsWhiteBackground: #280f5e;
+    /* --klerosUIComponentsLightBackground: #1b003f; */
+    /* --klerosUIComponentsImageCheckerColor: #2c0d63; */
+    /* --klerosUIComponentsDefaultShadow: #00000000; */
+    /* --klerosUIComponentsHoveredShadow: #42498f80; */
+    /* --klerosUIComponentsSuccess: #65dc7f; */
+    /* --klerosUIComponentsSuccessLight: #32355b; */
+    /* --klerosUIComponentsWarning: #ffc46b; */
+    /* --klerosUIComponentsWarningLight: #451f54; */
+    /* --klerosUIComponentsError: #ff5a78; */
+    /* --klerosUIComponentsErrorLight: #360652; */
+    /* --klerosUIComponentsTint: #ddb6ff; */
+    /* --klerosUIComponentsTintMedium: #401d6c; */
+    /* --klerosUIComponentsTintPurple: #2f0960; */
+    --klerosUIComponentsDarkPurple: #12002b;
+    /* --klerosUIComponentsVioletPurple: #6a1dcd; */
+    /* --klerosUIComponentsLavenderPurple: #bb72ff; */
+    /* --klerosUIComponentsWhiteLowOpacitySubtle: #ffffff0f; */
+    /* --klerosUIComponentsWhiteLowOpacityStrong: #ffffff24; */
+    /* --klerosUIComponentsBlackLowOpacity: #00000080; */
+    /* --klerosUIComponentsSkeletonBackground: #3a2270; */
+    /* --klerosUIComponentsSkeletonHighlight: #3e307c; */
+    /* --klerosUIComponentsPaleCyan: #acffff; */
+    /* --klerosUIComponentsLimeGreen: #f3ffd9; */
+    /* --klerosUIComponentsTransitionSpeed: .25s; */
+  }
+}
