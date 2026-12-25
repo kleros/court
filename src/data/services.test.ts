@@ -127,7 +127,7 @@ describe("the services' script runner", () => {
       transport: logChain([metaEvidenceLog(log), disputeLog({ ...log, ...dispute })]).transport,
     };
     stubGateway((url) => {
-      if (url.startsWith("https://service.invalid")) return Response.json({ metaEvidenceUri: FILE_URI });
+      if (new URL(url).origin === "https://service.invalid") return Response.json({ metaEvidenceUri: FILE_URI });
       return url.endsWith(FILE_URI) ? Response.json(FILE) : new Response(SCRIPT);
     });
     const services = createServices(config, undefined, wallet());

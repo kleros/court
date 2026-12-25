@@ -57,7 +57,7 @@ const NOT_ENDPOINTS = [
   "REACT_APP_WALLETCONNECT_PROJECT_ID",
 ];
 
-/** RPCs src/env.ts reads for dynamic scripts alone: the runner page connects to them, under its own policy. */
+/** RPCs src/env.ts reads for dynamic scripts and evidence displays alone, in frames the app's policy does not cover. */
 const SCRIPT_RPC_SETTINGS = [
   "REACT_APP_WEB3_FALLBACK_ARBITRUMSEPOLIA_HTTPS_URL",
   "REACT_APP_WEB3_FALLBACK_BASE_SEPOLIA_HTTPS_URL",
@@ -152,7 +152,7 @@ describe("the app's policy", () => {
         "img-src 'self' https: data: blob:",
         "font-src 'self'",
         `connect-src 'self' ${connectSources(KEYED_ENV).join(" ")}`,
-        `frame-src 'self' ${WALLET_FRAME_ROLES.join(" ")}`,
+        `frame-src 'self' ${DEFAULT_IPFS_GATEWAY} ${WALLET_FRAME_ROLES.join(" ")}`,
         "frame-ancestors 'none'",
         "object-src 'none'",
         "base-uri 'self'",
@@ -331,12 +331,12 @@ describe("the endpoint settings and src/env.ts", () => {
     expect(settingNames(source)).toEqual(["REACT_APP_DOT_URL", "REACT_APP_BRACKET_URL", "REACT_APP_DESTRUCTURED_URL"]);
   });
 
-  it("every setting src/env.ts reads is an endpoint of the app, an RPC for scripts, or a known setting that is none", () => {
+  it("every setting read by src/env.ts is classified as an app endpoint, a frame RPC or a non-endpoint", () => {
     const known = [...ENDPOINT_SETTINGS, ...SCRIPT_RPC_SETTINGS, ...NOT_ENDPOINTS];
     for (const name of read) expect(known, name).toContain(name);
   });
 
-  it("an RPC for scripts is one src/env.ts reads, and changes nothing in the app's policy", () => {
+  it("an RPC for scripts and displays is one src/env.ts reads, and changes nothing in the app's policy", () => {
     for (const name of SCRIPT_RPC_SETTINGS) {
       expect(read, name).toContain(name);
       expect(buildAppCsp({ [name]: "https://script-rpc.example" }), name).toBe(buildAppCsp({}));

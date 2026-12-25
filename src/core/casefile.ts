@@ -742,7 +742,7 @@ const TEXT_FIELDS = [
   "arbitrableInterfaceURI",
 ] as const;
 
-/** Chain ids read to pick an RPC and the evidence display allowlist row. */
+/** Chain ids that scripts and evidence displays get, with our RPC for each. They never choose a reviewed list. */
 const CHAIN_ID_FIELDS = ["arbitratorChainID", "arbitrableChainID"] as const;
 
 /**

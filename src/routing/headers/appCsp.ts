@@ -1,4 +1,4 @@
-import { KLEROSBOARD_URLS } from "../../core/index.ts";
+import { DEFAULT_IPFS_GATEWAY, KLEROSBOARD_URLS } from "../../core/index.ts";
 import { KLEROS_FILE_SERVERS } from "../klerosHosts.ts";
 
 /** What `public/_headers` carries in place of the app's policy until the build fills it in. */
@@ -121,7 +121,8 @@ export function buildAppCsp(env: Env): string {
     "img-src 'self' https: data: blob:",
     "font-src 'self'",
     `connect-src 'self' ${connectSources(env).join(" ")}`,
-    `frame-src 'self' ${sortedUnique(WALLET_FRAME_SOURCES).join(" ")}`,
+    // Evidence displays load from this file server alone (core/evidence-display.ts).
+    `frame-src 'self' ${sortedUnique([DEFAULT_IPFS_GATEWAY, ...WALLET_FRAME_SOURCES]).join(" ")}`,
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

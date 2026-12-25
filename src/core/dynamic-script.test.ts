@@ -7,7 +7,7 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
 
 // Made-up scripts, each listed under the digest of its own bytes. None is ever run: the runner is a stand-in.
 
-const URL_ = "http://gateway.invalid/ipfs/script.js";
+const URL_ = "https://gateway.invalid/ipfs/script.js";
 const PLAIN = "// caf\u00e9\nconst getMetaEvidence = () => {};";
 const REALITY = "const populatedJSONForTemplate = () => {}; const getMetaEvidence = () => {};";
 const OTHER = "const getMetaEvidence = () => { /* other */ };";
