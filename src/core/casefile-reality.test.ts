@@ -724,6 +724,33 @@ describe("loadCaseFile: a registry file flagged from its bytes is downloaded onc
     expect(clock.now()).toBe(120000);
   });
 
+  it.each([120_000, 121_000])(
+    "case page: a body flagged at %i ms, the window spent by the lookups: no second download, retry-window, never the schema fallback",
+    async (flaggedAt) => {
+      const clock = fakeClock();
+      // The failing lookups end at 120 s on their own; the first question read is held for the rest.
+      let late = flaggedAt - 120_000;
+      const { config, session } = world({
+        session: createCaseFileSession({ clock }),
+        file: { body: { ...FILE, description: 5 } },
+        chain: {
+          hold: async ({ topics }) => {
+            if (topics?.[0] !== realityTopics.question) return;
+            await clock.sleep(late);
+            late = 0;
+          },
+          fail: (_index, { topics }) => (topics?.[0] === realityTopics.question ? providerErrors.failed() : undefined),
+        },
+      });
+      expect(await loadCaseFile(config, session, request())).toMatchObject({
+        fallback: "retry-window",
+        caseFile: { title: TAMPER_NOTICE_TITLE },
+      });
+      expect(fileModes()).toEqual([undefined]);
+      expect(clock.now()).toBe(flaggedAt + 5_000);
+    },
+  );
+
   it("case page: a derived file failing the schema, then a passing one: the same result as a load of the passing file", async () => {
     const direct = world();
     const expected = await loadCaseFile(direct.config, direct.session, request());

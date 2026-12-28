@@ -158,7 +158,8 @@ export interface RoundCauseInput {
   readonly rounds: Pick<DisputeRounds, "votesLengths" | "votesInEachRound">;
   /** readCurrentRuling (C5). */
   readonly courtRuling: bigint;
-  /** The block `dispute` and `rounds` were read at: the seat tally reads there (absent: the latest block). */
+  /** The block `dispute` and `rounds` were read at: the counter or the seat tally reads there (absent: the latest
+   * block). */
   readonly blockNumber?: bigint;
 }
 
@@ -303,6 +304,7 @@ export async function readRoundCause(
       return request.votes === 0n ? INCONSISTENT : known(request, "most-votes", "court-ruling");
     if (request.votes === 0n) return known(request, "tied", "no-votes");
 
+    const at = { blockNumber: request.blockNumber };
     let counter: VoteCounter | undefined;
     try {
       counter = await readVoteCounter(
@@ -312,6 +314,7 @@ export async function readRoundCause(
         request.lastRound,
         { numberOfChoices: request.numberOfChoices, period: request.period },
         request.lastRound,
+        at,
       );
     } catch {
       return { status: "error", kind: "read-failed" };
@@ -320,14 +323,7 @@ export async function readRoundCause(
       const tally = counterTally(request, counter);
       return tally === undefined ? INCONSISTENT : fromTally(request, tally, "counter");
     }
-    const seats = await readSeatTally(
-      config,
-      chainId,
-      request.disputeId,
-      request.lastRound,
-      request.seats,
-      request.blockNumber === undefined ? {} : { blockNumber: request.blockNumber },
-    );
+    const seats = await readSeatTally(config, chainId, request.disputeId, request.lastRound, request.seats, at);
     if (seats.status !== "ok") return seats;
     return fromTally(request, seats.tally, "seats");
   } catch {

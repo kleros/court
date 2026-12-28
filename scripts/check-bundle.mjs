@@ -24,9 +24,8 @@
  *   "devDependencies" or "packageManager";
  * - dist/_headers is missing, still holds the policy placeholder, has other rules than one for /* and, after it, one for
  *   the runner page, or gives the runner page other headers than its own policy and SAMEORIGIN; or its /* rule does not
- *   give each of X-Frame-Options, X-Content-Type-Options and Referrer-Policy as exactly one field with its value (DENY,
- *   nosniff, the referrer policy), or gives other than one nonempty Content-Security-Policy policy (its field values
- *   split at commas), or one that holds 'unsafe-eval'.
+ *   give each of REQUIRED_HEADERS as exactly one field with its value, or gives other than one nonempty
+ *   Content-Security-Policy policy (its field values split at commas), or one that holds 'unsafe-eval'.
  * It also fails when dist/ or dist/index.html is missing, or when the module list that vite-plugins/moduleIds.ts writes
  * is missing, unreadable or not a module list, because then there is nothing to check (so a build without the plugin
  * cannot pass); and when the list is not this build's: it names a chunk the dist directory lacks, or leaves out a module
@@ -327,6 +326,7 @@ const REQUIRED_HEADERS = [
   ["X-Frame-Options", "DENY"],
   ["X-Content-Type-Options", "nosniff"],
   ["Referrer-Policy", "strict-origin-when-cross-origin"],
+  ["Cross-Origin-Opener-Policy", "same-origin-allow-popups"],
 ];
 
 const RUNNER_PAGE = "/__runner/index.html";

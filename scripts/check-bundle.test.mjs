@@ -389,7 +389,7 @@ describe("dist/_headers", () => {
     ]);
   });
 
-  it("rejects the four headers split between two rules for /*", () => {
+  it("rejects the headers split between two rules for /*", () => {
     const split = CLEAN_HEADERS.replace("  X-Content-Type-Options", "/*\n  X-Content-Type-Options");
     expect(headersProblems(split)).toEqual([rulesProblem("/*, /*, /__runner/index.html")]);
   });
@@ -429,6 +429,10 @@ describe("dist/_headers", () => {
       "  Referrer-Policy: strict-origin-when-cross-origin\n",
       "dist/_headers does not give /* exactly Referrer-Policy: strict-origin-when-cross-origin.",
     ],
+    [
+      "  Cross-Origin-Opener-Policy: same-origin-allow-popups\n",
+      "dist/_headers does not give /* exactly Cross-Origin-Opener-Policy: same-origin-allow-popups.",
+    ],
   ]) {
     it(`rejects a /* rule without ${line.trim().split(":")[0]}`, () => {
       expect(headersProblems(CLEAN_HEADERS.replace(line, ""))).toEqual([problem]);
@@ -438,6 +442,12 @@ describe("dist/_headers", () => {
   it("rejects a framing header other than DENY", () => {
     expect(headersProblems(CLEAN_HEADERS.replace("X-Frame-Options: DENY", "X-Frame-Options: SAMEORIGIN"))).toEqual([
       "dist/_headers does not give /* exactly X-Frame-Options: DENY.",
+    ]);
+  });
+
+  it.each(["same-origin", "noopener-allow-popups", "unsafe-none"])("rejects the opener policy %s", (value) => {
+    expect(headersProblems(CLEAN_HEADERS.replace("same-origin-allow-popups", value))).toEqual([
+      "dist/_headers does not give /* exactly Cross-Origin-Opener-Policy: same-origin-allow-popups.",
     ]);
   });
 

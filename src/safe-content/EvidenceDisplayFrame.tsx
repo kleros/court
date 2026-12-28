@@ -43,8 +43,9 @@ function NotReviewed({ children }: { readonly children: ReactNode }) {
 
   if (pressed)
     return (
-      <Stack gap={2}>
-        <InfoCard>
+      <Stack gap={2} className="@container">
+        {/* Over the frame as that scrolls past; in a column too narrow for the text the line could fill the window. */}
+        <InfoCard className="top-0 @3xs:sticky">
           {/* The pressed button is gone, so the focus moves here and a screen reader reads the line. */}
           <p ref={takeFocus} tabIndex={-1} className="rounded-base outline-offset-2">
             The content below comes from the creator of the case. Kleros has not checked it.

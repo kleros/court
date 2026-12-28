@@ -10,7 +10,14 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
-import { classifyLogError, isHexData, logClient, type CaseFileClock, type CaseFileSession } from "./binding.ts";
+import {
+  classifyLogError,
+  isHexData,
+  isTimeout,
+  logClient,
+  type CaseFileClock,
+  type CaseFileSession,
+} from "./binding.ts";
 import type { CourtChainId } from "./chains.ts";
 import type { CourtConfig } from "./config.ts";
 import { knownQuestion } from "./reality-known-questions.ts";
@@ -152,20 +159,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 function isRangeLimitError(error: unknown): boolean {
   return !(error instanceof LookupLimitError) && classifyLogError(error) === "range";
-}
-
-/** A request that ran out of time (viem's TimeoutError, or a provider's timeout text), along the cause chain. */
-function isTimeout(error: unknown): boolean {
-  let current: unknown = error;
-  for (let depth = 0; depth < 8 && isRecord(current); depth++) {
-    if (current.name === "TimeoutError") return true;
-    for (const field of ["shortMessage", "details"] as const)
-      if (typeof current[field] === "string" && /timeout|timed out/i.test(current[field] as string)) return true;
-    if (typeof current.shortMessage !== "string" && typeof current.message === "string")
-      if (/timeout|timed out/i.test(current.message)) return true;
-    current = current.cause;
-  }
-  return false;
 }
 
 // JSON-RPC

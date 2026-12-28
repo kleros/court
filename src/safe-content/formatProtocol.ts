@@ -1,5 +1,15 @@
 import type { Root } from "hast";
 
+declare module "hast" {
+  interface ElementData {
+    /**
+     * A picture's address, in place of its `src`. Every place that names the picture shares this object, so the worker's
+     * answer holds the address once: it may be a whole picture, and a copy repeats a string but not an object.
+     */
+    address?: { readonly src: string };
+  }
+}
+
 /** What the page asks the Markdown worker: format `text`, answering with this `id`. */
 export interface FormatRequest {
   readonly id: number;

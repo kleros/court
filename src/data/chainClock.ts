@@ -1,39 +1,26 @@
-import { readClient, type CourtConfig } from "../core/index.ts";
-
-export interface ChainClock {
-  /** The chain's time in ms: the device's clock corrected by the last sample of that chain. */
-  now(chainId: number): number;
-  /** Samples the chain's latest block; one read per chain at a time, later calls join it. Never rejects. */
-  sync(chainId: number): Promise<void>;
+interface Block {
+  readonly number: bigint;
+  /** Seconds. */
+  readonly timestamp: bigint;
 }
 
-/**
- * Chain time from the latest block's timestamp, read through core's read client (the chain's configured RPC). Device
- * time until a chain's first sample and after a failed one. A sample's offset is the returned block's timestamp minus
- * the device time when the answer arrives. It samples only when asked: no polling.
- */
-export function createChainClock(config: CourtConfig): ChainClock {
-  const offsets = new Map<number, number>();
-  const reads = new Map<number, Promise<void>>();
+export interface ChainClock {
+  /** Takes a block the moment it arrives. One that is not newer than the chain's last block is left out: by now its
+   * time is further behind the chain's, so it would turn the clock back. */
+  sample(chainId: number, block: Block): void;
+  /** What to add to the device's clock to get the chain's, in ms; undefined before the chain's first block. */
+  offset(chainId: number): number | undefined;
+}
 
-  async function sample(chainId: number): Promise<void> {
-    try {
-      // readClient throws for a chain with no RPC configured: device time, as for any failed read.
-      const block = await readClient(config, chainId).getBlock();
-      offsets.set(chainId, Number(block.timestamp) * 1000 - Date.now());
-    } catch {
-      offsets.delete(chainId);
-    }
-  }
-
+/** Each chain's time, from the blocks the app reads anyway: it sends no request of its own. */
+export function createChainClock(): ChainClock {
+  const samples = new Map<number, { readonly number: bigint; readonly offset: number }>();
   return {
-    now: (chainId) => Date.now() + (offsets.get(chainId) ?? 0),
-    sync(chainId) {
-      const running = reads.get(chainId);
-      if (running !== undefined) return running;
-      const read = sample(chainId).finally(() => reads.delete(chainId));
-      reads.set(chainId, read);
-      return read;
+    sample(chainId, { number, timestamp }) {
+      const last = samples.get(chainId);
+      if (last !== undefined && number <= last.number) return;
+      samples.set(chainId, { number, offset: Number(timestamp) * 1000 - Date.now() });
     },
+    offset: (chainId) => samples.get(chainId)?.offset,
   };
 }

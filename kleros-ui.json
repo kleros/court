@@ -234,7 +234,9 @@
         "back link",
         "back to courts",
         "court details link",
-        "in-app text link"
+        "in-app text link",
+        "link that looks like a button",
+        "outlined link"
       ],
       "importPath": "./ui/PageLink",
       "createdWith": "3.11.0-beta.1"
@@ -249,6 +251,13 @@
         "scales icon",
         "wallet icon",
         "policy document icon",
+        "file type icons",
+        "pdf icon",
+        "picture icon",
+        "video icon",
+        "link icon",
+        "gavel icon",
+        "check mark",
         "skills icon",
         "alert icon",
         "help mark",
@@ -408,6 +417,116 @@
         "save result"
       ],
       "importPath": "./ui/PressLine",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "LeavingDialog",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "leaving warning",
+        "external link dialog",
+        "leave the court",
+        "open link warning",
+        "confirm address"
+      ],
+      "importPath": "./ui/LeavingDialog",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CourtPath",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "court path",
+        "court breadcrumb",
+        "part of",
+        "parent courts",
+        "court ancestors"
+      ],
+      "importPath": "./ui/CourtPath",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "InfoLine",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "info line",
+        "note with an icon",
+        "hint sentence"
+      ],
+      "importPath": "./ui/InfoLine",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "StaleNotice",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "stale data line",
+        "could not refresh",
+        "out of date",
+        "retry notice"
+      ],
+      "importPath": "./ui/StaleNotice",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CollapseCard",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "collapse card",
+        "folding card",
+        "collapsible",
+        "expandable section",
+        "accordion card",
+        "evidence card",
+        "history card"
+      ],
+      "importPath": "./ui/CollapseCard",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "TextButton",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "text button",
+        "link-like button",
+        "in-page action",
+        "scroll to bottom",
+        "scroll to top"
+      ],
+      "importPath": "./ui/TextButton",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CardFrame",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "card frame",
+        "card with tab",
+        "card head",
+        "icon tab card"
+      ],
+      "importPath": "./ui/CardFrame",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "HelpNote",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "help mark",
+        "question mark",
+        "explain a term",
+        "open a note",
+        "disclosure"
+      ],
+      "importPath": "./ui/HelpNote",
       "createdWith": "3.11.0-beta.1"
     }
   ]

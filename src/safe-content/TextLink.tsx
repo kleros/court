@@ -10,8 +10,10 @@ export interface LeavingLinkProps {
   readonly children: ReactNode;
   /** The title the text gives the link, shown when it is hovered. */
   readonly title?: string;
-  /** The look every link in creator text has, whatever its press does. */
+  /** The link's look, whatever its press does. */
   readonly className: string;
+  /** The icon the page draws before the words. */
+  readonly icon?: "image";
 }
 
 /** How the links of one text open: the page's two hooks. */
@@ -42,10 +44,15 @@ function isPlainPress(event: MouseEvent): boolean {
 export function TextLink({
   href,
   title,
+  icon,
+  className = TEXT_LINK_CLASS,
   children,
 }: {
   readonly href: unknown;
   readonly title?: string;
+  readonly icon?: LeavingLinkProps["icon"];
+  /** A look of its own, in place of the look of a link in the text. */
+  readonly className?: string;
   readonly children: ReactNode;
 }) {
   const links = useContext(TextLinksContext);
@@ -53,14 +60,14 @@ export function TextLink({
   if (links === undefined || target.kind === "text") return <>{children}</>;
   if (target.kind === "leave")
     return (
-      <links.LeavingLink href={target.href} className={TEXT_LINK_CLASS} title={title}>
+      <links.LeavingLink href={target.href} className={className} title={title} icon={icon}>
         {children}
       </links.LeavingLink>
     );
   return (
     <a
       href={target.to}
-      className={TEXT_LINK_CLASS}
+      className={className}
       title={title}
       onClick={(event) => {
         if (event.defaultPrevented || !isPlainPress(event)) return;

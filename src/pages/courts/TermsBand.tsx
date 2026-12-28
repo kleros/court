@@ -1,5 +1,5 @@
-import { Fragment, type ReactNode } from "react";
-import { CAPS_LABEL, cn, FacetSeam, Skeleton } from "../../ui/index.ts";
+import type { ReactNode } from "react";
+import { CAPS_LABEL, cn, CourtPath, FacetSeam, type CourtPathProps } from "../../ui/index.ts";
 
 interface TermsFace {
   readonly label: string;
@@ -9,11 +9,8 @@ interface TermsFace {
 interface TermsBandProps {
   /** The court's terms in order: Min Stake, Stake per vote, Votes, Reward per coherent vote. */
   faces: readonly TermsFace[];
-  /**
-   * The courts above it, the General Court first, each by its id and name (no name while it loads: a Skeleton in its
-   * place); empty or none for the General Court.
-   */
-  partOf?: readonly { readonly id: string; readonly name: string | undefined }[];
+  /** The courts above it, the General Court first; empty or none for the General Court. */
+  partOf?: CourtPathProps["courts"];
 }
 
 /**
@@ -59,7 +56,6 @@ interface Cell {
   readonly path: boolean;
 }
 
-/** Each name in "Part of" is isolated, so a name's own direction cannot reorder the others. */
 export function TermsBand({ faces, partOf = [] }: Readonly<TermsBandProps>) {
   const cells: Cell[] = faces.map((face) => ({ key: face.label, label: face.label, value: face.value, path: false }));
   const withPath = partOf.length > 0;
@@ -68,17 +64,7 @@ export function TermsBand({ faces, partOf = [] }: Readonly<TermsBandProps>) {
     key: "part-of",
     label: "Part of",
     path: true,
-    value: partOf.map(({ id, name }, index) => (
-      // Each name and the slash after it stay together, so a line never starts with the slash; the space after the
-      // slash stays outside, where an inline block would drop it.
-      <Fragment key={id}>
-        <span className="inline-block max-w-full">
-          {name === undefined ? <Skeleton className="inline-block h-5 w-24 align-middle" /> : <bdi>{name}</bdi>}
-          {index < partOf.length - 1 && " /"}
-        </span>
-        {index < partOf.length - 1 && " "}
-      </Fragment>
-    )),
+    value: <CourtPath courts={partOf} />,
   };
   const all = withPath ? [...cells, path] : cells;
   // The narrow order: with "Part of", it moves before the reward (the last term).
@@ -115,9 +101,7 @@ export function TermsBand({ faces, partOf = [] }: Readonly<TermsBandProps>) {
             <dt className={cn("text-klerosUIComponentsSecondaryText self-end", CAPS_LABEL, "text-balance")}>
               {cell.label}
             </dt>
-            <dd
-              className={cn("self-start", cell.path ? "text-base wrap-anywhere" : "inline-flex items-center text-xl")}
-            >
+            <dd className={cn("self-start", cell.path ? "text-base" : "inline-flex items-center text-xl")}>
               {cell.value}
             </dd>
           </div>

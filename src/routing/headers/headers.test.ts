@@ -81,11 +81,12 @@ const WALLET_FRAME_ROLES = ["https://verify.walletconnect.org"];
 /** Every setting name a source mentions, however it reads the setting. */
 const settingNames = (source: string) => [...new Set(source.match(/\bREACT_APP_[A-Z0-9_]+/g) ?? [])];
 
-const FOUR_HEADERS = [
+const APP_HEADERS = [
   ["Content-Security-Policy", APP_CSP_PLACEHOLDER],
   ["X-Frame-Options", "DENY"],
   ["X-Content-Type-Options", "nosniff"],
   ["Referrer-Policy", "strict-origin-when-cross-origin"],
+  ["Cross-Origin-Opener-Policy", "same-origin-allow-popups"],
 ];
 
 const RUNNER_PAGE_HEADERS = [
@@ -107,9 +108,9 @@ function failureOf(env: Record<string, string>): string {
 }
 
 describe("public/_headers", () => {
-  it("is one rule for every path with the policy placeholder, DENY, nosniff and the referrer policy, then the runner page's", () => {
+  it("is one rule for every path with the policy placeholder and the four fixed headers, then the runner page's", () => {
     expect(RULES).toEqual([
-      { pattern: "/*", headers: FOUR_HEADERS },
+      { pattern: "/*", headers: APP_HEADERS },
       { pattern: RUNNER_PAGE, headers: RUNNER_PAGE_HEADERS },
     ]);
     expect(HEADERS_TEXT).not.toMatch(/Report-Only/i);
@@ -118,7 +119,7 @@ describe("public/_headers", () => {
   describe("built", () => {
     const built = parseNetlifyHeaders(applyAppCsp(HEADERS_TEXT, buildAppCsp(KEYED_ENV)));
     for (const path of SAMPLE_PATHS) {
-      it(`gives ${path} exactly one enforced policy, framing refused, with DENY, nosniff and the referrer policy`, () => {
+      it(`gives ${path} exactly one enforced policy, framing refused, with the four fixed headers`, () => {
         const [policy = ""] = policies(built, path);
         expect(policies(built, path)).toHaveLength(1);
         expect(policy).toBe(buildAppCsp(KEYED_ENV));
@@ -127,17 +128,19 @@ describe("public/_headers", () => {
         expect(headerValues(built, path, "X-Frame-Options")).toEqual(["DENY"]);
         expect(headerValues(built, path, "X-Content-Type-Options")).toEqual(["nosniff"]);
         expect(headerValues(built, path, "Referrer-Policy")).toEqual(["strict-origin-when-cross-origin"]);
+        expect(headerValues(built, path, "Cross-Origin-Opener-Policy")).toEqual(["same-origin-allow-popups"]);
         expect(headerValues(built, path, "Content-Security-Policy-Report-Only")).toEqual([]);
       });
     }
 
-    it("gives the runner page its own policy and framing header, and the other two of every path", () => {
+    it("gives the runner page its own policy and framing header, and the other three of every path", () => {
       for (const [name, value] of RUNNER_PAGE_HEADERS) {
         expect(runnerPageValues(built, name), name).toEqual([value]);
         expect(() => headerValues(built, RUNNER_PAGE, name), name).toThrow("Two rules set");
       }
       expect(headerValues(built, RUNNER_PAGE, "X-Content-Type-Options")).toEqual(["nosniff"]);
       expect(headerValues(built, RUNNER_PAGE, "Referrer-Policy")).toEqual(["strict-origin-when-cross-origin"]);
+      expect(headerValues(built, RUNNER_PAGE, "Cross-Origin-Opener-Policy")).toEqual(["same-origin-allow-popups"]);
     });
   });
 });

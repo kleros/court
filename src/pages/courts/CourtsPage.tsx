@@ -1,9 +1,15 @@
 import { useId, type ErrorInfo, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { stakeTokenId, unstakeChangesNothing, type CourtChainId } from "../../core/index.ts";
 import {
-  useCourtCardStake,
-  useCourtParams,
+  stakeTokenId,
+  unstakeChangesNothing,
+  type CourtCardStake,
+  type CourtChainId,
+  type CourtParams,
+} from "../../core/index.ts";
+import {
+  useCourtCardStakes,
+  useCourtsParams,
   REQUEST_IN_FLIGHT,
   showsFailure,
   useJuror,
@@ -37,13 +43,13 @@ import {
   SectionBoundary,
   Skeleton,
   Stack,
+  StaleNotice,
   withUnit,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
+import { numberedCourt, RouterLink, useCourtLabels, type CourtLabel } from "../../widgets/index.ts";
 import { BalanceBand } from "./BalanceBand.tsx";
-import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
 import { CourtCard } from "./CourtCard.tsx";
-import { RouterLink } from "./links.tsx";
 import { useStakePress } from "./stakePress.tsx";
 import { useStakeWindow } from "./stakeWindow.tsx";
 import { useUnstakeWindow } from "./unstakeWindow.tsx";
@@ -131,11 +137,17 @@ function WalletFigure({
  * The band's wallet face: the staked token's balance, then the native balance, each in its own slot. When both reads
  * failed, one "Not loaded" stands for both, with one Retry that reads both again.
  */
-function WalletBalances({ chainId, account }: { readonly chainId: CourtChainId; readonly account: `0x${string}` }) {
+function WalletBalances({
+  chainId,
+  staked,
+  native,
+}: {
+  readonly chainId: CourtChainId;
+  readonly staked: SectionData<bigint>;
+  readonly native: SectionData<bigint>;
+}) {
   const token = stakeTokenId(chainId);
   const unit = nativeUnit(chainId);
-  const staked = usePnkBalance(chainId, account, `${token} balance not loaded`);
-  const native = useNativeBalance(chainId, account, `${unit.symbol} balance not loaded`);
   if (showsFailure(staked) && showsFailure(native))
     return (
       <FailedFigure
@@ -169,13 +181,13 @@ function WalletBalances({ chainId, account }: { readonly chainId: CourtChainId; 
  */
 function JurorBand({
   chainId,
-  account,
+  wallet,
   staked,
   applied,
   locked,
 }: {
   readonly chainId: CourtChainId;
-  readonly account: `0x${string}`;
+  readonly wallet: ReactNode;
   /** ExtraViews' total, queued requests included. */
   readonly staked: bigint;
   /** KlerosLiquid's applied total. */
@@ -186,7 +198,7 @@ function JurorBand({
   const figure = <AmountText value={staked} symbol={token} fractionDigits={0} className="text-2xl" />;
   return (
     <BalanceBand
-      wallet={<WalletBalances chainId={chainId} account={account} />}
+      wallet={wallet}
       staked={applied === staked ? figure : <QueuedFigure>{figure}</QueuedFigure>}
       locked={<AmountText value={locked} symbol={token} fractionDigits={0} />}
       stakedHelp={[withUnit(formatAmountUpTo(staked, 10), token), STAKED_HELP]}
@@ -206,6 +218,26 @@ function BandLoading() {
 /** What a card's Unstake All can do now: open its window, show its own send as busy, or wait for another send. */
 type UnstakeState = "free" | "sending" | "locked";
 
+/** A court's card's own reads, each live and failing alone. */
+interface CardReads {
+  readonly courtId: bigint;
+  readonly label: CourtLabel;
+  readonly stake: SectionData<CourtCardStake>;
+  readonly params: SectionData<CourtParams>;
+}
+
+function useCardReads(subject: ReadSubject, courtIds: readonly bigint[]): readonly CardReads[] {
+  const labels = useCourtLabels(subject, courtIds);
+  const stakes = useCourtCardStakes(subject, courtIds, "Stake not loaded");
+  const params = useCourtsParams(subject, courtIds, "Reward not loaded");
+  return courtIds.map((courtId, index) => ({
+    courtId,
+    label: labels[index] as CardReads["label"],
+    stake: stakes[index] as CardReads["stake"],
+    params: params[index] as CardReads["params"],
+  }));
+}
+
 /**
  * A court the juror has a stake in, now or after the queue runs: its name from its policy (a failed download names it
  * "Court #<id>" with Retry), the juror's stake in it, marked Queued while it is not the applied stake, and its reward
@@ -219,13 +251,15 @@ type UnstakeState = "free" | "sending" | "locked";
 function JurorCourt({
   subject,
   courtId,
+  label,
+  stake,
+  params,
   unstake,
   lockNoteId,
   onUnstake,
   onStake,
-}: {
+}: CardReads & {
   readonly subject: ReadSubject;
-  readonly courtId: bigint;
   readonly unstake: UnstakeState;
   /** The id of the note above the list that says why Unstake All waits, while it shows. */
   readonly lockNoteId: string | undefined;
@@ -233,9 +267,7 @@ function JurorCourt({
   readonly onStake: (courtId: bigint) => void;
 }) {
   // A read that failed with nothing loaded names the court by its number; a failed refetch keeps the name it loaded.
-  const { name, failed: failedName } = useCourtLabel(subject, courtId);
-  const stake = useCourtCardStake(subject, courtId, "Stake not loaded");
-  const params = useCourtParams(subject, courtId, "Reward not loaded");
+  const { name, failed: failedName } = label;
   const press = useStakePress(subject, () => {
     onStake(courtId);
   });
@@ -350,6 +382,12 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
   const navigate = useNavigate();
   const juror = useJuror(subject, "Your courts could not load.");
   const { chainId, account } = subject;
+  const courtIds = juror.data?.courtIds ?? [];
+  const cards = useCardReads(subject, courtIds);
+  // The band that shows the balances is there only for a juror with a court.
+  const holder = courtIds.length === 0 ? undefined : account;
+  const stakedBalance = usePnkBalance(chainId, holder, `${stakeTokenId(chainId)} balance not loaded`);
+  const nativeBalance = useNativeBalance(chainId, holder, `${nativeUnit(chainId).symbol} balance not loaded`);
   const stakeWindow = useStakeWindow();
   const unstakeWindow = useUnstakeWindow();
   const lock = useSendLock(chainId, account);
@@ -397,7 +435,7 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
         <SectionBoundary failure="Your balances could not be shown." onError={onError}>
           <JurorBand
             chainId={chainId}
-            account={account}
+            wallet={<WalletBalances chainId={chainId} staked={stakedBalance} native={nativeBalance} />}
             staked={data.stakedTokens}
             applied={data.appliedStakedTokens}
             locked={data.lockedTokens}
@@ -416,8 +454,8 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
         isEmpty={() => false}
         loading={<CourtsLoading />}
       >
-        {({ courtIds }) =>
-          courtIds.length === 0 ? (
+        {() =>
+          cards.length === 0 ? (
             <EmptyCard
               icon="scales"
               title="You have not joined any courts yet"
@@ -430,11 +468,12 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
                   <InfoCard>{lockNote}</InfoCard>
                 </div>
               )}
-              {courtIds.map((courtId) => (
+              {cards.map(({ courtId, ...reads }) => (
                 <SectionBoundary key={courtId.toString()} failure="The court could not be shown." onError={onError}>
                   <JurorCourt
                     subject={subject}
                     courtId={courtId}
+                    {...reads}
                     unstake={unstakeState(courtId)}
                     lockNoteId={lockNote === undefined ? undefined : noteId}
                     onUnstake={unstakeWindow.open}
@@ -465,6 +504,14 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
 
   return (
     <Page gap={4} className={SCREEN_PAGE}>
+      <StaleNotice
+        reads={[
+          juror,
+          stakedBalance,
+          nativeBalance,
+          ...cards.flatMap(({ label, stake, params }) => [label.address, stake, params]),
+        ]}
+      />
       <PageHead title="Courts" chain={chainLabel} actions={actions} lower={band}>
         <p>Select courts and stake PNK</p>
       </PageHead>

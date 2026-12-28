@@ -1,14 +1,23 @@
 import { cn } from "@kleros/ui-components-library/kit";
 import type { Element, Root } from "hast";
-import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
+import { toJsxRuntime, type Components, type ExtraProps } from "hast-util-to-jsx-runtime";
 import { urlAttributes } from "html-url-attributes";
 import type { ComponentProps, JSX, ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { visit, SKIP } from "unist-util-visit";
 import { PLAIN_RUN } from "./formatProtocol.ts";
-import { linkTarget, pictureSource } from "./linkTarget.ts";
+import { linkTarget } from "./linkTarget.ts";
+import { LinkedPicture, Picture } from "./Picture.tsx";
+import { pictureSource, type PictureSource } from "./pictureCheck.ts";
 import { PLAIN_CLASS, plainNodes } from "./PlainText.tsx";
 import { TextLink } from "./TextLink.tsx";
+
+declare module "hast" {
+  interface ElementData {
+    /** Where a picture's bytes are, as prepareTree judged its address; undefined for one that is never shown. */
+    picture?: PictureSource | undefined;
+  }
+}
 
 /** Every element CommonMark gives, and the worker's unformatted run; any other element is unwrapped to its children. */
 const ELEMENTS: ReadonlySet<string> = new Set([
@@ -34,20 +43,21 @@ const ELEMENTS: ReadonlySet<string> = new Set([
   PLAIN_RUN,
 ]);
 
-/** An address attribute's value as the formatter keeps it: a link that may be one, an https picture, else empty. */
+/** An address attribute's value as the formatter keeps it: a link that may be one, else empty. */
 function keptUrl(element: Element, attribute: string, value: string, pageUrl: string): string {
   if (element.tagName === "a" && attribute === "href") return linkTarget(value, pageUrl).kind === "text" ? "" : value;
-  if (element.tagName === "img" && attribute === "src") return pictureSource(value) ?? "";
   return "";
 }
 
 /**
  * react-markdown 9.1.0's own steps after parsing, on the worker's tree (changed in place): raw HTML becomes text, every
  * address attribute goes through the formatter's own rule (keptUrl, not react-markdown's default, which keeps more
- * schemes), and an element CommonMark does not make is unwrapped. Each link and picture is judged again where it is
- * drawn (TextLink, Picture).
+ * schemes), and an element CommonMark does not make is unwrapped. Each link is judged again where it is drawn
+ * (TextLink); a picture is drawn from what is found here, and one without it is never shown.
  */
 export function prepareTree(tree: Root, pageUrl: string): Root {
+  // A text may name one picture in many places, and judging one written in the text decodes it: once per address.
+  const pictures = new Map<unknown, PictureSource | undefined>();
   visit(tree, (node, index, parent) => {
     if (parent === undefined || index === undefined) return;
     if (node.type === "raw") {
@@ -58,6 +68,12 @@ export function prepareTree(tree: Root, pageUrl: string): Root {
     if (!ELEMENTS.has(node.tagName)) {
       parent.children.splice(index, 1, ...node.children);
       return index;
+    }
+    if (node.tagName === "img") {
+      const address = node.data?.address;
+      if (!pictures.has(address)) pictures.set(address, pictureSource(address?.src));
+      // The address stays: React may draw a text twice, and the second run needs it.
+      node.data = { ...node.data, picture: pictures.get(address) };
     }
     for (const attribute of Object.keys(node.properties)) {
       const tags = Object.hasOwn(urlAttributes, attribute) ? urlAttributes[attribute] : undefined;
@@ -70,22 +86,6 @@ export function prepareTree(tree: Root, pageUrl: string): Root {
 }
 
 type Props<Tag extends keyof JSX.IntrinsicElements> = ComponentProps<Tag>;
-
-/** A picture loads only from an absolute https address, with no referrer, when it scrolls near; else its alt text. */
-function Picture({ src, alt, title }: Props<"img">) {
-  const source = pictureSource(src);
-  if (source === undefined) return alt ? <span>{alt}</span> : null;
-  return (
-    <img
-      src={source}
-      alt={alt ?? ""}
-      title={title}
-      referrerPolicy="no-referrer"
-      loading="lazy"
-      className="inline-block h-auto max-w-full align-middle"
-    />
-  );
-}
 
 /** A block's place in the text: 12 px under the block above it, none at the top. */
 const BLOCK = cn("mt-3 first:mt-0");
@@ -113,7 +113,9 @@ const COMPONENTS = {
       {children}
     </TextLink>
   ),
-  img: Picture,
+  img: ({ node, alt, title }: Props<"img"> & ExtraProps) => (
+    <Picture source={node?.data?.picture} alt={alt} title={title} />
+  ),
   p: ({ children }: Props<"p">) => <p className={BLOCK}>{children}</p>,
   h1: heading(1),
   h2: heading(2),
@@ -160,7 +162,21 @@ const COMPONENTS = {
   ),
 } as Partial<Components>;
 
-/** The prepared tree as React elements. */
-export function renderTree(tree: Root): ReactNode {
-  return toJsxRuntime(tree, { Fragment, jsx, jsxs, components: COMPONENTS, ignoreInvalidStyle: true, passKeys: true });
+/** The same, with each picture as its link alone. */
+const LINKED_PICTURES: Partial<Components> = {
+  ...COMPONENTS,
+  img: ({ node }: Props<"img"> & ExtraProps) => <LinkedPicture source={node?.data?.picture} />,
+};
+
+/** The prepared tree as React elements; with `picturesAsLinks`, no picture of it is drawn or asked for. */
+export function renderTree(tree: Root, picturesAsLinks = false): ReactNode {
+  return toJsxRuntime(tree, {
+    Fragment,
+    jsx,
+    jsxs,
+    components: picturesAsLinks ? LINKED_PICTURES : COMPONENTS,
+    ignoreInvalidStyle: true,
+    passKeys: true,
+    passNode: true,
+  });
 }

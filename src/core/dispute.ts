@@ -1,4 +1,13 @@
-import { isAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem";
+import {
+  decodeFunctionResult,
+  encodeFunctionData,
+  isAddress,
+  isAddressEqual,
+  multicall3Abi,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
 import { gnosis, gnosisChiado, mainnet, sepolia } from "viem/chains";
 import { klerosLiquidAbi } from "./abis.ts";
 import type { CourtChainId } from "./chains.ts";
@@ -81,8 +90,8 @@ export interface VoteCounter {
   readonly tied: boolean;
 }
 
-/** KlerosLiquid.disputes(id). An id past the last dispute reverts (public array getter), so this rejects; the
- * case page shows its 404 on any rejection of this call (06.3.1). */
+/** KlerosLiquid.disputes(id). For an id without a dispute it rejects on Ethereum and is all zeros on Gnosis: only
+ * holdsDispute and disputeExists tell that a dispute does not exist. */
 export async function readDispute(
   config: CourtConfig,
   chainId: CourtChainId,
@@ -98,6 +107,66 @@ export async function readDispute(
       blockNumber: at.blockNumber,
     });
   return { subcourtID, arbitrated, numberOfChoices, period, lastPeriodChange, drawsInRound, commitsInRound, ruled };
+}
+
+/**
+ * What disputes(id) does for an id without a dispute: KlerosLiquid's array fails the call (KlerosLiquid.sol:177),
+ * xKlerosLiquid's mapping gives zeros (xKlerosLiquid.sol:1171). A chain whose contract has not been checked is left
+ * out, and no dispute is ever called missing there.
+ */
+const MISSING_DISPUTE: Readonly<Partial<Record<CourtChainId, "fails" | "zeros">>> = { 1: "fails", 100: "zeros" };
+
+/**
+ * Whether an answer of disputes(id) holds a dispute: each one has its creator's address in `arbitrated`. Without it,
+ * the dispute is missing where the contract gives zeros for one; on any other chain the answer is wrong, and this
+ * throws.
+ */
+export function holdsDispute(chainId: CourtChainId, { arbitrated }: Pick<Dispute, "arbitrated">): boolean {
+  if (!isAddressEqual(arbitrated, zeroAddress)) return true;
+  if (MISSING_DISPUTE[chainId] === "zeros") return false;
+  throw new Error(`Chain ${chainId} answered an empty dispute`);
+}
+
+/**
+ * Whether the dispute exists at a block. Both answers are read from the chain; anything that proves neither rejects, as
+ * does a chain missing from MISSING_DISPUTE.
+ *
+ * Where the call fails for a missing id, it could also have failed in an outage. So disputes(0) and disputes(id) go out
+ * in one Multicall3 call, and the id is missing when dispute 0 reads and the id fails in the same answer. Dispute 0
+ * goes first, because a read past the array's end uses up the gas it is given. This reads aggregate3's own success
+ * flags: viem's multicall also gives `failure` for a call that succeeded with data it cannot decode.
+ */
+export async function disputeExists(
+  config: CourtConfig,
+  chainId: CourtChainId,
+  disputeId: bigint,
+  at: { readonly blockNumber: bigint },
+): Promise<boolean> {
+  const missing = MISSING_DISPUTE[chainId];
+  if (missing === undefined) throw new Error(`Not known how chain ${chainId} answers a missing dispute`);
+  if (missing === "zeros") return holdsDispute(chainId, await readDispute(config, chainId, disputeId, at));
+
+  const target = contractAddress(config, chainId, "klerosLiquid");
+  const disputes = { abi: klerosLiquidAbi, functionName: "disputes" } as const;
+  const call = (id: bigint) => ({
+    target,
+    allowFailure: true,
+    callData: encodeFunctionData({ ...disputes, args: [id] }),
+  });
+  const holds = (returnData: Hex) => {
+    const [, arbitrated] = decodeFunctionResult({ ...disputes, data: returnData });
+    return holdsDispute(chainId, { arbitrated });
+  };
+  const [first, asked, extra] = await readClient(config, chainId).readContract({
+    address: MULTICALL3[chainId],
+    abi: multicall3Abi,
+    functionName: "aggregate3",
+    args: [[call(0n), call(disputeId)]],
+    blockNumber: at.blockNumber,
+  });
+  if (!first?.success || !holds(first.returnData) || asked === undefined || extra !== undefined)
+    throw new Error(`Could not tell whether dispute ${disputeId} exists on chain ${chainId}`);
+  return asked.success && holds(asked.returnData);
 }
 
 /** KlerosLiquid.getDispute(id). */
@@ -137,12 +206,14 @@ export async function readCurrentRuling(
   config: CourtConfig,
   chainId: CourtChainId,
   disputeId: bigint,
+  at: { readonly blockNumber?: bigint } = {},
 ): Promise<bigint> {
   return readClient(config, chainId).readContract({
     address: contractAddress(config, chainId, "klerosLiquid"),
     abi: klerosLiquidAbi,
     functionName: "currentRuling",
     args: [disputeId],
+    blockNumber: at.blockNumber,
   });
 }
 
@@ -260,6 +331,7 @@ export async function readVoteCounter(
   appeal: bigint,
   dispute: Pick<Dispute, "numberOfChoices" | "period">,
   currentRound: bigint,
+  at: { readonly blockNumber?: bigint } = {},
 ): Promise<VoteCounter | undefined> {
   if (dispute.numberOfChoices > MAX_TALLYABLE_CHOICES) return undefined;
   if (!isRoundTallyFinal(appeal, currentRound, dispute.period)) return undefined;
@@ -268,6 +340,7 @@ export async function readVoteCounter(
     abi: klerosLiquidAbi,
     functionName: "getVoteCounter",
     args: [disputeId, appeal],
+    blockNumber: at.blockNumber,
   });
   return { winningChoice, counts, tied };
 }

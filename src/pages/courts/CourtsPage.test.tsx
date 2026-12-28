@@ -208,7 +208,7 @@ describe("the Courts page with a juror", () => {
     );
   });
 
-  it("says a juror with no court has joined none yet, with no band", async () => {
+  it("says a juror with no court has joined none yet, with no band and no read of its balances", async () => {
     world().chains[1]?.jurors.set(ME, { courtIds: [], stakedTokens: 0n, appliedStakedTokens: 0n, lockedTokens: 0n });
     await openConnected("/1/courts");
     expect(await page().findByText("You have not joined any courts yet")).toBeTruthy();
@@ -216,6 +216,8 @@ describe("the Courts page with a juror", () => {
       page().getByText("Click “Join a Court” above to stake PNK and start earning rewards as a juror."),
     ).toBeTruthy();
     expect(page().queryByRole("group", { name: "Your PNK" })).toBeNull();
+    // The balances belong to the band, so nothing on the page shows them.
+    expect([core.readPnkBalance, core.getBalance].map((read) => read.mock.calls.length)).toEqual([0, 0]);
   });
 
   it("shows skeletons, never the empty words, while the juror read is out", async () => {
@@ -476,6 +478,66 @@ describe("the Courts page with a juror", () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     await waitFor(() => expect(screen.getByRole("main").textContent).toContain("70,000PNK"));
+  });
+});
+
+describe("the Courts page's figures that cannot be read again", () => {
+  const STALE = "This page could not refresh. What you see may be out of date.";
+  /** The page's reads, by what they show, with how many one minute makes for the world's two courts. */
+  const READS = [
+    ["the juror's courts and totals", core.readJurorCourts, 1],
+    ["the PNK balance", core.readPnkBalance, 1],
+    ["the native balance", core.getBalance, 1],
+    ["the courts' stakes", core.readCourtCardStake, 2],
+    ["the courts' rewards", core.readCourtParams, 2],
+    ["the courts' policy addresses", core.readPolicyUri, 2],
+  ] as const;
+  const counts = () => READS.map(([, read]) => read.mock.calls.length);
+  const minute = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await settle();
+  };
+  const open = async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openConnected("/1/courts");
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("66,719PNK"));
+    await waitFor(() => expect(cards().map((card) => card.textContent)).toContain("Token Listing"));
+  };
+
+  it("are read once each a minute, with no line while they answer", async () => {
+    await open();
+    const before = counts();
+    await minute();
+    expect(counts().map((count, index) => count - (before[index] as number))).toEqual(READS.map(([, , each]) => each));
+    expect(page().queryByText(STALE)).toBeNull();
+  });
+
+  it.each(READS)(
+    "stay under a line that says so, whose Retry reads what failed alone: %s",
+    async (_what, read, each) => {
+      await open();
+      const shown = screen.getByRole("main").textContent ?? "";
+      read.mockRejectedValue(new Error(SENTINEL));
+      await minute();
+      expect(screen.getByRole("main").textContent).toBe(`Warning: ${STALE}Retry${shown}`);
+      installCourtWorld(mocks, world);
+      const before = counts();
+      fireEvent.click(page().getByRole("button", { name: "Retry" }));
+      await settle();
+      expect(counts().map((count, index) => count - (before[index] as number))).toEqual(
+        READS.map(([, other]) => (other === read ? each : 0)),
+      );
+      expect(screen.getByRole("main").textContent).toBe(shown);
+    },
+  );
+
+  it("have no such line while they were never read: each says so in its own place", async () => {
+    core.readCourtCardStake.mockRejectedValue(new Error(SENTINEL));
+    await openConnected("/1/courts");
+    await waitFor(() => expect(page().getAllByText("Stake not loaded")).toHaveLength(2));
+    expect(page().queryByText(STALE)).toBeNull();
   });
 });
 

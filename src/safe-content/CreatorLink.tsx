@@ -1,5 +1,5 @@
 import { cn } from "@kleros/ui-components-library/kit";
-import { useEffect, useReducer, useState, type ComponentType, type KeyboardEvent } from "react";
+import { useEffect, useReducer, useState, type ComponentType, type KeyboardEvent, type MouseEvent } from "react";
 import { checkFileType, fileTypeAnswer, type FileTypeAnswer } from "./fileTypeCheck.ts";
 import { leavingRoute, type KlerosOrigins, type LeavingWarning } from "./linkPolicy.ts";
 import type { LeavingLinkProps } from "./TextLink.tsx";
@@ -10,6 +10,7 @@ export interface LeavingWarningProps {
   readonly href: string;
   /** Why the link warns. */
   readonly warning: LeavingWarning;
+  /** Whether the warning shows. */
   readonly isOpen: boolean;
   /** Cancel, Escape or a press outside: nothing opens. */
   readonly onCancel: () => void;
@@ -17,7 +18,8 @@ export interface LeavingWarningProps {
   readonly onContinue: () => void;
 }
 
-export interface CreatorLinkProps extends LeavingLinkProps {
+/** The icon is the page's to draw, among the children. */
+export interface CreatorLinkProps extends Omit<LeavingLinkProps, "icon"> {
   /** The Kleros sites and file servers (routing's lists). */
   readonly origins: KlerosOrigins;
   /** The warning's view (the page's dialog); src/safe-content draws no app part of its own. */
@@ -30,8 +32,12 @@ export interface CreatorLinkProps extends LeavingLinkProps {
  * the mail or phone app and keeps the page.
  */
 function openAddress(href: string): void {
-  if (/^(?:mailto|tel):/.test(href)) window.open(href, "_self");
-  else window.open(href, "_blank", "noopener,noreferrer");
+  if (/^(?:mailto|tel):/.test(href)) {
+    window.open(href, "_self");
+    return;
+  }
+  // A link's own press: for a window.open under noreferrer WebKit sends a Referer header, an empty one.
+  Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener noreferrer" }).click();
 }
 
 /**
@@ -81,7 +87,15 @@ export function CreatorLink({ href, children, className, title, origins, Warning
         role: "link",
         tabIndex: 0,
         className: cn("cursor-pointer", className),
-        onClick: press,
+        onClick: (event: MouseEvent) => {
+          // Inside a link that opens directly, the press would also open that one.
+          event.preventDefault();
+          press();
+        },
+        onAuxClick: (event: MouseEvent) => {
+          // The same for a middle press.
+          event.preventDefault();
+        },
         onKeyDown: (event: KeyboardEvent) => {
           if (event.key !== "Enter") return;
           event.preventDefault();

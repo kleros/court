@@ -24,7 +24,8 @@ import {
   markdownWorkers,
   nextMarkdownAnswer,
 } from "../test/safe-content/markdownWorker.ts";
-import { LeavingDialog } from "../pages/courts/LeavingDialog.tsx";
+import { recordOpened } from "../test/safe-content/openedAddresses.ts";
+import { LeavingDialog } from "../ui/LeavingDialog/LeavingDialog.tsx";
 import { CreatorLink } from "./CreatorLink.tsx";
 import { fileTypeAnswer } from "./fileTypeCheck.ts";
 import { FORMAT_TIMEOUT_MS } from "./formatQueue.ts";
@@ -200,13 +201,14 @@ describe("SafeMarkdown's address rule, at each of its two steps", () => {
     properties,
     children: [{ type: "text" as const, value: tagName }],
   });
+  /** A picture as the worker gives it: its address apart from its attributes. */
+  const picture = (src: string) => ({ ...element("img", { alt: "picture" }), data: { address: { src } } });
 
   it("empties every refused address the formatter gives, before anything is drawn", () => {
     const tree: Root = {
       type: "root",
       children: [
         ...REFUSED_LINKS.map((href) => element("a", { href })),
-        ...REFUSED_PICTURES.map((src) => element("img", { src })),
         element("a", { href: "https://site.invalid/page" }),
         element("a", { href: "/1/courts" }),
         element("img", { src: "https://files.invalid/a.png" }),
@@ -216,20 +218,28 @@ describe("SafeMarkdown's address rule, at each of its two steps", () => {
     const prepared = prepareTree(tree, PAGE);
     expect(prepared.children.map((node) => (node.type === "element" ? node.properties : undefined))).toEqual([
       ...REFUSED_LINKS.map(() => ({ href: "" })),
-      ...REFUSED_PICTURES.map(() => ({ src: "" })),
       { href: "https://site.invalid/page" },
       { href: "/1/courts" },
-      { src: "https://files.invalid/a.png" },
+      { src: "" },
       { cite: "" },
     ]);
   });
 
-  it("draws no link and no picture for a refused address even in a tree that skipped that step", () => {
+  it("gives a picture its source, and a refused one none", () => {
+    const pictures = [...REFUSED_PICTURES, "https://files.invalid/a.png"].map(picture);
+    const prepared = prepareTree({ type: "root", children: pictures }, PAGE);
+    expect(prepared.children.map((node) => (node.type === "element" ? node.data?.picture : undefined))).toEqual([
+      ...REFUSED_PICTURES.map(() => undefined),
+      { kind: "website", url: "https://files.invalid/a.png" },
+    ]);
+  });
+
+  it("draws no link for a refused address, and no picture at all, in a tree that skipped that step", () => {
     const tree: Root = {
       type: "root",
       children: [
         ...REFUSED_LINKS.map((href) => element("a", { href })),
-        ...REFUSED_PICTURES.map((src, index) => element("img", { src, alt: `picture ${String(index)};` })),
+        ...[...REFUSED_PICTURES, "https://files.invalid/a.png"].map(picture),
         element("a", { href: "https://site.invalid/page" }),
       ],
     };
@@ -240,34 +250,9 @@ describe("SafeMarkdown's address rule, at each of its two steps", () => {
     );
     expect(container.querySelector("a, img")).toBeNull();
     expect(container.textContent).toBe(
-      `${"a".repeat(REFUSED_LINKS.length)}${REFUSED_PICTURES.map((_src, index) => `picture ${String(index)};`).join("")}a`,
+      `${"a".repeat(REFUSED_LINKS.length)}${"Image not shown".repeat(REFUSED_PICTURES.length + 1)}a`,
     );
     expect(leavingShown(container)).toEqual(["https://site.invalid/page"]);
-  });
-});
-
-describe("SafeMarkdown pictures", () => {
-  it("loads an https picture with no referrer, lazily, at most the text's width", async () => {
-    const { container } = await formatted("![a sign](https://files.invalid/a.png)");
-    const picture = container.querySelector("img");
-    expect(picture?.getAttribute("src")).toBe("https://files.invalid/a.png");
-    expect(picture?.getAttribute("referrerpolicy")).toBe("no-referrer");
-    expect(picture?.getAttribute("loading")).toBe("lazy");
-    expect(picture?.className).toContain("max-w-full");
-    expect(picture?.getAttribute("alt")).toBe("a sign");
-  });
-
-  for (const src of REFUSED_PICTURES)
-    it(`shows a picture at ${JSON.stringify(src)} as its alt text and requests nothing`, async () => {
-      const { container } = await formatted(`![the alt text](<${src}>)`);
-      expect(container.querySelector("img")).toBeNull();
-      expect(container.textContent).toContain("the alt text");
-    });
-
-  it("treats a picture inside a link as that link", async () => {
-    const { container } = await formatted("[![Yes](https://files.invalid/yes.png)](https://site.invalid/vote)");
-    expect(leavingShown(container)).toEqual(["https://site.invalid/vote"]);
-    expect(container.querySelector("[data-leaving] img")?.getAttribute("src")).toBe("https://files.invalid/yes.png");
   });
 });
 
@@ -618,7 +603,7 @@ describe("SafeMarkdown addresses written as plain words", () => {
 
     for (const address of ["https://site.invalid/page", ...LOOK_ALIKES])
       it(`warns before ${JSON.stringify(address)} written as plain words, with no browser address`, async () => {
-        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        const opened = recordOpened();
         const user = userEvent.setup();
         await policyFormatted(`Read ${address}.`);
         const words = address.replace("&#104;", "h");
@@ -626,7 +611,7 @@ describe("SafeMarkdown addresses written as plain words", () => {
         expect(link.hasAttribute("href")).toBe(false);
         await user.click(link);
         expect(dialog().textContent).toContain(new URL(words).href);
-        expect(open).not.toHaveBeenCalled();
+        expect(opened).toEqual([]);
       });
 
     it("opens a Kleros site written as plain words, before a sentence's dot and a line break, directly in a new tab", async () => {

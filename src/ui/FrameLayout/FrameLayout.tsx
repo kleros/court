@@ -23,10 +23,7 @@ export interface FrameLayoutProps {
 export function FrameLayout({ header, banner, children, footer, className }: Readonly<FrameLayoutProps>) {
   return (
     <div
-      className={cn(
-        "text-klerosUIComponentsPrimaryText relative flex min-h-screen flex-col overflow-hidden",
-        className,
-      )}
+      className={cn("text-klerosUIComponentsPrimaryText relative flex min-h-screen flex-col overflow-clip", className)}
     >
       <FacetGround />
       <div className="relative z-20">{header}</div>

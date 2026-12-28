@@ -379,6 +379,14 @@ describe("readRoundCause: the D-31 cause of each test case", () => {
     expect(calls.every((call) => call.block === "0x2a")).toBe(true);
   });
 
+  it("reads the counter at the inputs' block when one is given", async () => {
+    const vector = VECTORS[1] as Vector;
+    const { config, calls } = fixtureConfig(vectorAnswers(vector));
+    const result = await readRoundCause(config, 100, causeInput(vector, 2n, { blockNumber: 42n }));
+    expect(result).toMatchObject({ status: "known", cause: { tally: "tied", source: "counter" } });
+    expect(calls.map((call) => call.block)).toEqual(["0x2a"]);
+  });
+
   it("uses the counter at exactly 512 choices and the seats at 513", async () => {
     const base = VECTORS[2] as Vector;
     const at512: Vector = { ...base, counter: [2n, [1n, 1n, 1n, ...Array.from({ length: 510 }, () => 0n)], true] };

@@ -24,6 +24,7 @@ import {
 import { courtConfig } from "../env.ts";
 import { runScript } from "../runner/index.ts";
 import { createCoreWallet, type CoreWallet, type Wallet } from "../wallet/index.ts";
+import { createChainClock, type ChainClock } from "./chainClock.ts";
 
 /** Core's sessions for one document, with the config and wallet they work with. */
 export interface Services {
@@ -40,6 +41,7 @@ export interface Services {
   readonly dashboard: DashboardSession;
   readonly appeal: AppealSession;
   readonly evidenceReloads: EvidenceReloads;
+  readonly clock: ChainClock;
   /** Runs a case file's dynamic script. Only the case page loads a file with it: a list of cases never runs one. */
   readonly runScript: ScriptRunner;
 }
@@ -58,6 +60,7 @@ export function createServices(config: CourtConfig, storage: VoteStorage | undef
     dashboard: createDashboardSession(config),
     appeal: createAppealSession(),
     evidenceReloads: createEvidenceReloads(),
+    clock: createChainClock(),
     runScript,
   };
 }

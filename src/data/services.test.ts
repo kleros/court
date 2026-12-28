@@ -70,6 +70,7 @@ describe("createServices", () => {
         "atlas",
         "caseFile",
         "claims",
+        "clock",
         "config",
         "dashboard",
         "evidenceReloads",

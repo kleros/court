@@ -363,6 +363,15 @@ const atlasRow = (depth) =>
     depth,
   );
 
+const widgetsRow = (depth) =>
+  importRow(
+    "widgets",
+    String.raw`(?:react|react-router)$`,
+    String.raw`(?:(?:core|ui|safe-content|data|wallet|routing)/index|env)(?:\.ts)?$`,
+    "src/widgets imports only core, ui, safe-content, data, the wallet layer and routing (each through its index), src/env.ts, React and react-router; the UI library comes through src/ui.",
+    depth,
+  );
+
 /** The folders of src a page may import, each through its index. */
 const PAGE_MODULES = String.raw`(?:(?:core|ui|safe-content|data|wallet|routing|widgets)/index|env)(?:\.ts)?$`;
 const PAGES_MESSAGE =
@@ -458,6 +467,7 @@ const SCOPES = [
   ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
   ...directoryScopes("shell", ["reactRouter"], shellRow),
   ...directoryScopes("atlas", ["reactRouter"], atlasRow),
+  ...directoryScopes("widgets", ["reactRouter"], widgetsRow),
   ...directoryScopes("ui", ["reactAria"], uiRow),
   ...directoryScopes("safe-content", ["markdown", "rawAnchor"], safeContentRow),
   { files: ["src/env.ts"], lifts: ["importMetaEnv"] },
@@ -466,7 +476,6 @@ const SCOPES = [
   { files: ["src/AppRoutes.tsx"], lifts: ["reactRouter"], adds: [APP_ROUTES_ROW] },
   { files: ["src/App.tsx"], lifts: ["reactRouter"], adds: [APP_ROW] },
   { files: ["src/main.tsx"], lifts: [], adds: [MAIN_ROW] },
-  { files: ["src/widgets/**"], lifts: ["reactRouter"] },
   // A page's files: its own folder's row for every file, then the row of each depth below the folder (directoryScopes).
   ...Array.from({ length: NESTING + 1 }, (_, depth) => ({
     files: [depth === 0 ? "src/pages/**" : `src/pages/*/${"*/".repeat(depth)}*`],

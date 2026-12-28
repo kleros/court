@@ -11,7 +11,7 @@ import {
   type StakeResultCode,
 } from "../../data/index.ts";
 import { BusyLine, FailedLine, InfoCard, Skeleton, StatusBadge } from "../../ui/index.ts";
-import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
+import { numberedCourt, useCourtLabel } from "../../widgets/index.ts";
 import { useCourtWindow, useSwitchAnswer, type CourtWindowProps } from "./courtWindow.tsx";
 import { Receipt } from "./receipt.tsx";
 import { courtEntry } from "./stakeForm.ts";

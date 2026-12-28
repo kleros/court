@@ -1,7 +1,7 @@
 import type { StakeCheck, StakeWarning } from "../../core/index.ts";
 import { unreachable, type SendEntry, type SendSubject } from "../../data/index.ts";
 import { FailedLine, InfoCard, TransactionLine } from "../../ui/index.ts";
-import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
+import { numberedCourt, useCourtLabel } from "../../widgets/index.ts";
 import { PROGRESS, QUEUE_UNKNOWN, queuedDropped, STAKE_NOT_CHECKED } from "./stakeWindowWords.ts";
 
 // What the stake window and Unstake All's window both show beside the request: the check's notes and a send's progress.

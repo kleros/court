@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { rejection, stubGateway, utf8 } from "../test/gateway-double.ts";
 import type { CourtConfig } from "./config.ts";
 import { DEFAULT_IPFS_GATEWAY, fetchFile, isContentAddressed, isSafeNavigationUrl, toHttpUrl } from "./ipfs.ts";
 
@@ -79,6 +80,11 @@ describe("isContentAddressed", () => {
     expect(isContentAddressed(`${CID_V0}X`)).toBe(false);
     expect(isContentAddressed("whatever")).toBe(false);
     expect(isContentAddressed("some random text")).toBe(false);
+  });
+
+  it("bounds a base32 CIDv1 to 50 to 199 characters after its first", () => {
+    const accepted = [49, 50, 199, 200].map((length) => isContentAddressed(`/ipfs/b${"a".repeat(length)}/file.json`));
+    expect(accepted).toEqual([false, true, true, false]);
   });
 
   it("rejects accepted prefixes that are not followed by a CID", () => {
@@ -318,6 +324,13 @@ describe("isSafeNavigationUrl", () => {
     expect(isSafeNavigationUrl(null)).toBe(false);
     expect(isSafeNavigationUrl(42)).toBe(false);
   });
+
+  it("rejects an https URL with a user name or a password", () => {
+    expect(isSafeNavigationUrl("https://name@site.invalid/")).toBe(false);
+    expect(isSafeNavigationUrl("https://a:b@site.invalid/")).toBe(false);
+    expect(isSafeNavigationUrl("https://:b@site.invalid/")).toBe(false);
+    expect(isSafeNavigationUrl("https://site.invalid/a@b:c")).toBe(true);
+  });
 });
 
 describe("fetchFile", () => {
@@ -465,5 +478,17 @@ describe("fetchFile", () => {
       }),
     );
     await expect(fetchFile("u")).rejects.toThrow(new Error("Network Error"));
+  });
+
+  it("takes a signal that ends the request, or the download of its body, as a failed one", async () => {
+    for (const plan of ["never", { chunks: [[0, utf8("{}")]], ends: false }] as const) {
+      const { requests } = stubGateway(() => plan);
+      const controller = new AbortController();
+      const file = rejection(fetchFile("u", controller.signal));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      controller.abort();
+      expect(await file).toEqual(new Error("Network Error"));
+      expect(requests[0]?.init?.signal).toBe(controller.signal);
+    }
   });
 });

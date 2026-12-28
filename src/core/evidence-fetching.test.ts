@@ -5,8 +5,10 @@ import { lazyBody } from "../test/gateway-double.ts";
 import { createCaseFileSession } from "./binding.ts";
 import type { CourtConfig } from "./config.ts";
 import {
+  isSenderAddress,
   loadBoundEvidence,
   loadEvidence,
+  loadEvidenceItem,
   loadEvidencePage,
   readBoundEvidence,
   reloadEvidenceItem,
@@ -25,6 +27,8 @@ import { addresses } from "./testing/rpc-fixture.ts";
 const KL = addresses[1].klerosLiquid;
 const ARBITRABLE = getAddress("0x00000000000000000000000000000000000ab1e0");
 const ALICE = "0x1111111111111111111111111111111111111111";
+const BOB = "0x2222222222222222222222222222222222222222";
+const CAROL = "0x3333333333333333333333333333333333333333";
 const GATEWAY = "http://gateway.invalid";
 const CID_A = "Qmd1TMEbtic3TSonu5dfqa5k3aSrjxRGY8oJH3ruGgazRB";
 const CID_C = "QmVkcsYWd22JkG2rq29wQzNeXP5WEZ9vyVrrnhzry5vdHa";
@@ -180,6 +184,17 @@ describe("evidence fetching: another page replaces the previous page's GETs", ()
     for (const load of loads.slice(0, 4)) expect(new Set(states(await load))).toEqual(new Set(["failed"]));
   });
 
+  it("the same page loaded again gets its files anew, none from the stopped load", async () => {
+    const { config, http, list } = world([evidence(fileUri(1), 300)], (_url, signal) =>
+      http.gets.length === 1 ? hang(signal) : undefined,
+    );
+    const first = await list();
+    const stopped = loadEvidencePage(config, first);
+    await vi.waitFor(() => expect(http.open).toBe(1));
+    expect(states(await loadEvidencePage(config, first))).toEqual(["loaded"]);
+    expect(await stopped).toMatchObject([{ state: "failed", error: STOPPED }]);
+  });
+
   it("loadEvidence and loadBoundEvidence replace a page load as loadEvidencePage does", async () => {
     const { config, http, list, load } = world(
       Array.from({ length: 20 }, (_, n) => evidence(fileUri(n), 300 + n)),
@@ -320,6 +335,117 @@ describe("evidence fetching: reloads", () => {
     expect(item.state).toBe("loaded");
     expect(await reloadEvidenceItem(config, item)).toBe(item);
     expect(http.gets).toHaveLength(1);
+  });
+});
+
+describe("evidence fetching: one entry on its own", () => {
+  it("loads its file alone, in the queue: nothing loading or reloading stops or is asked again", async () => {
+    const logs = Array.from({ length: 5 }, (_, n) => evidence(fileUri(n), 300 + n));
+    const releases = new Map<string, () => void>();
+    let failing = true;
+    const { config, http, list } = world(logs, (target) => {
+      if (target === url(fileUri(0)) && failing) return new Response("busy", { status: 503 });
+      return new Promise<Response>((resolve) => releases.set(target, () => resolve(Response.json({ title: target }))));
+    });
+    const shown: EvidenceItem[] = [];
+    const page = loadEvidencePage(config, await list(), 1, (index, item) => (shown[index] = item));
+    await vi.waitFor(() => expect(shown[4]?.state).toBe("failed"));
+    failing = false;
+    const reload = reloadEvidenceItem(config, shown[4] as EvidenceItem);
+    await vi.waitFor(() => expect(http.open).toBe(5));
+    const entry: EvidenceEntry = {
+      uri: fileUri("new"),
+      submittedAt: "9",
+      submittedBy: ALICE,
+      hasSubgraphRow: true,
+      log: { blockNumber: 400n, logIndex: 2, transactionHash: "0x1" },
+    };
+    const added = loadEvidenceItem(config, entry);
+    await vi.waitFor(() => expect(http.open).toBe(6));
+    releases.get(url(fileUri("new")))?.();
+    expect(await added).toEqual({ ...entry, state: "loaded", evidenceJSON: { title: url(fileUri("new")) } });
+    releases.forEach((release) => release());
+    expect(states(await page)).toEqual(["loaded", "loaded", "loaded", "loaded", "failed"]);
+    expect((await reload).state).toBe("loaded");
+    expect(http.aborted).toBe(0);
+    // Each file once, and the failed one once more for its reload.
+    expect(http.gets.toSorted()).toEqual([0, 0, 1, 2, 3, 4, "new"].map((n) => url(fileUri(n))).toSorted());
+  });
+
+  it("shares the GET of its file with the entries that wait for it, not its outcome: a failed one loads again", async () => {
+    const releases: ((response: Response) => void)[] = [];
+    let answer: () => Answer = () => new Promise<Response>((resolve) => releases.push(resolve));
+    const { config, http, list } = world([evidence(fileUri(1), 300)], () => answer());
+    const { entries } = await list();
+    const page = loadEvidencePage(config, { entries });
+    const added = [BOB, CAROL].map((submittedBy) => ({ ...(entries[0] as EvidenceEntry), submittedBy }));
+    const items = added.map((entry) => loadEvidenceItem(config, entry));
+    await vi.waitFor(() => expect(http.open).toBe(1));
+    releases[0]?.(new Response("busy", { status: 503 }));
+    expect(states(await page)).toEqual(["failed"]);
+    const [bob, carol] = await Promise.all(items);
+    expect([bob, carol]).toMatchObject([
+      { submittedBy: BOB, state: "failed" },
+      { submittedBy: CAROL, state: "failed" },
+    ]);
+    expect(http.gets).toEqual([url(fileUri(1))]);
+    answer = () => Response.json({ title: "one" });
+    expect(await reloadEvidenceItem(config, bob as EvidenceItem)).toEqual({
+      ...added[0],
+      state: "loaded",
+      evidenceJSON: { title: "one" },
+    });
+    expect(http.gets).toHaveLength(2);
+  });
+
+  it.each([
+    ["https://example.com/e.json", {}, "not-content-addressed"],
+    [undefined, { uriTooLong: true }, "not-content-addressed"],
+    [undefined, {}, "undecodable"],
+  ] as const)("an entry with no file to fetch (%s, %o) gets its state with no GET", async (uri, more, state) => {
+    const { config, http } = world([], () => undefined);
+    const entry: EvidenceEntry = { uri, ...more, submittedAt: "1", submittedBy: ALICE, hasSubgraphRow: true };
+    expect(await loadEvidenceItem(config, entry)).toEqual({ ...entry, state });
+    expect(http.gets).toEqual([]);
+  });
+
+  it("a file that fails is a failed item; one its page load stopped says so", async () => {
+    let answer: (signal: AbortSignal) => Answer = () => new Response("busy", { status: 503 });
+    const { config, http, list } = world([evidence(fileUri(1), 300)], (_target, signal) => answer(signal));
+    const [entry] = (await list()).entries as [EvidenceEntry];
+    const failed = await loadEvidenceItem(config, entry);
+    expect(failed).toMatchObject({ ...entry, state: "failed" });
+    expect(failed).not.toMatchObject({ error: STOPPED });
+    answer = hang;
+    const stopped = loadEvidenceItem(config, entry);
+    await vi.waitFor(() => expect(http.open).toBe(1));
+    void loadEvidencePage(config, { entries: [] }, 1);
+    expect(await stopped).toEqual({ ...entry, state: "failed", error: STOPPED });
+  });
+});
+
+describe("isSenderAddress", () => {
+  it.each([
+    "0xabcdef0000000000000000000000000000ab1e00",
+    // Letters in both cases that are not its EIP-55 form.
+    "0xABCDef0000000000000000000000000000ab1e00",
+  ])("accepts %s", (sender) => {
+    expect(isSenderAddress(sender)).toBe(true);
+  });
+
+  it.each([
+    undefined,
+    null,
+    "",
+    7,
+    "0xabcdef0000000000000000000000000000ab1e0",
+    "0xabcdef0000000000000000000000000000ab1e000",
+    "abcdef0000000000000000000000000000ab1e00",
+    " 0xabcdef0000000000000000000000000000ab1e00",
+    "0xabcdef0000000000000000000000000000ab1e0g",
+    ["0xabcdef0000000000000000000000000000ab1e00"],
+  ])("refuses %j", (sender) => {
+    expect(isSenderAddress(sender)).toBe(false);
   });
 });
 

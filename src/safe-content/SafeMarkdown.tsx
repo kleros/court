@@ -22,6 +22,8 @@ export const MAX_FORMAT_LENGTH = 2 * 1024 * 1024;
 export interface SafeMarkdownProps {
   /** Creator text (a court policy's description, summary or required skills), as Markdown. */
   readonly text: string;
+  /** Each picture is its link alone: nothing of it is drawn or asked for. */
+  readonly picturesAsLinks?: boolean;
   /** Shows a path of the app in the same tab, through the router: a link to the court's own origin. */
   readonly onNavigate: (to: string) => void;
   /** Draws each link that leaves the court (the page's link policy). */
@@ -50,7 +52,11 @@ export function prepareFormatting(): void {
   sharedFormatQueue().prepare();
 }
 
-function Formatted({ text, className }: { readonly text: string; readonly className?: string }) {
+function Formatted({
+  text,
+  picturesAsLinks,
+  className,
+}: Pick<SafeMarkdownProps, "text" | "picturesAsLinks" | "className">) {
   const tooLong = text.length > MAX_FORMAT_LENGTH;
   const [formatting, setFormatting] = useState<Formatting>({ text });
   useEffect(() => {
@@ -74,8 +80,8 @@ function Formatted({ text, className }: { readonly text: string; readonly classN
   const { tree } = current;
   // Prepared and drawn while rendering, so a tree that fails either step is caught by the boundary and shows plain.
   const drawn = useMemo(
-    () => (tree === undefined ? undefined : renderTree(prepareTree(tree, window.location.href))),
-    [tree],
+    () => (tree === undefined ? undefined : renderTree(prepareTree(tree, window.location.href), picturesAsLinks)),
+    [tree, picturesAsLinks],
   );
   if (tooLong || current.plain === true) return <PlainText text={text} className={className} />;
   if (drawn === undefined) return <div aria-busy="true" className={className} />;
@@ -120,16 +126,24 @@ class FormatBoundary extends Component<BoundaryProps, BoundaryState> {
 /**
  * Creator text, formatted as Markdown (CommonMark) off the page's main thread, in full: raw HTML shows as text; links
  * follow TextLink's rules (the app's own paths in the app, links that leave through `LeavingLink`, other schemes as
- * text); pictures load only from https addresses. The text shows plain while it waits for the worker longer than
- * PLAIN_AFTER_MS, when it is longer than MAX_FORMAT_LENGTH, when formatting fails, and after a crash while drawing; plain
- * text keeps every word and each absolute address a link by the same rules.
+ * text); pictures follow Picture's (none is drawn before its bytes pass the check), or, with `picturesAsLinks`,
+ * LinkedPicture's (none is drawn). The text shows plain while it waits for the worker longer than PLAIN_AFTER_MS, when
+ * it is longer than MAX_FORMAT_LENGTH, when formatting fails, and after a crash while drawing; plain text keeps every
+ * word and each absolute address a link by the same rules.
  */
-export function SafeMarkdown({ text, onNavigate, LeavingLink, onError, className }: SafeMarkdownProps) {
+export function SafeMarkdown({
+  text,
+  picturesAsLinks,
+  onNavigate,
+  LeavingLink,
+  onError,
+  className,
+}: SafeMarkdownProps) {
   const links = useMemo(() => ({ onNavigate, LeavingLink }), [onNavigate, LeavingLink]);
   return (
     <TextLinksContext.Provider value={links}>
       <FormatBoundary text={text} className={className} onError={onError}>
-        <Formatted text={text} className={className} />
+        <Formatted text={text} picturesAsLinks={picturesAsLinks} className={className} />
       </FormatBoundary>
     </TextLinksContext.Provider>
   );

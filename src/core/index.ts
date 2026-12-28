@@ -146,7 +146,9 @@ export {
 } from "./dashboard.ts";
 export {
   decisionFacts,
+  optionsKnown,
   readRoundCause,
+  readSeatTally,
   type DecisionExecution,
   type DecisionFacts,
   type DecisionFactsInput,

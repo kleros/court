@@ -357,6 +357,27 @@ describe("readExecutedRuling on the fake chain", () => {
     expect(wire.getLogs()).toHaveLength(0);
   });
 
+  it.each([
+    ["before the execution period", EXECUTION_BLOCK - 10, "head-before-start"],
+    ["in the execution period", EXECUTION_BLOCK + 1, "no-ruling-log"],
+  ])(
+    "without a log, fails while the RPC is behind the block the dispute was read at: %s",
+    async (_, latest, reason) => {
+      const { config, session } = setup(appealChain({ latest }));
+      const readAt = (block: number) =>
+        readExecutedRuling(config, session, 1, { ...executed(), blockNumber: BigInt(block) });
+      expect(await readAt(latest + 1)).toEqual({ status: "error", kind: "rpc" });
+      expect(await readAt(latest)).toEqual({ status: "unreadable", reason });
+    },
+  );
+
+  it("uses the log an RPC behind the block the dispute was read at has", async () => {
+    const chain = appealChain({ latest: EXECUTION_BLOCK + 5, logs: [rulingLog(EXECUTION_BLOCK + 2, 2)] });
+    const { config, session } = setup(chain);
+    const input = { ...executed({ courtRuling: 2n }), blockNumber: BigInt(EXECUTION_BLOCK + 6) };
+    expect(await readExecutedRuling(config, session, 1, input)).toMatchObject({ status: "applied", applied: 2n });
+  });
+
   it("confirms the reason from a Curate light clone's last round (Gnosis 1042), and reads the funding again on every call", async () => {
     const confirmed = setup(curateLightChain([false, true, false]));
     expect(

@@ -1,6 +1,8 @@
 import { cn } from "@kleros/ui-components-library/kit";
 import type { ComponentType, ReactNode } from "react";
-import { StrokeIcon } from "../StrokeIcon/index.ts";
+import { OUTLINED_LINK } from "../../safe-content/index.ts";
+import { CARD_LINK } from "../classes.ts";
+import { StrokeIcon, type StrokeIconProps } from "../StrokeIcon/index.ts";
 
 /** What the router's link component takes here; src/ui imports no router, so the caller passes its own. */
 export interface PageLinkComponentProps {
@@ -19,28 +21,32 @@ export interface PageLinkProps {
   "aria-label"?: string;
   /** The router's Link: a real link, so it opens in a new tab like any link, and Back returns. */
   linkAs: ComponentType<PageLinkComponentProps>;
-  /** `card`: a link on a card ("Court Details"); `back`: the way back from a page, with a chevron, 40 px high. */
-  variant: "card" | "back";
+  /**
+   * `card`: a link on a card ("Court Details"); `back`: the way back from a page, with a chevron, 40 px high;
+   * `outlined`: a link that looks like a small secondary Button.
+   */
+  variant: "card" | "back" | "outlined";
+  /** An icon before the words. */
+  icon?: StrokeIconProps["name"];
   /** Extra classes, merged last. */
   className?: string;
 }
 
-const LINK =
-  "text-klerosUIComponentsPrimaryBlue text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-klerosUIComponentsPrimaryBlue";
-
 /** An in-app link in the link colour, on a card's white ground only (never on the page's ground). */
-export function PageLink({ to, children, linkAs: Link, variant, className, ...rest }: Readonly<PageLinkProps>) {
+export function PageLink({ to, children, linkAs: Link, variant, icon, className, ...rest }: Readonly<PageLinkProps>) {
   return (
     <Link
       to={to}
       aria-label={rest["aria-label"]}
       className={cn(
-        LINK,
-        variant === "back" ? "inline-flex min-h-10 items-center gap-1 whitespace-nowrap" : "inline-block",
+        variant === "outlined" ? OUTLINED_LINK : CARD_LINK,
+        variant === "card" && "inline-block",
+        variant === "back" && "inline-flex min-h-10 items-center gap-1 whitespace-nowrap",
         className,
       )}
     >
       {variant === "back" && <StrokeIcon name="back" className="size-3" />}
+      {icon !== undefined && <StrokeIcon name={icon} className="size-4" />}
       {children}
     </Link>
   );

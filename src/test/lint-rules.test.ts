@@ -167,8 +167,8 @@ const CASES: readonly RuleCase[] = [
       "no-restricted-imports",
     ],
     at: "src/ui/SwitchButtons/SwitchButtons.tsx",
-    // A folder where react-router is allowed and no import row applies yet.
-    allowedAt: ["src/widgets/case/Votes.tsx"],
+    // Every folder where react-router is allowed has an import row of its own.
+    allowedAt: [],
   },
   {
     name: "src/shell imports only core, ui, safe-content, routing, the wallet and data layers, atlas, widgets, src/env.ts, React and react-router",
@@ -286,6 +286,19 @@ const CASES: readonly RuleCase[] = [
     allowedAt: [NO_ROW],
   },
   {
+    name: "src/widgets imports only core, ui, safe-content, data, the wallet layer, routing, src/env.ts, React and react-router",
+    fixture: "widgets-imports",
+    reports: [
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-imports",
+      "no-restricted-syntax",
+      "no-restricted-imports",
+    ],
+    at: "src/widgets/case/CaseCard.tsx",
+    allowedAt: [NO_ROW],
+  },
+  {
     name: "only src/data starts stake sends: core's send parts and a press's observer are its own",
     fixture: "stake-sends",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports"],
@@ -347,8 +360,8 @@ describe("lint rules of the import table", () => {
   }
 
   // A pair still counts when the pattern misses some of its relative imports, as long as it finds one.
-  it("checks the relative imports of the 17 fixture pairs that have any", () => {
-    expect(relativeChecks).toBe(17);
+  it("checks the relative imports of the 18 fixture pairs that have any", () => {
+    expect(relativeChecks).toBe(18);
   });
 
   it("judges core and test-support imports written from the project root as the relative ones", async () => {
@@ -394,6 +407,25 @@ describe("lint rules of the import table", () => {
     for (const line of ['export { boot } from "../shell/boot.ts";', 'export { paths } from "../routing/index.ts";'])
       expect(await reportedFor(`${line}\n`, at), line).toEqual(["no-restricted-imports"]);
     expect(await reportedFor('export const load = () => import("../shell/boot.ts");\n', at)).toEqual([
+      "no-restricted-syntax",
+    ]);
+  });
+
+  it("applies the widgets row to the files directly in src/widgets", async () => {
+    const at = "src/widgets/links.tsx";
+    for (const line of [
+      'export { useCourtPolicyUri } from "../data/index.ts";',
+      'export { KLEROS_SITES } from "../routing/index.ts";',
+      'export { useCourtLabel } from "./courtLabel.ts";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual([]);
+    for (const line of [
+      'export { CourtsPage } from "../pages/courts/index.ts";',
+      'export { CourtsPage } from "/src/pages/courts/index.ts";',
+      'export { boot } from "../shell/boot.ts";',
+    ])
+      expect(await reportedFor(`${line}\n`, at), line).toEqual(["no-restricted-imports"]);
+    expect(await reportedFor('export const load = () => import("../pages/courts/index.ts");\n', at)).toEqual([
       "no-restricted-syntax",
     ]);
   });

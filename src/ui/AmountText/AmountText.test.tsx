@@ -53,6 +53,12 @@ describe("amount text", () => {
     expect(formatAmountUpTo(205_356_123_456_789_012_345_678n, 10)).toBe("205.356,123456789");
   });
 
+  it("show the sign of a change that is not shown as zero", () => {
+    expect(formatAmountUpTo(7_300_000_000_000_000n, 4, true)).toBe("+0.0073");
+    expect(formatAmountUpTo(-2_000n * ETH, 0, true)).toBe("-2,000");
+    for (const nearZero of [1n, 0n, -1n]) expect(formatAmountUpTo(nearZero, 4, true)).toBe("0");
+  });
+
   it("render the amount and its unit", () => {
     const { container } = render(<AmountText value={0n} symbol="PNK" fractionDigits={0} />);
     expect(container.textContent).toBe("0PNK");

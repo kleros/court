@@ -1,12 +1,18 @@
+import { isAddress, type Address } from "viem";
 import {
   EVIDENCE_URI_MAX_LENGTH,
   cachedEntry,
+  comparePositions,
+  keptBinding,
   rangeLimitSeen,
   readBinding,
+  readEvidenceAgain,
   readEvidenceLogs,
+  type BindingRead,
   type CaseFileSession,
   type DisputeLogFacts,
   type EvidenceLog,
+  type EvidenceRead,
   type LogPosition,
   type UnverifiableReason,
 } from "./binding.ts";
@@ -21,7 +27,8 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  * copy and error texts).
  *
  * The list is read first and held as small facts per entry (EvidenceEntry: URI text, time, sender, log position),
- * newest first: the bound list (C3 rule 7, core/binding.ts) newer blocks first with chain order kept inside a block;
+ * newest first: the bound list (C3 rule 7, core/binding.ts) newer blocks first with chain order kept inside a block,
+ * except that in the Dispute log's block the entries after it come before the others;
  * the unverifiable list (the subgraph list, at most its first SUBGRAPH_FIRST_PAGE rows) by submittedAt as the previous
  * app's timeline sorts it. Pages hold EVIDENCE_PAGE_SIZE entries; only the shown page's files are fetched, and the core
  * keeps none of them (another page is loadEvidencePage on the same list, no log read).
@@ -48,13 +55,14 @@ import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
  *
  * loadBoundEvidence: the Evidence logs of the dispute's own arbitrable for the evidence group its Dispute log binds;
  * the subgraph rows only add their time (creationTime) and sender text to the logs they match (same URI, same sender in
- * any letter case). Chain entries no row matches are kept and marked (`hasSubgraphRow: false`, no time); rows no log
- * matches are dropped and reported. The group is the binding Dispute log's, also when no MetaEvidence binds the case
- * file (rule 4: the case file stays unverifiable, the evidence list is bound). When the Dispute log or the evidence
- * logs cannot be read, the list is the subgraph list with status unverifiable, marked `possiblyIncomplete` when a
- * binding or evidence read of the dispute hit the provider's range limit in this page session (later loads keep the
- * mark) or the subgraph answered a full first page (SUBGRAPH_FIRST_PAGE rows). A ruled dispute with a case-file cache
- * entry takes its facts from the entry (core/binding.ts). No block is read: times are the subgraph rows'.
+ * any letter case; matchRows on repeated ones). Chain entries no row matches are kept and marked (`hasSubgraphRow:
+ * false`, no time); rows no log matches are dropped and reported. The group is the binding Dispute log's, also when no
+ * MetaEvidence binds the case file (rule 4: the case file stays unverifiable, the evidence list is bound). When the
+ * Dispute log or the evidence logs cannot be read, the list is the subgraph list with status unverifiable, marked
+ * `possiblyIncomplete` when a binding or evidence read of the dispute hit the provider's range limit in this page
+ * session (later loads keep the mark) or the subgraph answered a full first page (SUBGRAPH_FIRST_PAGE rows). A ruled
+ * dispute with a case-file cache entry takes its facts from the entry (core/binding.ts). No block is read: times are
+ * the subgraph rows'.
  */
 
 /** Entries per page: every real court list (31 logs at most) fits one. */
@@ -157,6 +165,8 @@ export interface EvidenceList {
   readonly reason?: UnverifiableReason;
   /** Every entry, newest first; pages are cut from it. */
   readonly entries: readonly EvidenceEntry[];
+  /** How many of them, from the newest, came after the dispute's creation (bound list only). */
+  readonly sinceDispute?: number;
   readonly pageCount: number;
   /** The evidence group the Dispute log binds. */
   readonly evidenceGroupId?: bigint;
@@ -169,8 +179,9 @@ export interface EvidenceList {
   /** The subgraph read's error, when it failed under a bound list (the list does not need it). */
   readonly subgraphError?: string;
   /**
-   * Unverifiable only: the list may lack items, because a chain read of the dispute hit the provider's range limit in
-   * this page session or the subgraph answered a full first page. Absent otherwise.
+   * The list may lack items. Bound: an Evidence log of the group could not be read. Unverifiable: a chain read of the
+   * dispute hit the provider's range limit in this page session or the subgraph answered a full first page. Absent
+   * otherwise.
    */
   readonly possiblyIncomplete?: true;
 }
@@ -195,9 +206,9 @@ export async function loadEvidence(
   onItem?: EvidenceItemListener,
   signal?: AbortSignal,
 ): Promise<EvidenceItem[]> {
-  const stop = startPage(config, signal);
+  const load = startPage(config, signal);
   const entries = subgraphEntries(await readEvidenceList(config, chainId, disputeId));
-  return loadItems(config, pageOf(entries, 1).entries, onItem, stop);
+  return loadItems(config, pageOf(entries, 1).entries, onItem, load);
 }
 
 /**
@@ -212,8 +223,8 @@ export async function loadEvidencePage(
   onItem?: EvidenceItemListener,
   signal?: AbortSignal,
 ): Promise<EvidenceItem[]> {
-  const stop = startPage(config, signal);
-  return loadItems(config, pageOf(list.entries, page).entries, onItem, stop);
+  const load = startPage(config, signal);
+  return loadItems(config, pageOf(list.entries, page).entries, onItem, load);
 }
 
 /**
@@ -231,36 +242,50 @@ export async function loadBoundEvidence(
   dispute: Pick<Dispute, "arbitrated" | "ruled">,
   options: EvidencePageOptions = {},
 ): Promise<BoundEvidenceLoad> {
-  const stop = startPage(config, options.signal);
+  const load = startPage(config, options.signal);
   const list = await readBoundEvidence(config, session, chainId, disputeId, dispute);
   const { page, entries } = pageOf(list.entries, options.page ?? 1);
-  return { ...list, page, items: await loadItems(config, entries, options.onItem, stop) };
+  return { ...list, page, items: await loadItems(config, entries, options.onItem, load) };
 }
 
-/** loadBoundEvidence's list without fetching any file. Rejects as loadBoundEvidence does. */
+/**
+ * loadBoundEvidence's list without fetching any file. Rejects as loadBoundEvidence does.
+ *
+ * `again` reads a list already shown anew: one eth_getLogs, then one subgraph request, no binding read, outside the
+ * attempts of the first read (core/binding.ts). When both answer and no submission read before is missing, their list
+ * is the one later calls start from. Otherwise it rejects and the logs the session keeps stay: with the subgraph's
+ * error, or with an Error whose `cause` is the UnverifiableReason. `throttled` and `failed`: the log read failed or
+ * missed a submission, another may work. Any other: another sends nothing, because the provider refused the range
+ * (`range-error`) or no evidence group is known (the binding read's reason, `cap-reached` when none is kept).
+ */
 export async function readBoundEvidence(
   config: CourtConfig,
   session: CaseFileSession,
   chainId: CourtChainId,
   disputeId: bigint,
   dispute: Pick<Dispute, "arbitrated" | "ruled">,
+  { again = false }: { readonly again?: boolean } = {},
 ): Promise<EvidenceList> {
   if (typeof disputeId !== "bigint" || disputeId < 0n) throw new Error("The dispute id is not a non-negative integer");
   const arbitrator = contractAddress(config, chainId, "klerosLiquid");
   readRpcUrl(config, chainId);
   if (!config.ipfsGateway) throw new Error("No IPFS gateway configured");
-  let facts: DisputeLogFacts | undefined = dispute.ruled
+  const cached: DisputeLogFacts | undefined = dispute.ruled
     ? cachedEntry(session, chainId, arbitrator, disputeId, dispute.arbitrated)?.facts
     : undefined;
-  let ignoredLogs = 0;
-  let reason: UnverifiableReason | undefined;
-  if (facts === undefined) {
-    const binding = await readBinding(config, session, chainId, disputeId, dispute.arbitrated, "page");
-    ignoredLogs = binding.ignoredLogs;
-    if (binding.ok) facts = binding.facts;
-    // Rule 4: the Dispute log binds the evidence group; the case file is not bound.
-    else if (binding.reason === "no-metaevidence-before") facts = binding.disputeLogFacts;
-    else reason = binding.reason;
+  let binding: BindingRead | undefined;
+  if (cached === undefined)
+    binding = again
+      ? keptBinding(session, chainId, arbitrator, disputeId, dispute.arbitrated)
+      : await readBinding(config, session, chainId, disputeId, dispute.arbitrated, "page");
+  const facts = cached ?? boundGroup(binding);
+  const reason = binding?.ok === false ? binding.reason : undefined;
+  const ignoredLogs = binding?.ignoredLogs ?? 0;
+  if (again) {
+    if (facts === undefined) throw notReadAgain(reason ?? "cap-reached");
+    const read = await readEvidenceAgain(config, session, chainId, disputeId, facts);
+    if (!read.ok) throw notReadAgain(read.reason);
+    return boundList(facts, read, read.rows, ignoredLogs);
   }
   const rangeLimited = () => rangeLimitSeen(session, chainId, arbitrator, disputeId, dispute.arbitrated);
   if (facts === undefined) {
@@ -279,34 +304,74 @@ export async function readBoundEvidence(
     if ("error" in rows) throw rows.error;
     return unverifiableList(read.reason, rangeLimited(), ignoredLogs, rows.list, facts);
   }
-  const list = "list" in rows ? rows.list : [];
-  const { matches, rowsWithoutLog } = matchRows(read.logs, list);
-  const entries = newestFirst(read.logs.map((log, i) => logEntry(log, matches[i])));
   return {
-    status: "bound",
-    entries,
-    pageCount: pageCount(entries.length),
-    evidenceGroupId: facts.disputeLog.evidenceGroupId,
-    rowsWithoutLog,
-    logsWithoutRow: matches.filter((row) => row === undefined).length,
-    ignoredLogs: ignoredLogs + read.ignoredLogs,
+    ...boundList(facts, read, "list" in rows ? rows.list : [], ignoredLogs),
     ...("error" in rows ? { subgraphError: (rows.error as Error).message } : {}),
   };
 }
 
+const notReadAgain = (cause: UnverifiableReason) => new Error(`The evidence was not read again: ${cause}`, { cause });
+
 /**
- * The file of a failed item fetched again, as its page fetched it, in the config's queue with the page loads; any
- * other item is returned as it is. It belongs to the current page load: when that one stops, the item is returned as
- * it is. Never rejects.
+ * The Dispute log that binds the evidence group, also when it binds no case file (rule 4); undefined when the binding
+ * read found none.
+ */
+function boundGroup(binding: BindingRead | undefined): DisputeLogFacts | undefined {
+  if (binding === undefined) return undefined;
+  if (binding.ok) return binding.facts;
+  return binding.reason === "no-metaevidence-before" ? binding.disputeLogFacts : undefined;
+}
+
+/** `bindingIgnored`: the logs the binding read ignored. */
+function boundList(
+  facts: DisputeLogFacts,
+  read: EvidenceRead & { readonly ok: true },
+  rows: readonly EvidenceListItem[],
+  bindingIgnored: number,
+): EvidenceList {
+  const { matches, rowsWithoutLog } = matchRows(read.logs, rows);
+  const chainOrder = read.logs.map((log, i) => logEntry(log, matches[i]));
+  const sinceDispute = read.logs.filter((log) => comparePositions(log, facts.disputeLog) > 0).length;
+  const before = chainOrder.length - sinceDispute;
+  const entries = [...newestFirst(chainOrder.slice(before)), ...newestFirst(chainOrder.slice(0, before))];
+  return {
+    status: "bound",
+    entries,
+    sinceDispute,
+    pageCount: pageCount(entries.length),
+    evidenceGroupId: facts.disputeLog.evidenceGroupId,
+    rowsWithoutLog,
+    logsWithoutRow: matches.filter((row) => row === undefined).length,
+    ignoredLogs: bindingIgnored + read.ignoredLogs,
+    ...(read.unreadableLogs > 0 ? { possiblyIncomplete: true as const } : {}),
+  };
+}
+
+/**
+ * Whether an entry's sender is an address, in any letter case: the subgraph's sender is only cast, so `submittedBy` can
+ * hold anything.
+ */
+export function isSenderAddress(sender: unknown): sender is Address {
+  return typeof sender === "string" && isAddress(sender, { strict: false });
+}
+
+/**
+ * One entry as an item, its file fetched as a page fetches it, in the config's queue with the page loads: for an entry
+ * that joins a shown page without stopping what loads there. It belongs to the current page load: when that one stops,
+ * the item is failed (EVIDENCE_STOPPED_ERROR). Never rejects.
+ */
+export async function loadEvidenceItem(config: CourtConfig, entry: EvidenceEntry): Promise<EvidenceItem> {
+  return loadEntry(config, evidenceFiles(config).page, entry);
+}
+
+/**
+ * The file of a failed item fetched again (loadEvidenceItem); any other item is returned as it is, and so is a failed
+ * one whose page load stops first. Never rejects.
  */
 export async function reloadEvidenceItem(config: CourtConfig, item: EvidenceItem): Promise<EvidenceItem> {
   if (item.state !== "failed") return item;
-  const target = fetchTarget(config, item);
-  if (!("url" in target)) return item;
-  const files = evidenceFiles(config);
-  const stop = files.page.signal;
-  const outcome = await files.slot(stop, () => fetchEvidenceFile(target.url, stop));
-  return outcome === undefined ? item : { ...entryOf(item), ...outcome };
+  const again = await loadEvidenceItem(config, item);
+  return again.state === "failed" && again.error === EVIDENCE_STOPPED_ERROR ? item : again;
 }
 
 /** Reload results of one page view, kept for the failed items they replace. */
@@ -436,34 +501,51 @@ function pageOf(entries: readonly EvidenceEntry[], page: number): { page: number
   return { page: shown, entries: entries.slice((shown - 1) * EVIDENCE_PAGE_SIZE, shown * EVIDENCE_PAGE_SIZE) };
 }
 
-/** Pairs each log with an unused row of the same URI and sender (any letter case); the rest of the rows are left. */
+/**
+ * Pairs each log with the row of the same URI and sender (any letter case); the rest of the rows are left. The logs of
+ * one sender with one URI take their rows by time, because the subgraph gives its rows in no order of time. Unless each
+ * of them has a row, none takes one: nothing tells which log the missing row or the one too many is of.
+ */
 function matchRows(
   logs: readonly EvidenceLog[],
   rows: readonly EvidenceListItem[],
 ): { matches: (EvidenceListItem | undefined)[]; rowsWithoutLog: unknown[] } {
-  const pool = new Map<string, EvidenceListItem[]>();
-  rows.forEach((row) => {
-    const key = rowKey(row);
-    if (key === undefined) return;
-    const same = pool.get(key);
-    if (same === undefined) pool.set(key, [row]);
-    else same.push(row);
-  });
-  const used = new Set<EvidenceListItem>();
-  const matches = logs.map((log) => {
-    // A URI that was not decoded (over EVIDENCE_URI_MAX_LENGTH bytes) matches no row.
-    const row = log.uri === undefined ? undefined : pool.get(`${log.uri}\n${log.party.toLowerCase()}`)?.shift();
-    if (row !== undefined) used.add(row);
-    return row;
-  });
-  return { matches, rowsWithoutLog: rows.filter((row) => !used.has(row)) };
+  const rowsOf = byKey(rows, rowKey);
+  const matched = new Map<EvidenceLog, EvidenceListItem>();
+  for (const [key, same] of byKey(logs, logKey)) {
+    const own = rowsOf.get(key);
+    if (own?.length !== same.length) continue;
+    own.sort((a, b) => Number(a.creationTime) - Number(b.creationTime));
+    own.forEach((row, i) => matched.set(same[i] as EvidenceLog, row));
+  }
+  const used = new Set(matched.values());
+  return { matches: logs.map((log) => matched.get(log)), rowsWithoutLog: rows.filter((row) => !used.has(row)) };
 }
+
+/** `items` by their key, each group in their order; one without a key is in none. */
+function byKey<T>(items: readonly T[], keyOf: (item: T) => string | undefined): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key === undefined) continue;
+    const same = groups.get(key);
+    if (same === undefined) groups.set(key, [item]);
+    else same.push(item);
+  }
+  return groups;
+}
+
+/** A URI that was not decoded (over EVIDENCE_URI_MAX_LENGTH bytes) matches no row. */
+const logKey = ({ uri, party }: EvidenceLog) => (uri === undefined ? undefined : `${uri}\n${party.toLowerCase()}`);
 
 function rowKey(row: unknown): string | undefined {
   if (typeof row !== "object" || row === null) return undefined;
   const { URI, sender } = row as Record<string, unknown>;
   return typeof URI === "string" && typeof sender === "string" ? `${URI}\n${sender.toLowerCase()}` : undefined;
 }
+
+/** What an item gets when its page load stopped before its file settled. */
+const STOPPED = { state: "failed", error: EVIDENCE_STOPPED_ERROR } as const;
 
 type FileOutcome =
   | { readonly state: "loaded"; readonly evidenceJSON: EvidenceCardFields }
@@ -473,10 +555,18 @@ type FileOutcome =
 /** `run` in the queue, or undefined without running it when `stop` aborts first. */
 type Slot = <R>(stop: AbortSignal, run: () => Promise<R>) => Promise<R | undefined>;
 
-/** One CourtConfig object's evidence GETs: their queue and the current page load's stop. */
+/** A page load: its stop, and its GETs that have not settled, by gateway URL. */
+interface PageLoad {
+  readonly stop: AbortController;
+  readonly gets: Map<string, Promise<FileOutcome | undefined>>;
+}
+
+const newPage = (): PageLoad => ({ stop: new AbortController(), gets: new Map() });
+
+/** One CourtConfig object's evidence GETs: their queue and the current page load. */
 interface EvidenceFiles {
   readonly slot: Slot;
-  page: AbortController;
+  page: PageLoad;
 }
 
 const evidenceFilesOf = new WeakMap<CourtConfig, EvidenceFiles>();
@@ -484,64 +574,66 @@ const evidenceFilesOf = new WeakMap<CourtConfig, EvidenceFiles>();
 function evidenceFiles(config: CourtConfig): EvidenceFiles {
   let files = evidenceFilesOf.get(config);
   if (files === undefined) {
-    files = { slot: slots(EVIDENCE_GETS_IN_FLIGHT), page: new AbortController() };
+    files = { slot: slots(EVIDENCE_GETS_IN_FLIGHT), page: newPage() };
     evidenceFilesOf.set(config, files);
   }
   return files;
 }
 
 /**
- * Makes a new page load the config's current one, stopping the previous one (its GETs and reloads); returns its stop,
- * which also aborts with `signal`. Called before the page load's first await, so a later call always wins.
+ * Makes a new page load the config's current one, stopping the previous one (its GETs and reloads); returns it. Its
+ * stop also aborts with `signal`. Called before the page load's first await, so a later call always wins.
  */
-function startPage(config: CourtConfig, signal: AbortSignal | undefined): AbortSignal {
+function startPage(config: CourtConfig, signal: AbortSignal | undefined): PageLoad {
   const files = evidenceFiles(config);
-  files.page.abort();
-  const page = new AbortController();
+  files.page.stop.abort();
+  const page = newPage();
   files.page = page;
-  if (signal?.aborted) page.abort();
+  const { stop } = page;
+  if (signal?.aborted) stop.abort();
   // The listener goes when the page stops.
-  else signal?.addEventListener("abort", () => page.abort(), { once: true, signal: page.signal });
-  return page.signal;
+  else signal?.addEventListener("abort", () => stop.abort(), { once: true, signal: stop.signal });
+  return page;
 }
 
 /**
  * The items of one page's entries, in their order. Each gateway URL is fetched once (entries with the same URL share
  * the outcome), in the config's queue, started in page order; each item goes to `onItem` as it settles, at once for an
- * item that needs no GET, until `stop` aborts: then no more items are reported and every unsettled item is failed
+ * item that needs no GET, until `load` stops: then no more items are reported and every unsettled item is failed
  * with EVIDENCE_STOPPED_ERROR.
  */
 async function loadItems(
   config: CourtConfig,
   entries: readonly EvidenceEntry[],
   onItem: EvidenceItemListener | undefined,
-  stop: AbortSignal,
+  load: PageLoad,
 ): Promise<EvidenceItem[]> {
   if (!config.ipfsGateway) throw new Error("No IPFS gateway configured");
-  const { slot } = evidenceFiles(config);
-  const gets = new Map<string, Promise<FileOutcome | undefined>>();
   const items: EvidenceItem[] = [];
   await Promise.all(
     entries.map(async (entry, index) => {
-      const target = fetchTarget(config, entry);
-      let item: EvidenceItem;
-      if ("state" in target) item = { ...entryOf(entry), state: target.state };
-      else {
-        let outcome = gets.get(target.url);
-        if (outcome === undefined) {
-          outcome = slot(stop, () => fetchEvidenceFile(target.url, stop));
-          gets.set(target.url, outcome);
-        }
-        item = {
-          ...entryOf(entry),
-          ...((await outcome) ?? ({ state: "failed", error: EVIDENCE_STOPPED_ERROR } as const)),
-        };
-      }
+      const item = await loadEntry(config, load, entry);
       items[index] = item;
-      if (!stop.aborted) onItem?.(index, item);
+      if (!load.stop.signal.aborted) onItem?.(index, item);
     }),
   );
   return items;
+}
+
+/** One entry as an item, in `load`: it waits for the GET of its file there when one has not settled. */
+async function loadEntry(config: CourtConfig, load: PageLoad, entry: EvidenceEntry): Promise<EvidenceItem> {
+  const target = fetchTarget(config, entry);
+  if ("state" in target) return { ...entryOf(entry), state: target.state };
+  const { url } = target;
+  let outcome = load.gets.get(url);
+  if (outcome === undefined) {
+    const stop = load.stop.signal;
+    outcome = evidenceFiles(config)
+      .slot(stop, () => fetchEvidenceFile(url, stop))
+      .finally(() => load.gets.delete(url));
+    load.gets.set(url, outcome);
+  }
+  return { ...entryOf(entry), ...((await outcome) ?? STOPPED) };
 }
 
 /** The URL to fetch for an entry, or the state of an entry that is never fetched. */

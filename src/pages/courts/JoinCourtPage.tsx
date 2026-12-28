@@ -30,8 +30,7 @@ import {
   Stack,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
-import { numberedCourt, POLICY_ERROR } from "./courtLabel.ts";
-import { PolicyLink, RouterLink, usePolicyNavigate } from "./links.tsx";
+import { numberedCourt, POLICY_ERROR, PolicyLink, RouterLink, usePolicyNavigate } from "../../widgets/index.ts";
 import { useStakePress } from "./stakePress.tsx";
 import { useStakeWindow } from "./stakeWindow.tsx";
 import { TermsBand } from "./TermsBand.tsx";

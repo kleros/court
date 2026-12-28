@@ -22,3 +22,8 @@ export const BUTTON_LABEL = cn("block leading-snug whitespace-normal wrap-anywhe
 export const LINK_FOCUS_RING = cn(
   "focus-visible:outline-klerosUIComponentsPrimaryText focus-visible:outline-2 focus-visible:outline-offset-2",
 );
+
+/** A link in the link colour, on a card's white ground only (never on the page's ground). */
+export const CARD_LINK = cn(
+  "text-klerosUIComponentsPrimaryBlue text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-klerosUIComponentsPrimaryBlue",
+);

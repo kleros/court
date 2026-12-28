@@ -6,10 +6,10 @@
  * To add a page: get its directory from an IPFS node by its CID (`ipfs get <CID>`), which checks every block, never
  * from a gateway. Read the page and each script it loads as text, without opening it: what it shows, where its links
  * lead, which addresses it reads. Any contract may name a listed page, so judge it with a contract and a case file
- * written by a stranger. A page stays off the list if it opens another page by itself, in its own place or in a frame,
- * or if any of its links opens in the frame itself, wherever the address comes from, because the frame keeps its
- * permissions for the page it goes to next. It also stays off if text of a case or the chain can make it load a script.
- * List the page's file, never its directory: the file server redirects a directory's address and drops the parameters.
+ * written by a stranger. A listed page loads no page, script or frame from an address Kleros does not control, without
+ * a click, and no link of it opens in the frame itself, wherever the address comes from: the frame keeps its
+ * permissions for the page it goes to next. List the page's file, never its directory: the file server redirects a
+ * directory's address and drops the parameters.
  */
 export const REVIEWED_DISPLAYS: readonly string[] = [
   // Curate: one link, View Submission

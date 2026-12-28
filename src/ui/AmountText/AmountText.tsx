@@ -25,13 +25,14 @@ export function formatAmountText(value: bigint, fractionDigits: number): string 
 /**
  * An 18-decimal amount as text with at most `maxFractionDigits` digits, truncated, and no trailing zeros (460,275 or
  * 205,356.123456789); grouped, in the browser's locale. Truncated, so its whole part is the whole amount
- * formatAmountText(value, 0) shows.
+ * formatAmountText(value, 0) shows. `signed`: a change, with a plus sign when it is a gain; none on what shows as 0.
  */
-export function formatAmountUpTo(value: bigint, maxFractionDigits: number): string {
+export function formatAmountUpTo(value: bigint, maxFractionDigits: number, signed = false): string {
   return formatDecimal(value, {
     minimumFractionDigits: 0,
     maximumFractionDigits: maxFractionDigits,
     roundingMode: "trunc",
+    signDisplay: signed ? "exceptZero" : "auto",
   });
 }
 

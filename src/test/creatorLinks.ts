@@ -43,7 +43,7 @@ export const APP_LINKS: readonly { readonly href: string; readonly to: string }[
   { href: `${PAGE_ORIGIN}/100/cases/7`, to: "/100/cases/7" },
 ];
 
-/** Picture addresses that never load: anything but an absolute https address. */
+/** Picture addresses that are never shown or linked to. */
 export const REFUSED_PICTURES: readonly string[] = [
   "http://site.invalid/a.png", // NOSONAR: an http picture the test proves is never requested
   "//site.invalid/a.png",

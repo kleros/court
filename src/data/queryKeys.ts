@@ -12,7 +12,23 @@ export type QueryKind =
   | "policy"
   | "staking"
   | "tokens"
-  | "email-settings";
+  | "email-settings"
+  | "case"
+  | "case-rounds"
+  | "case-header"
+  | "case-file"
+  | "period-lengths"
+  | "court-path"
+  | "court-hidden-votes"
+  | "case-evidence"
+  | "evidence-file"
+  | "case-ruling"
+  | "round-counts"
+  | "round-reasons"
+  | "round-cause"
+  | "applied-ruling"
+  | "losing-side"
+  | "first-court";
 
 /** A key part: chain ids and indices as numbers, case numbers and amounts as decimal strings. */
 type KeyPart = string | number;

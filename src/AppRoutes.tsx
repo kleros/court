@@ -1,3 +1,4 @@
+import { CasePage } from "./pages/case/index.ts";
 import { CourtsPage, JoinCourtPage } from "./pages/courts/index.ts";
 import { EmailConfirmationPage } from "./pages/email-confirmation/index.ts";
 import {
@@ -21,21 +22,6 @@ function placeholder(name: string) {
   };
 }
 
-function CasePlaceholder({ chainLabel, caseId, followedFromLabel }: CasePageProps) {
-  const id = caseId.toString();
-  return (
-    <Page gap={4} className={SCREEN_PAGE}>
-      <PageHead title={`Case ${id}`} chain={chainLabel}>
-        {followedFromLabel !== undefined && (
-          <p>
-            This is case {id} on {chainLabel}. It is a different case from case {id} on {followedFromLabel}.
-          </p>
-        )}
-      </PageHead>
-    </Page>
-  );
-}
-
 // The pages get the shell's reporter here, for their section boundaries, because pages never import the shell.
 function Courts(props: PageProps) {
   return <CourtsPage {...props} onError={reportRenderError} />;
@@ -43,6 +29,10 @@ function Courts(props: PageProps) {
 
 function JoinCourt(props: JoinCourtPageProps) {
   return <JoinCourtPage {...props} onError={reportRenderError} />;
+}
+
+function Case(props: CasePageProps) {
+  return <CasePage {...props} onError={reportRenderError} />;
 }
 
 function EmailConfirmation(props: EmailConfirmationPageProps) {
@@ -55,7 +45,7 @@ export const AppRoutes = createAppRoutes({
   Courts,
   JoinCourt,
   Cases: placeholder("My Cases"),
-  Case: CasePlaceholder,
+  Case,
   Tokens: placeholder("Buy PNK"),
   ConvertPnk: placeholder("Convert PNK"),
 });

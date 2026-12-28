@@ -48,10 +48,12 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * - unverifiable: the binding facts could not be read (`reason`); the previous app's flow: the pointer's file, the
  *   5 s / 120 s loop, the tamper notice.
  * The service GET is the previous app's request (D-14). A load the cache does not serve sends it at the start in every
- * status; the loop repeats it only while unverifiable (SERVICE_GET_IN_EVERY_STATUS below). The loop repeats a failed
- * file GET in every status and never repeats a binding read. The window starts once the binding read and the first
- * service answer are in. A 2xx file above the per-file byte cap (T22#2, core/ipfs.ts isFileTooLarge) is never
- * repeated: the tamper notice at once.
+ * status; the loop repeats it only while unverifiable. The loop repeats a failed file GET in every status and never
+ * repeats a binding read. The window starts once the binding read and the first service answer are in. A 2xx file above
+ * the per-file byte cap (T22#2, core/ipfs.ts isFileTooLarge) is never repeated: the tamper notice at once.
+ *
+ * Time limits: a service GET is ended after SERVICE_TIMEOUT_MS and counts as failed, so a file the chain names loads
+ * without the service. Every GET sent inside the window is ended at the window's end at the latest.
  *
  * D-58: a body the load steps or the schema flag (`schema`, `script-uri-not-content-addressed`,
  * `script-not-allowlisted`) is downloaded once more in the same attempt, with cache mode 'reload', ended after
@@ -102,13 +104,12 @@ import { deriveRealityRulingOptions } from "./reality-ruling-options.ts";
  * the read checks them against the dispute, it does not prove them.
  */
 
-/** D-14 "Service requests unchanged." The loop below repeats the service GET only while unverifiable; true = in every
- * status, as the previous app's loop does. */
-const SERVICE_GET_IN_EVERY_STATUS = false;
-
 /** The loop's wait and window: the previous app's, so the service gets the same requests (D-14). */
 const RETRY_WAIT_MS = 5000;
 const RETRY_WINDOW_MS = 120000;
+
+/** The longest one service GET may take, its body included. */
+const SERVICE_TIMEOUT_MS = 20_000;
 
 /** The longest a case file's second download (D-58) may take, its body included; the window's end comes first. */
 const CONFIRM_TIMEOUT_MS = 20_000;
@@ -256,7 +257,7 @@ export async function loadCaseFile(
 
   const [binding, firstAnswer] = await Promise.all([
     readBinding(config, session, chainId, disputeId, dispute.arbitrated, context),
-    readPointer(serviceUrl, chainId, disputeId),
+    readPointer(serviceUrl, chainId, disputeId, SERVICE_TIMEOUT_MS),
   ]);
   const facts = binding.ok ? binding.facts : undefined;
   let answer = firstAnswer;
@@ -274,6 +275,17 @@ export async function loadCaseFile(
 
   const { clock } = session;
   const start = clock.now();
+  const windowLeft = () => start + RETRY_WINDOW_MS - clock.now();
+  const repeatService = async (): Promise<void> => {
+    if (facts === undefined)
+      answer = await readPointer(serviceUrl, chainId, disputeId, Math.min(SERVICE_TIMEOUT_MS, windowLeft()));
+  };
+  // Between two Reality lookups; false once the window is spent, by the wait or by the service GET.
+  const beforeNextLookup = async (): Promise<boolean> => {
+    await clock.sleep(RETRY_WAIT_MS);
+    if (windowLeft() > 0) await repeatService();
+    return windowLeft() > 0;
+  };
   // D-58: a GET of a file URL this load already requested is a retry of that download and uses cache mode 'reload';
   // a URL's first GET in the load keeps the browser's default mode.
   const requested = new Set<string>();
@@ -284,10 +296,12 @@ export async function loadCaseFile(
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   // T01#8: aborts after `limit` ms or at the window's end, whichever comes first; throws once the window is spent.
-  // The caller clears `timer`.
+  // For the file and script GETs, which never overlap: a new one ends the timer of the one before it, and the caller
+  // clears the last.
   const windowSignal = (limit: number): AbortSignal => {
-    const left = start + RETRY_WINDOW_MS - clock.now();
+    const left = windowLeft();
     if (left <= 0) throw new Error("The retry window ended before the download could start");
+    clearTimeout(timer);
     const controller = new AbortController();
     timer = setTimeout(() => controller.abort(), Math.min(limit, left));
     return controller.signal;
@@ -319,12 +333,7 @@ export async function loadCaseFile(
       finished = finishCaseFile(withoutRealityQuestion(prepared.file));
       reality = { outcome: "not-looked-up" };
     } else if (entry !== undefined && isValidCaseFile(prepared.file)) {
-      step ??= realityStep(config, session, { chainId, disputeId, entry }, createLookupBudget(), start, {
-        beforeRetry: async () => {
-          if (facts === undefined || SERVICE_GET_IN_EVERY_STATUS)
-            answer = await readPointer(serviceUrl, chainId, disputeId);
-        },
-      });
+      step ??= realityStep(config, session, { chainId, disputeId, entry }, createLookupBudget(), beforeNextLookup);
       const settled = await step;
       finished = finishCaseFile({ ...prepared.file, ...settled.fields });
       reality = settled.reality;
@@ -338,8 +347,7 @@ export async function loadCaseFile(
   let scriptFailed: LoadFields | undefined;
   for (let attempt = 0; attempt === 0 || clock.now() - start < RETRY_WINDOW_MS; attempt++) {
     try {
-      if (attempt > 0 && (facts === undefined || SERVICE_GET_IN_EVERY_STATUS))
-        answer = await readPointer(serviceUrl, chainId, disputeId);
+      if (attempt > 0) await repeatService();
       const uri: unknown = facts === undefined ? pointerUri(answer, chainId, disputeId) : facts.metaEvidence.uri;
       const text = typeof uri === "string" ? uri : undefined;
       if (!isContentAddressed(uri) || text === undefined)
@@ -349,7 +357,11 @@ export async function loadCaseFile(
       try {
         judged = await fetchConfirmedFile(
           url,
-          { ...cacheMode(url), confirmSignal: () => windowSignal(CONFIRM_TIMEOUT_MS) },
+          {
+            ...cacheMode(url),
+            signal: windowSignal(RETRY_WINDOW_MS),
+            confirmSignal: () => windowSignal(CONFIRM_TIMEOUT_MS),
+          },
           judgeFile,
         );
       } catch (error) {
@@ -509,21 +521,17 @@ function withoutRealityQuestion(file: unknown): unknown {
 }
 
 /**
- * The Reality step of a case page load: the lookup (core/reality-question.ts), tried again every 5 s after a transport
- * failure while less than 120 s have passed since `start`, `beforeRetry` running before each new
- * attempt; then the derivation. `fields` are what it sets on the file. Never throws.
+ * The Reality step of a case page load: the lookup (core/reality-question.ts), tried again after a transport failure
+ * for as long as `beforeNext` gives true; then the derivation. `fields` are what it sets on the file. Never throws.
  */
 async function realityStep(
   config: CourtConfig,
   session: CaseFileSession,
   request: RealityRequest,
   budget: LookupBudget,
-  start: number,
-  { beforeRetry }: { readonly beforeRetry: () => Promise<void> },
+  beforeNext: () => Promise<boolean>,
 ): Promise<{ fields: Record<string, unknown>; reality: RealityStep }> {
-  const { clock } = session;
-  for (let attempt = 0; ; attempt++) {
-    if (attempt > 0) await beforeRetry();
+  for (;;) {
     const lookup = await fetchRealityQuestion(config, session, request, budget);
     if (lookup.ok) {
       const { templateText, questionText, questionId, templateId, invalidText } = lookup.question;
@@ -540,9 +548,7 @@ async function realityStep(
         reality: { outcome: "derived" },
       };
     }
-    const done = lookup.failure === "invalid" || !lookup.retry;
-    if (!done) await clock.sleep(RETRY_WAIT_MS);
-    if (done || clock.now() - start >= RETRY_WINDOW_MS) {
+    if (lookup.failure === "invalid" || !lookup.retry || !(await beforeNext())) {
       const reality: RealityStep =
         lookup.failure === "invalid"
           ? { outcome: "invalid", reason: lookup.reason }
@@ -593,15 +599,24 @@ interface PointerAnswer {
   readonly error?: unknown;
 }
 
-/** The service GET: never rejects; a failed request comes back as `error`. */
-async function readPointer(serviceUrl: string, chainId: CourtChainId, disputeId: bigint): Promise<PointerAnswer> {
+/** The service GET, ended after `limit` ms: never rejects; a failed request comes back as `error`. */
+async function readPointer(
+  serviceUrl: string,
+  chainId: CourtChainId,
+  disputeId: bigint,
+  limit: number,
+): Promise<PointerAnswer> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), limit);
   try {
-    const { data } = await fetchFile(`${serviceUrl}?chainId=${chainId}&disputeId=${disputeId}`);
+    const { data } = await fetchFile(`${serviceUrl}?chainId=${chainId}&disputeId=${disputeId}`, controller.signal);
     const uri: unknown =
       typeof data === "object" && data !== null ? (data as Record<string, unknown>).metaEvidenceUri : undefined;
     return { uri: uri || undefined };
   } catch (error) {
     return { error };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

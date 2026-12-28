@@ -444,7 +444,8 @@ describe("loadCaseFile: service GETs around the second download (D-14)", () => {
     expect(confirming.serviceGets()).toHaveLength(24);
     expect(failing.serviceGets()).toHaveLength(24);
     expect(confirming.fileGets()).toHaveLength(48);
-    for (const { init } of confirming.serviceGets()) expect(init).toEqual({ headers: { Accept: ACCEPT } });
+    for (const { init } of confirming.serviceGets())
+      expect(init).toEqual({ headers: { Accept: ACCEPT }, signal: expect.any(AbortSignal) });
   });
 });
 
@@ -496,46 +497,6 @@ describe("loadCaseFile: the second download's bound (T01#8)", () => {
     expect(await load).toMatchObject({ fallback: "retry-window" });
     expect(settledAt).toBe(125_000);
     expect(fileGets()).toHaveLength(2);
-  });
-
-  it("a flagged body reached when the window ends (120 s): no second download, retry-window at 125 s, never the schema fallback", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const { config, session, fileGets } = world({
-      timers: true,
-      file: inTurn(
-        () => new Promise<GatewayAnswer>((resolve) => setTimeout(() => resolve(answer(SCHEMA_BAD)), 120_000)),
-        () => answer(SCHEMA_BAD),
-      ),
-    });
-    let settledAt: number | undefined;
-    const load = loadCaseFile(config, session, request()).then((result) => {
-      settledAt = Date.now();
-      return result;
-    });
-    await vi.advanceTimersByTimeAsync(125_000);
-    expect(fileGets()).toHaveLength(1);
-    expect(settledAt).toBe(125_000);
-    expect(await load).toMatchObject({ fallback: "retry-window" });
-  });
-
-  it("a flagged body reached once the window is spent (121 s): no second download, retry-window at 126 s, never the schema fallback", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const { config, session, fileGets } = world({
-      timers: true,
-      file: inTurn(
-        () => new Promise<GatewayAnswer>((resolve) => setTimeout(() => resolve(answer(SCHEMA_BAD)), 121_000)),
-        () => answer(SCHEMA_BAD),
-      ),
-    });
-    let settledAt: number | undefined;
-    const load = loadCaseFile(config, session, request()).then((result) => {
-      settledAt = Date.now();
-      return result;
-    });
-    await vi.advanceTimersByTimeAsync(126_000);
-    expect(fileGets()).toHaveLength(1);
-    expect(settledAt).toBe(126_000);
-    expect(await load).toMatchObject({ fallback: "retry-window" });
   });
 
   it("an answered second download leaves no timer behind", async () => {

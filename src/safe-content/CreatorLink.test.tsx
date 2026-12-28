@@ -4,10 +4,11 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEAVING_LINKS, TEST_KLEROS_ORIGINS } from "../test/creatorLinks.ts";
+import { recordOpened } from "../test/safe-content/openedAddresses.ts";
 import { nextFrame } from "../test/shell/framedRoutes.tsx";
-import { LeavingDialog } from "../pages/courts/LeavingDialog.tsx";
+import { LeavingDialog } from "../ui/LeavingDialog/LeavingDialog.tsx";
 import { CreatorLink } from "./CreatorLink.tsx";
 import { fileTypeAnswer } from "./fileTypeCheck.ts";
 import { linkTarget } from "./linkTarget.ts";
@@ -15,13 +16,12 @@ import { linkTarget } from "./linkTarget.ts";
 const LINK_CLASS = "text-klerosUIComponentsPrimaryBlue underline";
 
 let fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>;
-let open: MockInstance<typeof window.open>;
+let opened: ReturnType<typeof recordOpened>;
 
 beforeEach(() => {
   fetch = vi.fn<typeof globalThis.fetch>(() => Promise.reject(new Error("no network")));
   vi.stubGlobal("fetch", fetch);
-  // With noopener the browser returns null, so null is no sign of a blocked tab.
-  open = vi.spyOn(window, "open").mockReturnValue(null);
+  opened = recordOpened();
 });
 
 afterEach(() => {
@@ -74,10 +74,11 @@ describe("a link that warns first", () => {
     show(written);
     expect(link().hasAttribute("href")).toBe(false);
     expect(link().className).toContain(LINK_CLASS);
-    fireEvent(link(), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    // False: the browser's own action, which would open a link around this one, is off.
+    expect(fireEvent(link(), new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }))).toBe(false);
     fireEvent.contextMenu(link());
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
   });
 
   it("shows the warning with the whole address on a press, a Ctrl or Cmd press, or Enter", async () => {
@@ -95,7 +96,7 @@ describe("a link that warns first", () => {
       const view = show(address);
       await press();
       expect(dialog().textContent).toContain(address);
-      expect(open).not.toHaveBeenCalled();
+      expect(opened).toEqual([]);
       view.unmount();
     }
   });
@@ -122,7 +123,7 @@ describe("a link that warns first", () => {
     await user.click(within(dialog()).getByRole("button", { name: "Cancel" }));
     await nextFrame();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
     expect(document.activeElement).toBe(link());
   });
 
@@ -145,14 +146,14 @@ describe("a link that warns first", () => {
     fireEvent.click(link());
     act(close);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
   });
 
   it("opens a web address in exactly one new tab with no opener and no referrer on Continue, in the press", () => {
     show("https://site.invalid/page?a=1#b");
     fireEvent.click(link());
     fireEvent.click(within(dialog()).getByRole("button", { name: "Continue" }));
-    expect(open.mock.calls).toEqual([["https://site.invalid/page?a=1#b", "_blank", "noopener,noreferrer"]]);
+    expect(opened).toEqual([["https://site.invalid/page?a=1#b", "_blank", "noopener noreferrer"]]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -162,7 +163,7 @@ describe("a link that warns first", () => {
       show(written);
       fireEvent.click(link());
       fireEvent.click(within(dialog()).getByRole("button", { name: "Continue" }));
-      expect(open.mock.calls).toEqual([[written, "_self"]]);
+      expect(opened).toEqual([[written, "_self"]]);
     },
   );
 
@@ -198,7 +199,7 @@ describe("a link that warns first", () => {
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(link().getAttribute("href")).toBe("https://app.kleros.invalid/cases/1");
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
   });
 
   it("is the link a picture is wrapped in: the picture's press warns with the link's address", () => {
@@ -229,7 +230,7 @@ describe("a link to a Kleros file server", () => {
     expect(link().hasAttribute("href")).toBe(false);
     fireEvent.click(link());
     expect(within(dialog()).getByText(UNCHECKED)).toBeTruthy();
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
   });
 
   for (const server of TEST_KLEROS_ORIGINS.fileServers) {
@@ -281,7 +282,7 @@ describe("a link to a Kleros file server", () => {
         expect(link().hasAttribute("href")).toBe(false);
         fireEvent.click(link());
         expect(within(dialog()).getByText(reason)).toBeTruthy();
-        expect(open).not.toHaveBeenCalled();
+        expect(opened).toEqual([]);
       },
     );
   }
@@ -318,7 +319,7 @@ describe("a link to a Kleros file server", () => {
     await user.click(within(dialog()).getByRole("button", { name: "Cancel" }));
     await nextFrame();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
     expect(link().hasAttribute("href")).toBe(true);
     expect(document.activeElement).toBe(link());
   });
@@ -341,7 +342,7 @@ describe("a link to a Kleros file server", () => {
     expect(fetch.mock.calls.at(-1)?.[0]).toBe(renamed);
     expect(link().hasAttribute("href")).toBe(false);
     fireEvent.click(link());
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
     expect(dialog().textContent).toContain(renamed);
     await act(async () => {
       answer(new Response(null, { headers: { "content-type": "text/html" } }));
@@ -389,7 +390,7 @@ describe("a link to a Kleros file server", () => {
     });
     fireEvent.click(link());
     expect(within(dialog()).getByText(PAGE)).toBeTruthy();
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
     fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
     // Drawn for the first address again, the link uses that address's own answer: a browser link.
     view.rerender(

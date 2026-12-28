@@ -14,7 +14,7 @@ import {
   type SendSubject,
 } from "../../data/index.ts";
 import { BusyLine, ClosableAlert, FailedLine, InfoCard } from "../../ui/index.ts";
-import { numberedCourt, useCourtLabel } from "./courtLabel.ts";
+import { numberedCourt, useCourtLabel } from "../../widgets/index.ts";
 import { useCourtWindow, useSwitchAnswer, type CourtWindowProps } from "./courtWindow.tsx";
 import { Receipt } from "./receipt.tsx";
 import {

@@ -13,14 +13,14 @@ export interface SectionData<T> {
   readonly errorTitle: string;
 }
 
-/** The section view of `query`, its failure shown as `errorTitle`. */
+/** The section view of `query`, its failure shown as `errorTitle`; its Retry joins a read that is under way. */
 export function sectionData<T>(query: UseQueryResult<T>, errorTitle: string): SectionData<T> {
   return {
     isPending: query.isPending,
     isError: query.isError,
     data: query.data,
     onRetry: () => {
-      void query.refetch();
+      void query.refetch({ cancelRefetch: false });
     },
     errorTitle,
   };

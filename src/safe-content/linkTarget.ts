@@ -41,14 +41,3 @@ export function linkTarget(href: unknown, pageUrl: string): LinkTarget {
   if (LEAVING_SCHEMES.has(url.protocol)) return { kind: "leave", href: url.href };
   return { kind: "text" };
 }
-
-/**
- * A picture's address when it may load: an absolute https address as written (the app's policy would also let the
- * page's own origin, data: and blob: pictures load, so the formatter refuses them itself). Undefined otherwise: the
- * picture shows its alt text and nothing is requested.
- */
-export function pictureSource(src: unknown): string | undefined {
-  if (typeof src !== "string") return undefined;
-  const url = parseUrl(src);
-  return url?.protocol === "https:" && /^\s*https:\/\//i.test(src) ? url.href : undefined;
-}

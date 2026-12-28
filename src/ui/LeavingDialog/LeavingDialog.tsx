@@ -1,7 +1,12 @@
+import { Button, Modal } from "@kleros/ui-components-library";
 import { addressParts, type LeavingWarning, type LeavingWarningProps } from "../../safe-content/index.ts";
-import { Button, Modal, SectionBar, StrokeIcon } from "../../ui/index.ts";
+import { SectionBar } from "../SectionBar/index.ts";
+import { StrokeIcon } from "../StrokeIcon/index.ts";
 
 const TITLE = "You are leaving Kleros Court";
+
+/** What the link policy hands its warning, each prop described there. */
+export type LeavingDialogProps = LeavingWarningProps;
 
 /** Why the link warns, as the dialog says it. */
 const REASON: Record<LeavingWarning, string> = {
@@ -20,7 +25,7 @@ const REASON: Record<LeavingWarning, string> = {
  * nothing opened. The address is the URL parser's text, which is ASCII only (a web address's host in Punycode, other
  * non-ASCII characters percent-encoded), so no direction mark can change how it reads, and what it shows is what opens.
  */
-export function LeavingDialog({ href, warning, isOpen, onCancel, onContinue }: Readonly<LeavingWarningProps>) {
+export function LeavingDialog({ href, warning, isOpen, onCancel, onContinue }: Readonly<LeavingDialogProps>) {
   const { before, where, after } = addressParts(href);
   return (
     <Modal
@@ -40,9 +45,9 @@ export function LeavingDialog({ href, warning, isOpen, onCancel, onContinue }: R
         <b className="font-semibold">{where}</b>
         {after}
       </p>
-      <div className="flex justify-end gap-2 p-4 sm:px-8 sm:pt-6 sm:pb-6">
-        <Button variant="secondary" text="Cancel" autoFocus onPress={onCancel} className="max-sm:flex-1" />
-        <Button text="Continue" onPress={onContinue} className="max-sm:flex-1" />
+      <div className="flex flex-wrap justify-end gap-2 p-4 sm:px-8 sm:pt-6 sm:pb-6">
+        <Button variant="secondary" text="Cancel" autoFocus onPress={onCancel} className="max-w-full max-sm:flex-1" />
+        <Button text="Continue" onPress={onContinue} className="max-w-full max-sm:flex-1" />
       </div>
     </Modal>
   );

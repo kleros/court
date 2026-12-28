@@ -12,6 +12,7 @@ import {
 import type { CourtChainId } from "./chains.ts";
 import { contractAddress, readRpcUrl, type CourtConfig } from "./config.ts";
 import { MAX_FILE_BYTES } from "./ipfs.ts";
+import { readEvidenceList, type EvidenceListItem } from "./subgraph.ts";
 
 /**
  * S-B-bind: the on-chain facts that bind a dispute to its case file and evidence group, read from the ERC-1497 events
@@ -54,7 +55,9 @@ import { MAX_FILE_BYTES } from "./ipfs.ts";
  *   the session. It never sends a read while one is in progress (it waits for it), and never waits behind queued
  *   card reads: it starts the read when the dispute's card read is still queued, and that card then uses it.
  * - Worst case per dispute and session: cards 2 attempts + case page 2 attempts.
- * - Evidence: the case page alone reads it: at most 2 attempts of 1 eth_getLogs.
+ * - Evidence: the case page alone reads it: at most 2 attempts of 1 eth_getLogs. Reading it again
+ *   (readEvidenceAgain) is outside these attempts: 1 eth_getLogs per call, never a second attempt, shared by the
+ *   calls made while it runs, and none once the provider refused the range. How often it is called is the caller's.
  * Then unverifiable (`cap-reached` once the caller's attempts are spent). A provider range error ends the read at
  * once as unverifiable: no windowed or chunked scan (within these caps a scan cannot cover the range).
  */
@@ -152,7 +155,13 @@ export interface EvidenceLog extends LogPosition {
 }
 
 export type EvidenceRead =
-  | { readonly ok: true; readonly logs: readonly EvidenceLog[]; readonly ignoredLogs: number }
+  /** `unreadableLogs`: the ignored ones that are the group's Evidence logs, their shape failing the check. */
+  | {
+      readonly ok: true;
+      readonly logs: readonly EvidenceLog[];
+      readonly ignoredLogs: number;
+      readonly unreadableLogs: number;
+    }
   | { readonly ok: false; readonly reason: UnverifiableReason; readonly ignoredLogs: number };
 
 /** The get/set/remove part of the Web Storage API (the app passes window.localStorage); errors are ignored. */
@@ -171,6 +180,8 @@ export interface CaseFileClock {
 /** Attempts started for one dispute in the session (each attempt sends its requests whatever their outcome). */
 interface Budget {
   attempts: number;
+  /** The provider refused the range of an Evidence read and answered none since; a timeout is no refusal. */
+  refused: boolean;
 }
 
 /** Binding attempts started for one dispute in the session, by the context whose read started them. */
@@ -197,6 +208,7 @@ interface Ledger {
   readonly bindingBudgets: Map<string, BindingBudget>;
   readonly evidence: Map<string, EvidenceRead>;
   readonly evidenceInFlight: Map<string, Promise<EvidenceRead>>;
+  readonly evidenceAgainInFlight: Map<string, Promise<EvidenceAgain>>;
   readonly evidenceBudgets: Map<string, Budget>;
   /** Disputes whose binding or evidence read ended with `range-error` in this session. */
   readonly rangeLimited: Set<string>;
@@ -222,6 +234,7 @@ export function createCaseFileSession(
       bindingBudgets: new Map(),
       evidence: new Map(),
       evidenceInFlight: new Map(),
+      evidenceAgainInFlight: new Map(),
       evidenceBudgets: new Map(),
       rangeLimited: new Set(),
       cardSlot: limiter(cardConcurrency),
@@ -258,7 +271,7 @@ function disputeKey(chainId: CourtChainId, arbitrator: Address, disputeId: bigin
 function budget(budgets: Map<string, Budget>, key: string): Budget {
   let spent = budgets.get(key);
   if (spent === undefined) {
-    spent = { attempts: 0 };
+    spent = { attempts: 0, refused: false };
     budgets.set(key, spent);
   }
   return spent;
@@ -449,39 +462,112 @@ export async function readEvidenceLogs(
   }
 }
 
+/** The evidence read again: the logs as an EvidenceRead, with the index's rows read after them. */
+type EvidenceAgain =
+  | (EvidenceRead & { readonly ok: true; readonly rows: readonly EvidenceListItem[] })
+  | (EvidenceRead & { readonly ok: false });
+
+/**
+ * The Evidence logs of rule 7 and the index's rows asked for again, whatever the session keeps: one request each, under
+ * the caps above. The logs replace the kept ones when both answer and no kept submission is missing; a missing one
+ * gives `failed`, because a node that lags answers without the newest logs. Rejects when the index read does.
+ */
+export async function readEvidenceAgain(
+  config: CourtConfig,
+  session: CaseFileSession,
+  chainId: CourtChainId,
+  disputeId: bigint,
+  facts: DisputeLogFacts,
+): Promise<EvidenceAgain> {
+  const key = disputeKey(chainId, facts.arbitrator, disputeId, facts.arbitrated);
+  const { ledger } = session;
+  const spent = budget(ledger.evidenceBudgets, key);
+  if (spent.refused) return { ok: false, reason: "range-error", ignoredLogs: 0 };
+  const inFlight = ledger.evidenceAgainInFlight.get(key);
+  if (inFlight !== undefined) return inFlight;
+  const again = async (): Promise<EvidenceAgain> => {
+    let read: EvidenceRead & { readonly ok: true };
+    try {
+      read = await requestEvidenceLogs(logClient(config, chainId), facts);
+    } catch (error) {
+      // One slow answer is no refusal, although classifyLogError counts a timeout as a range limit.
+      const kind = isTimeout(error) ? "failed" : classifyLogError(error);
+      if (kind !== "range") return { ok: false, reason: kind, ignoredLogs: 0 };
+      spent.refused = true;
+      ledger.rangeLimited.add(key);
+      return { ok: false, reason: "range-error", ignoredLogs: 0 };
+    }
+    const rows = await readEvidenceList(config, chainId, disputeId);
+    const kept = ledger.evidence.get(key);
+    // By transaction: a reorganisation can move a log to another block and index.
+    const found = new Set(read.logs.map((log) => log.transactionHash));
+    if (kept?.ok && !kept.logs.every((log) => found.has(log.transactionHash)))
+      return { ok: false, reason: "failed", ignoredLogs: 0 };
+    ledger.evidence.set(key, read);
+    return { ...read, rows };
+  };
+  const read = again().finally(() => ledger.evidenceAgainInFlight.delete(key));
+  ledger.evidenceAgainInFlight.set(key, read);
+  return read;
+}
+
 async function evidenceAttempts(
   client: PublicClient,
   clock: CaseFileClock,
   spent: Budget,
   facts: DisputeLogFacts,
 ): Promise<EvidenceRead> {
-  const topics = [EVIDENCE_TOPIC, addressTopic(facts.arbitrator), uintTopic(facts.disputeLog.evidenceGroupId)];
   let failure: "throttled" | "failed" = "failed";
   for (let attempt = 0; spent.attempts < MAX_ATTEMPTS; attempt++) {
     if (attempt > 0) await clock.sleep(RETRY_DELAY_MS);
     spent.attempts++;
     try {
-      // Full range: evidence can predate the dispute.
-      const raw = await getLogs(client, { address: facts.arbitrated, topics, fromBlock: "0x0", toBlock: "latest" });
-      const checked = checkLogs(raw, facts.arbitrated, topics, 4, decodeEvidenceData);
-      // Rule 7: a requested Evidence log that fails the check is ignored and counted; the list stays bound.
-      const logs = checked.logs
-        .map(({ blockNumber, logIndex, transactionHash, topics: logTopics, text }) => ({
-          blockNumber,
-          logIndex,
-          transactionHash,
-          party: `0x${logTopics[3]?.slice(-40).toLowerCase()}`,
-          uri: text,
-        }))
-        .sort(comparePositions);
-      return { ok: true, logs, ignoredLogs: checked.ignored + checked.invalid };
+      const read = await requestEvidenceLogs(client, facts);
+      spent.refused = false;
+      return read;
     } catch (error) {
       const kind = classifyLogError(error);
-      if (kind === "range") return { ok: false, reason: "range-error", ignoredLogs: 0 };
+      if (kind === "range") {
+        if (!isTimeout(error)) spent.refused = true;
+        return { ok: false, reason: "range-error", ignoredLogs: 0 };
+      }
       failure = kind;
     }
   }
   return { ok: false, reason: failure, ignoredLogs: 0 };
+}
+
+/** One eth_getLogs of the Evidence logs of rule 7, checked and in chain order. Rejects when the request fails. */
+async function requestEvidenceLogs(
+  client: PublicClient,
+  facts: DisputeLogFacts,
+): Promise<EvidenceRead & { readonly ok: true }> {
+  const topics = [EVIDENCE_TOPIC, addressTopic(facts.arbitrator), uintTopic(facts.disputeLog.evidenceGroupId)];
+  // Full range: evidence can predate the dispute.
+  const raw = await getLogs(client, { address: facts.arbitrated, topics, fromBlock: "0x0", toBlock: "latest" });
+  const checked = checkLogs(raw, facts.arbitrated, topics, 4, decodeEvidenceData);
+  // Rule 7: a requested Evidence log that fails the check is ignored and counted; the list stays bound.
+  const logs = checked.logs
+    .map(({ blockNumber, logIndex, transactionHash, topics: logTopics, text }) => ({
+      blockNumber,
+      logIndex,
+      transactionHash,
+      party: `0x${logTopics[3]?.slice(-40).toLowerCase()}`,
+      uri: text,
+    }))
+    .sort(comparePositions);
+  return { ok: true, logs, ignoredLogs: checked.ignored + checked.invalid, unreadableLogs: checked.invalid };
+}
+
+/** The binding read kept for this dispute in this session, if any. Sends nothing. */
+export function keptBinding(
+  session: CaseFileSession,
+  chainId: CourtChainId,
+  arbitrator: Address,
+  disputeId: bigint,
+  arbitrated: Address,
+): BindingRead | undefined {
+  return session.ledger.bindings.get(disputeKey(chainId, arbitrator, disputeId, arbitrated))?.read;
 }
 
 /**
@@ -682,7 +768,7 @@ function decodeEvidenceData(data: Hex): { text: string | undefined } | undefined
 }
 
 /** Orders logs by block, then log index. */
-function comparePositions(a: LogPosition, b: LogPosition): number {
+export function comparePositions(a: LogPosition, b: LogPosition): number {
   if (a.blockNumber !== b.blockNumber) return a.blockNumber < b.blockNumber ? -1 : 1;
   return a.logIndex - b.logIndex;
 }
@@ -716,6 +802,20 @@ export function classifyLogError(error: unknown): "throttled" | "range" | "faile
   if (codes.includes(429) || RATE_LIMIT_ERROR.test(text)) return "throttled";
   if (codes.some((code) => RANGE_LIMIT_CODES.includes(code)) || RANGE_LIMIT_ERROR.test(text)) return "range";
   return "failed";
+}
+
+/** A request that ran out of time (viem's TimeoutError, or a provider's timeout text), along the cause chain. */
+export function isTimeout(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && isRecord(current); depth++) {
+    if (current.name === "TimeoutError") return true;
+    for (const field of ["shortMessage", "details"] as const)
+      if (typeof current[field] === "string" && /timeout|timed out/i.test(current[field] as string)) return true;
+    if (typeof current.shortMessage !== "string" && typeof current.message === "string")
+      if (/timeout|timed out/i.test(current.message)) return true;
+    current = current.cause;
+  }
+  return false;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

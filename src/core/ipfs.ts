@@ -11,8 +11,8 @@ import type { CourtConfig } from "./config.ts";
 /** The app's CourtConfig ipfsGateway. */
 export const DEFAULT_IPFS_GATEWAY = "https://cdn.kleros.link";
 
-/** The CID shape check: CIDv0, or CIDv1 in base32, then the end or one of / ? #. */
-const CID_REGEX = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,})([/?#]|$)/;
+/** The CID shape check: CIDv0, or CIDv1 in base32 of 51 to 200 characters, then the end or one of / ? #. */
+const CID_REGEX = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,199})([/?#]|$)/;
 
 /** Strips the common IPFS URI prefixes, leaving the CID or CID/path. */
 export function toIpfsPath(uri: string): string {
@@ -68,13 +68,14 @@ function hasDotSegment(ipfsPath: string): boolean {
 }
 
 /**
- * True only for a string that parses (trimmed) as a URL with protocol `https:`; javascript:, data:, http:, file: and
- * unparsable values are refused.
+ * True only for a string that parses (trimmed) as a URL with protocol `https:` and no user name or password;
+ * javascript:, data:, http:, file: and unparsable values are refused.
  */
 export function isSafeNavigationUrl(url: unknown): boolean {
   if (!url || typeof url !== "string") return false;
   try {
-    return new URL(url.trim()).protocol === "https:";
+    const { protocol, username, password } = new URL(url.trim());
+    return protocol === "https:" && username === "" && password === "";
   } catch {
     return false;
   }
@@ -122,10 +123,10 @@ interface FetchFileOptions {
  * comes back as the string itself, an empty body as "" (lib/defaults/index.js:102-121, transitional silentJSONParsing
  * and forcedJSONParsing). T22#2: a body longer than MAX_FILE_BYTES rejects with `File larger than <cap> bytes`; the
  * download is cancelled no later than the first chunk that crosses the cap, and the body is discarded. A 2xx size
- * error is marked for isFileTooLarge.
+ * error is marked for isFileTooLarge. Aborting `signal` ends the request and the download as a `Network Error`.
  */
-export async function fetchFile(url: string): Promise<GatewayFile> {
-  const { status, data } = downloaded(await readFile(url, {}));
+export async function fetchFile(url: string, signal?: AbortSignal): Promise<GatewayFile> {
+  const { status, data } = downloaded(await readFile(url, { signal }));
   return { status, data };
 }
 

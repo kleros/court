@@ -71,6 +71,9 @@ describe("the headers plugin in a real build", { timeout: 120_000 }, () => {
       expect(headerValues(rules, samplePath, "Referrer-Policy"), samplePath).toEqual([
         "strict-origin-when-cross-origin",
       ]);
+      expect(headerValues(rules, samplePath, "Cross-Origin-Opener-Policy"), samplePath).toEqual([
+        "same-origin-allow-popups",
+      ]);
       expect(headerValues(rules, samplePath, "Content-Security-Policy-Report-Only"), samplePath).toEqual([]);
     }
     // The runner page's rule is published as it is: no setting reaches it.

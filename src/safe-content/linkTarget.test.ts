@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { APP_LINKS, LEAVING_LINKS, PAGE_URL, REFUSED_LINKS, REFUSED_PICTURES } from "../test/creatorLinks.ts";
-import { linkTarget, pictureSource } from "./linkTarget.ts";
+import { APP_LINKS, LEAVING_LINKS, PAGE_URL, REFUSED_LINKS } from "../test/creatorLinks.ts";
+import { linkTarget } from "./linkTarget.ts";
 
 describe("linkTarget", () => {
   for (const href of REFUSED_LINKS)
@@ -34,15 +34,4 @@ describe("linkTarget", () => {
     for (const href of ["", "   ", undefined, null, 7]) expect(linkTarget(href, PAGE_URL)).toEqual({ kind: "text" });
     expect(linkTarget("/1/courts", "not a page address")).toEqual({ kind: "text" });
   });
-});
-
-describe("pictureSource", () => {
-  it("lets an absolute https picture load", () => {
-    expect(pictureSource("https://files.invalid/a.png")).toBe("https://files.invalid/a.png");
-  });
-
-  for (const src of REFUSED_PICTURES)
-    it(`never loads ${JSON.stringify(src)}`, () => {
-      expect(pictureSource(src)).toBeUndefined();
-    });
 });

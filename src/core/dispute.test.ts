@@ -1,8 +1,12 @@
 // @vitest-environment node
-import { getAddress, zeroAddress } from "viem";
+import { getAddress, http, toFunctionSelector, zeroAddress, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
+import type { CourtChainId } from "./chains.ts";
+import type { CourtConfig } from "./config.ts";
 import {
   Period,
+  disputeExists,
+  holdsDispute,
   isRoundTallyFinal,
   periodDeadline,
   readAccountVoteSlots,
@@ -121,6 +125,160 @@ describe("readDispute", () => {
   });
 });
 
+/** Fields of a dispute as the contract stores it, and of an id the mapping holds no dispute for. */
+const DISPUTE = [2, arbitrable, 2, 4, 1552817736, 7, 0, true] as const;
+const EMPTY = [0, zeroAddress, 0, 0, 0, 0, 0, false] as const;
+
+/** The fixture with the two test networks configured too, on the same made-up addresses. */
+function everyChain(answers: readonly Answer[]) {
+  const { config, calls } = fixtureConfig(answers);
+  const chains: CourtConfig = {
+    ...config,
+    rpcUrls: { ...config.rpcUrls, 10200: "https://rpc.invalid/10200", 11155111: "https://rpc.invalid/11155111" },
+    contracts: { ...addresses, 10200: addresses[100], 11155111: addresses[1] },
+  };
+  return { config: chains, calls };
+}
+
+describe("holdsDispute", () => {
+  const read = async (chainId: CourtChainId, fields: readonly Word[]) => {
+    const to = chainId === 1 || chainId === 11155111 ? addresses[1].klerosLiquid : addresses[100].klerosLiquid;
+    const { config, calls } = everyChain([
+      { chainId, to, data: calldata("disputes(uint256)", 1048), result: words(...fields) },
+    ]);
+    const dispute = await readDispute(config, chainId, 1048n, { blockNumber: 77n });
+    return { holds: () => holdsDispute(chainId, dispute), calls };
+  };
+
+  it("is true for a dispute read on any chain", async () => {
+    for (const chainId of [1, 100, 10200, 11155111] as const) expect((await read(chainId, DISPUTE)).holds()).toBe(true);
+  });
+
+  it("is false for zeros on Gnosis, with no request after the read", async () => {
+    const { holds, calls } = await read(100, EMPTY);
+    expect(holds()).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("throws for zeros on every other chain, so they are neither a dispute nor a missing one", async () => {
+    for (const chainId of [1, 10200, 11155111] as const) {
+      const { holds } = await read(chainId, EMPTY);
+      expect(holds).toThrow(`Chain ${chainId} answered an empty dispute`);
+    }
+  });
+});
+
+describe("disputeExists", () => {
+  const at = { blockNumber: 77n };
+  const good = (id: bigint) => disputesAnswer(1, id, DISPUTE);
+  const withResult = (id: bigint, result: Hex): Answer => ({ ...good(id), result });
+  const cut = words(...DISPUTE).slice(0, 2 + 2 * 64) as Hex;
+
+  it("on Ethereum sends disputes(0) and disputes(id), failures allowed, in one Multicall3 call at the block", async () => {
+    const { config, calls } = fixtureConfig([good(0n), good(1684n)]);
+    expect(await disputeExists(config, 1, 1684n, at)).toBe(true);
+    // aggregate3((address target, bool allowFailure, bytes callData)[]), word by word.
+    const inner = (id: bigint) =>
+      words(addresses[1].klerosLiquid, true, 0x60, 0x24).slice(2) +
+      calldata("disputes(uint256)", id).slice(2).padEnd(128, "0");
+    const data =
+      toFunctionSelector("aggregate3((address,bool,bytes)[])") +
+      words(0x20, 2, 0x40, 0x100).slice(2) +
+      inner(0n) +
+      inner(1684n);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ chainId: 1, method: "eth_call", to: MULTICALL3, data, block: "0x4d" });
+  });
+
+  it("on Ethereum is false when dispute 0 reads and the id's call fails", async () => {
+    const { config, calls } = fixtureConfig([good(0n)]);
+    expect(await disputeExists(config, 1, 1685n, at)).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  const unclear: [string, readonly Answer[]][] = [
+    ["both calls fail", []],
+    ["dispute 0 fails and the id reads", [good(1685n)]],
+    ["dispute 0 succeeds with no data and the id fails", [withResult(0n, "0x")]],
+    ["dispute 0 succeeds with cut data and the id fails", [withResult(0n, cut)]],
+    ["dispute 0 is zeros and the id fails", [disputesAnswer(1, 0n, EMPTY)]],
+    ["the id succeeds with no data", [good(0n), withResult(1685n, "0x")]],
+    ["the id succeeds with cut data", [good(0n), withResult(1685n, cut)]],
+    ["the id is zeros", [good(0n), disputesAnswer(1, 1685n, EMPTY)]],
+  ];
+  it.each(unclear)("on Ethereum rejects when %s", async (_name, answers) => {
+    await expect(disputeExists(fixtureConfig(answers).config, 1, 1685n, at)).rejects.toThrow();
+  });
+
+  /** An aggregate3 answer of dispute 0 alone. */
+  const oneEntry = words(0x20, 1, 0x20, true, 0x40, 0x100, ...DISPUTE);
+  /** Dispute 0 read and the id failed, with a third answer nothing asked for. */
+  const threeEntries = words(
+    ...[0x20, 3, 0x60, 0x1c0, 0x220],
+    ...[true, 0x40, 0x100, ...DISPUTE],
+    ...[false, 0x40, 0],
+    ...[true, 0x40, 0x100, ...DISPUTE],
+  );
+  /** Both calls failed, though dispute 0 came with a dispute's data. */
+  const failedWithData = words(0x20, 2, 0x40, 0x1a0, false, 0x40, 0x100, ...DISPUTE, false, 0x40, 0);
+  /** Dispute 0 read and the id failed, cut inside the first entry. */
+  const cutAnswer = words(0x20, 2, 0x40, 0x1a0, true, 0x40, 0x100, 2);
+  const answer = (body: object) => () => Response.json({ jsonrpc: "2.0", id: 1, ...body });
+  const refused: [string, (signal: AbortSignal | null | undefined) => Response | Promise<Response>][] = [
+    ["HTTP 429", () => new Response("slow down", { status: 429 })],
+    [
+      "no answer in time",
+      (signal) => new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason))),
+    ],
+    ["a block the node does not have", answer({ error: { code: -32000, message: "header not found" } })],
+    ["no data", answer({ result: "0x" })],
+    ["null", answer({ result: null })],
+    ["a cut answer", answer({ result: cutAnswer })],
+    ["one entry for two calls", answer({ result: oneEntry })],
+    ["three entries for two calls", answer({ result: threeEntries })],
+    ["dispute 0 marked as failed, with data that decodes", answer({ result: failedWithData })],
+    ["text that is not JSON", () => new Response("<html>")],
+  ];
+  it.each(refused)("on Ethereum rejects when the call gets %s", async (_name, respond) => {
+    const config: CourtConfig = {
+      rpcUrls: { 1: "https://rpc.invalid/1" },
+      contracts: addresses,
+      transport: (url) =>
+        http(url, { retryCount: 0, timeout: 20, fetchFn: async (_url, init) => respond(init?.signal) }),
+    };
+    await expect(disputeExists(config, 1, 1685n, at)).rejects.toThrow();
+  });
+
+  it("on Gnosis reads disputes(id) alone at the block: true with a creator, false for zeros, rejects when it fails", async () => {
+    const answers = [disputesAnswer(100, 1047n, DISPUTE), disputesAnswer(100, 1048n, EMPTY)];
+    for (const [id, exists] of [
+      [1047n, true],
+      [1048n, false],
+    ] as const) {
+      const { config, calls } = fixtureConfig(answers);
+      expect(await disputeExists(config, 100, id, at)).toBe(exists);
+      expect(calls).toEqual([
+        {
+          chainId: 100,
+          method: "eth_call",
+          to: addresses[100].klerosLiquid,
+          data: calldata("disputes(uint256)", id),
+          block: "0x4d",
+        },
+      ]);
+    }
+    await expect(disputeExists(fixtureConfig([]).config, 100, 1048n, at)).rejects.toThrow();
+  });
+
+  it("on Sepolia and Chiado rejects with no request", async () => {
+    for (const chainId of [10200, 11155111] as const) {
+      const { config, calls } = everyChain([]);
+      await expect(disputeExists(config, chainId, 1n, at)).rejects.toThrow(`chain ${chainId}`);
+      expect(calls).toHaveLength(0);
+    }
+  });
+});
+
 describe("readDisputeRounds", () => {
   it("decodes the six per-round arrays of getDispute(id)", async () => {
     const { config } = fixtureConfig([
@@ -162,6 +320,19 @@ describe("readCurrentRuling", () => {
       },
     ]);
     expect(await readCurrentRuling(config, 1, 1657n)).toBe(MAX_UINT);
+  });
+
+  it("reads at the block it is given, else at the latest", async () => {
+    const ruling = (value: bigint) => ({
+      chainId: 1,
+      to: addresses[1].klerosLiquid,
+      data: calldata("currentRuling(uint256)", 1680),
+      result: words(value),
+    });
+    const { config, calls } = fixtureConfig([{ ...ruling(1n), block: 77n }, ruling(0n)]);
+    expect(await readCurrentRuling(config, 1, 1680n, { blockNumber: 77n })).toBe(1n);
+    expect(await readCurrentRuling(config, 1, 1680n)).toBe(0n);
+    expect(calls.map((call) => call.block)).toEqual(["0x4d", "latest"]);
   });
 });
 
@@ -335,6 +506,17 @@ describe("readVoteCounter", () => {
       tied: true,
     });
     expect(calls).toHaveLength(2);
+  });
+
+  it("reads at the block it is given, else at the latest", async () => {
+    const dispute = { numberOfChoices: 2n, period: Period.appeal };
+    const { config, calls } = fixtureConfig([
+      { ...voteCounterAnswer(id, 0, 1n, [0, 1, 0], false), block: 77n },
+      voteCounterAnswer(id, 0, 2n, [0, 1, 2], false),
+    ]);
+    expect((await readVoteCounter(config, 1, id, 0n, dispute, 0n, { blockNumber: 77n }))?.winningChoice).toBe(1n);
+    expect((await readVoteCounter(config, 1, id, 0n, dispute, 0n))?.winningChoice).toBe(2n);
+    expect(calls.map((call) => call.block)).toEqual(["0x4d", "latest"]);
   });
 
   it("sends nothing for the current round before the appeal period", async () => {

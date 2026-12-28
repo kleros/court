@@ -45,43 +45,69 @@ export function useJuror(subject: ReadSubject, errorTitle: string): SectionData<
 }
 
 /**
- * The connected juror's stake in one court as its card uses it (core readCourtCardStake: the shown stake, the applied
- * stake and the phase, at one block); live; no read without an account.
+ * The connected juror's stake in each court, in their order, as its card uses it (core readCourtCardStake: the shown
+ * stake, the applied stake and the phase, at one block); live; no read without an account.
  */
-export function useCourtCardStake(
+export function useCourtCardStakes(
   subject: ReadSubject,
-  courtId: bigint,
+  courtIds: readonly bigint[],
   errorTitle: string,
-): SectionData<CourtCardStake> {
+): readonly SectionData<CourtCardStake>[] {
   const account = readableAccount(subject.account);
-  const query = useQuery({
-    queryKey: queryKey("court-stake", subject.chainId, account, courtId),
-    queryFn: ({ signal }) =>
-      unlessCancelled(signal, readCourtCardStake(courtConfig, subject.chainId, account as `0x${string}`, courtId)),
-    enabled: account !== undefined,
-    ...LIVE,
+  const queries = useQueries({
+    queries: courtIds.map((courtId) => ({
+      queryKey: queryKey("court-stake", subject.chainId, account, courtId),
+      queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+        unlessCancelled(signal, readCourtCardStake(courtConfig, subject.chainId, account as `0x${string}`, courtId)),
+      enabled: account !== undefined,
+      ...LIVE,
+    })),
   });
-  return sectionData(query, errorTitle);
+  return queries.map((query) => sectionData(query, errorTitle));
 }
+
+const courtParamsQuery = (subject: ReadSubject, courtId: bigint) => ({
+  queryKey: queryKey("court-params", subject.chainId, undefined, courtId),
+  queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+    unlessCancelled(signal, readCourtParams(courtConfig, subject.chainId, courtId)),
+  ...LIVE,
+});
 
 /** One court's parameters (core readCourtParams): the same for every account, and live (governance changes them). */
 export function useCourtParams(subject: ReadSubject, courtId: bigint, errorTitle: string): SectionData<CourtParams> {
-  const query = useQuery({
-    queryKey: queryKey("court-params", subject.chainId, undefined, courtId),
-    queryFn: ({ signal }) => unlessCancelled(signal, readCourtParams(courtConfig, subject.chainId, courtId)),
-    ...LIVE,
-  });
-  return sectionData(query, errorTitle);
+  return sectionData(useQuery(courtParamsQuery(subject, courtId)), errorTitle);
 }
+
+/** useCourtParams of each court, in their order. */
+export function useCourtsParams(
+  subject: ReadSubject,
+  courtIds: readonly bigint[],
+  errorTitle: string,
+): readonly SectionData<CourtParams>[] {
+  const queries = useQueries({ queries: courtIds.map((courtId) => courtParamsQuery(subject, courtId)) });
+  return queries.map((query) => sectionData(query, errorTitle));
+}
+
+const policyUriQuery = (subject: ReadSubject, courtId: bigint) => ({
+  queryKey: queryKey("policy-uri", subject.chainId, undefined, courtId),
+  queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+    unlessCancelled(signal, readPolicyUri(courtConfig, subject.chainId, courtId)),
+  ...LIVE,
+});
 
 /** One court's policy address as stored, "" for none (core readPolicyUri); live. */
 export function useCourtPolicyUri(subject: ReadSubject, courtId: bigint, errorTitle: string): SectionData<string> {
-  const query = useQuery({
-    queryKey: queryKey("policy-uri", subject.chainId, undefined, courtId),
-    queryFn: ({ signal }) => unlessCancelled(signal, readPolicyUri(courtConfig, subject.chainId, courtId)),
-    ...LIVE,
-  });
-  return sectionData(query, errorTitle);
+  return sectionData(useQuery(policyUriQuery(subject, courtId)), errorTitle);
+}
+
+/** useCourtPolicyUri of each court, in their order. */
+export function useCourtPolicyUris(
+  subject: ReadSubject,
+  courtIds: readonly bigint[],
+  errorTitle: string,
+): readonly SectionData<string>[] {
+  const queries = useQueries({ queries: courtIds.map((courtId) => policyUriQuery(subject, courtId)) });
+  return queries.map((query) => sectionData(query, errorTitle));
 }
 
 /** One court of the tree: its subcourts in contract order and its policy address ("" for none). */

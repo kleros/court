@@ -46,7 +46,7 @@ vi.mock("../core/index.ts", async (importOriginal) => {
 
 const {
   courtName,
-  useCourtCardStake,
+  useCourtCardStakes,
   useCourtParams,
   useCourtPolicyUri,
   useCourtTree,
@@ -115,7 +115,7 @@ describe("the Courts pages' reads", () => {
     renderHook(
       () => [
         useJuror(subject, "x"),
-        useCourtCardStake(subject, 2n, "x"),
+        ...useCourtCardStakes(subject, [2n], "x"),
         useCourtParams(subject, 2n, "x"),
         useCourtPolicyUri(subject, 2n, "x"),
         useCourtTree(subject, "x"),
@@ -148,9 +148,9 @@ describe("the Courts pages' reads", () => {
       const { result } = renderHook(
         () => [
           useJuror(subject, "x"),
-          useCourtCardStake(subject, 2n, "x"),
-          // The balances always name an account: the zero address is the one they must not read.
-          ...(account === undefined ? [] : [usePnkBalance(1, account, "x"), useNativeBalance(1, account, "x")]),
+          ...useCourtCardStakes(subject, [2n], "x"),
+          usePnkBalance(1, account, "x"),
+          useNativeBalance(1, account, "x"),
         ],
         { wrapper },
       );
@@ -161,7 +161,7 @@ describe("the Courts pages' reads", () => {
       expect(core.readCourtCardStake).not.toHaveBeenCalled();
       expect(core.readPnkBalance).not.toHaveBeenCalled();
       expect(core.getBalance).not.toHaveBeenCalled();
-      expect(result.current).toHaveLength(account === undefined ? 2 : 4);
+      expect(result.current).toHaveLength(4);
       expect(result.current.every((read) => read.isPending && read.data === undefined)).toBe(true);
     });
 

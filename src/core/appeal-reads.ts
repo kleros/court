@@ -230,6 +230,11 @@ export interface ExecutedRulingInput {
   readonly courtRuling: bigint;
   /** readDisputeRounds(id).votesLengths.length − 1. */
   readonly lastRound: bigint;
+  /**
+   * The block `dispute` was read at. A node that is behind it and has no Ruling log fails the read (`rpc`), because the
+   * log may be in a block it lacks; without this block, the applied ruling is unreadable then.
+   */
+  readonly blockNumber?: bigint;
 }
 
 /** Where the applied ruling's (first) Ruling log is. */
@@ -279,7 +284,7 @@ export async function readExecutedRuling(
   input: ExecutedRulingInput,
 ): Promise<ExecutedRulingResult> {
   try {
-    const { dispute, disputeId, courtRuling, lastRound } = input;
+    const { dispute, disputeId, courtRuling, lastRound, blockNumber } = input;
     if (dispute.period !== Period.execution) return { status: "not-execution-period" };
     if (dispute.ruled !== true) return { status: "not-executed" };
     const request: RulingRequest = {
@@ -290,9 +295,10 @@ export async function readExecutedRuling(
       start: dispute.lastPeriodChange,
       courtRuling,
       lastRound,
+      blockNumber,
     };
     const ledger = ledgerOf(session);
-    const flightKey = `${sessionKey(request)}/${request.arbitrable}/${request.start}/${courtRuling}/${lastRound}`;
+    const flightKey = `${sessionKey(request)}/${request.arbitrable}/${request.start}/${courtRuling}/${lastRound}/${blockNumber}`;
     const shared = ledger.inFlight.get(flightKey);
     if (shared !== undefined) return shared;
     const own: Promise<ExecutedRulingResult> = executedRuling(config, session, ledger, request).finally(() => {
@@ -314,6 +320,7 @@ interface RulingRequest {
   readonly start: bigint;
   readonly courtRuling: bigint;
   readonly lastRound: bigint;
+  readonly blockNumber: bigint | undefined;
 }
 
 const rulingFilter = (request: RulingRequest): LogFilter => ({
@@ -337,7 +344,7 @@ async function executedRuling(
     const rpc = createRpc(config, request.chainId, session.clock);
     let found = knownRuling(ledger, request);
     if (found === undefined) {
-      const logs = await findExecutionLogs(rpc, rulingFilter(request), request.start);
+      const logs = await findExecutionLogs(rpc, request);
       const applied = appliedRuling(logs.map((log) => log.data));
       if (!applied.ok) return { status: "unreadable", reason: applied.reason };
       const [first] = [...logs].sort((a, b) => a.blockNumber - b.blockNumber || a.logIndex - b.logIndex) as [Log];
@@ -384,13 +391,23 @@ async function fundingReason(rpc: Rpc, request: RulingRequest, found: Found): Pr
   }
 }
 
-/**
- * The logs matching `filter` from the execution period's start: the whole chain in one request, keeping the logs of
- * blocks dated at or after the start; a provider that refuses it is scanned from the start instead.
- */
-async function findExecutionLogs(rpc: Rpc, filter: LogFilter, start: bigint): Promise<Log[]> {
+/** The dispute's Ruling logs from the execution period's start. Rejects as ExecutedRulingInput's blockNumber says. */
+async function findExecutionLogs(rpc: Rpc, request: RulingRequest): Promise<Log[]> {
+  const { start, blockNumber } = request;
   const head = await getBlockHeader(rpc, "latest");
-  if (BigInt(head.timestamp) < start) throw new UnreadableError("head-before-start");
+  const isStarted = BigInt(head.timestamp) >= start;
+  const logs = isStarted ? await scanExecutionLogs(rpc, rulingFilter(request), start, head) : [];
+  if (logs.length === 0 && blockNumber !== undefined && BigInt(head.number) < blockNumber)
+    throw new Error("Appeal read: the node is behind the dispute's state");
+  if (!isStarted) throw new UnreadableError("head-before-start");
+  return logs;
+}
+
+/**
+ * The logs matching `filter` from the execution period's start to `head`: the whole chain in one request, keeping the
+ * logs of blocks dated at or after the start; a provider that refuses it is scanned from the start instead.
+ */
+async function scanExecutionLogs(rpc: Rpc, filter: LogFilter, start: bigint, head: BlockHeader): Promise<Log[]> {
   let logs: Log[];
   try {
     logs = await getLogs(rpc, filter, 0, head.number);

@@ -17,6 +17,7 @@ import {
 } from "../../test/courts/courtWorld.ts";
 import { settle, urlOf } from "../../test/routing/renderRouting.tsx";
 import { installMarkdownWorker } from "../../test/safe-content/markdownWorker.ts";
+import { recordOpened } from "../../test/safe-content/openedAddresses.ts";
 import { describeConnect } from "../../test/shell/connectSuite.tsx";
 import { framedRoutes } from "../../test/shell/framedRoutes.tsx";
 import { isReady } from "../../test/ui/loadingButtons.ts";
@@ -329,12 +330,12 @@ describe("Join a Court's texts", () => {
     const inApp = await page().findByRole("link", { name: "Courts" });
     const leaving = page().getByRole("link", { name: "the guide" });
     expect(leaving.hasAttribute("href")).toBe(false);
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const opened = recordOpened();
     fireEvent.click(leaving);
     const dialog = await screen.findByRole("dialog", { name: "You are leaving Kleros Court" });
     expect(dialog.textContent).toContain("https://guide.invalid/listing");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(open).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
     fireEvent.click(inApp);
     await settle();
     expect(view.current()).toMatchObject({ pathname: "/1/courts", action: "PUSH" });

@@ -343,16 +343,16 @@ describe("loadCaseFile: a script that cannot be downloaded, or fails", () => {
     },
   );
 
-  it("a case file that arrives once the window is spent: no script GET, failed after the loop's wait", async () => {
+  it("a case file that arrives 1 s before the window's end: its script GET is cut at the end, failed at 125 s", async () => {
     vi.useFakeTimers({ now: 0 });
     const late = () =>
-      new Promise<GatewayAnswer>((resolve) => setTimeout(() => resolve(answer(JSON.stringify(FILE))), 121_000));
-    const { load, counts } = world({ timers: true, fileAnswer: late });
-    const { result, at } = await settled(load({ runScript: setting(RESULT) }), 126_000);
-    expect(at).toBe(126_000);
+      new Promise<GatewayAnswer>((resolve) => setTimeout(() => resolve(answer(JSON.stringify(FILE))), 119_000));
+    const { load, counts } = world({ timers: true, fileAnswer: late, script: () => "never" });
+    const { result, at } = await settled(load({ runScript: setting(RESULT) }), 125_000);
+    expect(at).toBe(125_000);
     expect(result).toMatchObject(FAILED);
     expect(result.fallback).toBeUndefined();
-    expect(counts()).toEqual([1, 0]);
+    expect(counts()).toEqual([1, 1]);
   });
 
   it("a run that starts before the window's end keeps its own 180 s", async () => {

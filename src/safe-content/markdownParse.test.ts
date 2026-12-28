@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { serialize } from "node:v8";
 import type { Element, Root } from "hast";
 import { describe, expect, it } from "vitest";
 import { elements, tree } from "../test/safe-content/hastTree.ts";
@@ -27,6 +28,15 @@ describe("formatMarkdown (the worker's formatting)", () => {
     expect(tags).not.toContain("script");
     expect(tags).not.toContain("img");
     expect(root.children.filter((child) => child.type === "raw")).toHaveLength(3);
+  });
+
+  it("sends a picture's address to the page once, however many places name it", () => {
+    const address = `data:image/png;base64,${"A".repeat(10_000)}`;
+    const answer = formatMarkdown(3, `${"![x][r] ".repeat(50)}\n\n[r]: ${address}`);
+    if (!("tree" in answer)) throw new Error("not formatted");
+    const pictures = elements(answer.tree).filter((element) => element.tagName === "img");
+    expect(pictures.map((picture) => picture.data?.address?.src)).toEqual(new Array(50).fill(address));
+    expect(serialize(answer).length).toBeLessThan(2 * address.length);
   });
 
   for (const [name, text] of [

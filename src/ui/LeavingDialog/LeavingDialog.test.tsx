@@ -48,6 +48,9 @@ describe("the leaving warning", () => {
     );
     const [first, second] = within(screen.getByRole("dialog")).getAllByRole("button");
     expect([first?.textContent, second?.textContent]).toEqual(["Cancel", "Continue"]);
+    // Where large text leaves no room for both on one line, they go one under the other, neither wider than the dialog.
+    expect(first?.parentElement?.classList).toContain("flex-wrap");
+    for (const button of [first, second]) expect(button?.classList).toContain("max-w-full");
     fireEvent.click(first as HTMLElement);
     fireEvent.click(second as HTMLElement);
     expect([onCancel.mock.calls.length, onContinue.mock.calls.length]).toEqual([1, 1]);

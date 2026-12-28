@@ -12,7 +12,11 @@ describe("/cases/5 opened with nothing stored and a browser wallet on Gnosis Cha
   it("shows the switch dialog only, on Ethereum Mainnet's case 5; Close shows case 5 on the wallet's chain, saying it is another case, asking the wallet nothing", async () => {
     expect(visit.shown).toEqual([
       { url: "/cases/5", status: "connecting", main: null },
-      { url: "/1/cases/5", status: "connecting", main: "Case 5Ethereum Mainnet" },
+      {
+        url: "/1/cases/5",
+        status: "connecting",
+        main: "Case DetailsEthereum MainnetCase #5|EvidenceDispute History",
+      },
     ]);
     expect(screen.getByRole("dialog").textContent).toContain(
       "This page shows Ethereum Mainnet. Your wallet is on Gnosis Chain.",
