@@ -2,6 +2,7 @@
 // The court looks up each dispute's Reality.eth question on-chain instead of running the dispute's dynamic script.
 // Every entry was verified on-chain: arbitrator, deployment blocks, and the disputeID -> questionID mapping event
 // (DisputeIDToQuestionID for single-chain proxies, ArbitrationCreated for cross-chain foreign proxies).
+// Set useNativeDisplay when the evidence iframe would repeat the question lookup over an unsupported block range.
 // The last three fields reproduce the behaviour of the dynamic script referenced by the arbitrable's MetaEvidence:
 // - answeredTooSoon: whether the script offers the reserved "Answered Too Soon" answer (Reality.eth v2 has none).
 // - localizedLang: "es" when the script translates the bool labels and reserved answer for Spanish questions.
@@ -69,6 +70,7 @@ export const REALITY_PROXIES = {
     proxyDeployBlock: 12330783,
     realityDeployBlock: 25029439,
     hasArbitrationCreatedBlock: true,
+    useNativeDisplay: true,
     answeredTooSoon: true,
     localizedLang: null,
     questionOverride: "title-description",
@@ -202,6 +204,20 @@ export const REALITY_PROXIES = {
     answeredTooSoon: true,
     localizedLang: null,
     questionOverride: null,
+  },
+  // Base-Ethereum USDC Foreign Proxy (dynamic script QmeV8MD9C2DMYSu14HC3mv35vZAEzzA5w6hsoqCy27nfog)
+  "1:0x66b796b2b0b811b9a2ae6960546ac2806c158800": {
+    proxy: "0x66b796b2b0b811b9a2ae6960546ac2806c158800",
+    kind: "cross-chain",
+    realityChainId: 8453,
+    reality: "0xfa4fcbb87e21ab77ccdfa4d513247dea2be95321",
+    proxyDeployBlock: 26608393,
+    realityDeployBlock: 68001879,
+    hasArbitrationCreatedBlock: true,
+    useNativeDisplay: true,
+    answeredTooSoon: true,
+    localizedLang: null,
+    questionOverride: "title-description",
   },
   // Polygon-Ethereum Polkamarkets Foreign Proxy (dynamic script QmTtFgmyfNiWdde5pVa2h75rfesvSxp8i4wbSmuAieWx9o)
   "1:0x68c4cc21378301cfdd5702d66d58a036d7bafe28": {

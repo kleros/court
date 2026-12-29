@@ -53,6 +53,18 @@ const CACHE_PREFIX = "@@kleros/court/reality-question/v1";
 export const getRealityProxy = (arbitratorChainId, arbitrable) =>
   arbitrable ? REALITY_PROXIES[`${Number(arbitratorChainId)}:${String(arbitrable).toLowerCase()}`] : undefined;
 
+// Use the registered Reality.eth deployment for the link. The case already has the verified question text.
+export const getNativeRealityQuestionUrl = (chainId, arbitrable, metaEvidence) => {
+  const proxy = getRealityProxy(chainId, arbitrable);
+  const question = metaEvidence?.realityQuestion;
+  if (!proxy?.useNativeDisplay || question?.status !== "verified" || question.divergent) return null;
+  if (typeof question.title !== "string" || !question.title.trim()) return null;
+  if (typeof metaEvidence.question !== "string" || !metaEvidence.question.startsWith(question.title)) return null;
+  if (typeof question.questionId !== "string" || !/^0x[0-9a-f]{64}$/i.test(question.questionId)) return null;
+
+  return `https://reality.eth.limo/#!/network/${proxy.realityChainId}/question/${proxy.reality}-${question.questionId}`;
+};
+
 const toTopic = (value) => utils.padLeft(utils.toHex(value), 64);
 const toHexBlock = (block) => utils.toHex(block);
 

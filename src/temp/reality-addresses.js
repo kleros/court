@@ -56,6 +56,7 @@ export const OPTIMISM_SEPOLIA_REALITY_ADDRESSES = [
 export const BASE_REALITY_ADDRESSES = [
   "0xd04f24364687dbd6db67d2101fae59e91a6e605b", //Base-Ethereum Home Proxy
   "0xF0b37Feda6CDF5F78B37e1Fbccc24969059F2044", //Base-Ethereum Foreign Proxy
+  "0x66b796B2b0b811b9a2Ae6960546AC2806C158800", //Base-Ethereum USDC Foreign Proxy
 ].map((address) => address.toLowerCase());
 
 export const BASE_SEPOLIA_REALITY_ADDRESSES = [

@@ -33,6 +33,7 @@ import { getRulingLabel, RTA_LABEL } from "../temp/answer-string";
 import { decisionLines, hasRulingOptions } from "../helpers/appeal-display";
 import { useExecutedRuling, useLoserDeadline } from "../hooks/use-appeal-display";
 import RealityQuestionNotice from "./reality-question-notice";
+import { getNativeRealityQuestionUrl } from "../temp/reality-question";
 import { isSafeNavigationUrl } from "../utils/urlValidation";
 import { toHttpUrl } from "../utils/ipfs";
 
@@ -540,8 +541,9 @@ export default function CaseDetailsCard({ ID }) {
     }
   }, [dispute?.arbitrated, arbitrableChainID, metaEvidence]);
 
+  const nativeQuestionURL = getNativeRealityQuestionUrl(chainId, dispute?.arbitrated, metaEvidence);
   const evidenceDisplayInterfaceURL = useMemo(() => {
-    if (metaEvidence?.evidenceDisplayInterfaceURI) {
+    if (!nativeQuestionURL && metaEvidence?.evidenceDisplayInterfaceURI) {
       // hack to allow displaying old t2cr disputes, since old endpoint was lost
       const evidenceDisplayInterfaceURI =
         dispute?.arbitrated === "0xEbcf3bcA271B26ae4B162Ba560e243055Af0E679"
@@ -573,7 +575,16 @@ export default function CaseDetailsCard({ ID }) {
 
       return url;
     }
-  }, [metaEvidence, ID, dispute, chainId, KlerosLiquid.address, arbitratorChainID, arbitrableChainID]);
+  }, [
+    nativeQuestionURL,
+    metaEvidence,
+    ID,
+    dispute,
+    chainId,
+    KlerosLiquid.address,
+    arbitratorChainID,
+    arbitrableChainID,
+  ]);
 
   const arbitrableInterfaceURL = useMemo(() => {
     if (!metaEvidence?.arbitrableInterfaceURI) return null;
@@ -752,6 +763,14 @@ export default function CaseDetailsCard({ ID }) {
                       version without sanitizing the output could expose us to XSS attacks. */}
                   <RealityQuestionNotice realityQuestion={metaEvidence.realityQuestion} />
                   <Markdown source={metaEvidence.description} />
+                  {nativeQuestionURL && (
+                    <ArbitrableInterfaceDiv>
+                      <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{metaEvidence.question}</p>
+                      <a href={nativeQuestionURL} target="_blank" rel="noopener noreferrer">
+                        View on Reality.eth
+                      </a>
+                    </ArbitrableInterfaceDiv>
+                  )}
                   {evidenceDisplayInterfaceURL && (
                     <StyledIframeContainer>
                       <iframe
