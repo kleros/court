@@ -16,6 +16,7 @@ import {
   sendVote,
   sendVoteWith,
   type CastHooks,
+  type UnsavedText,
   type VotePlan,
   type VotePlanError,
   type VotePlanRequest,
@@ -90,11 +91,14 @@ function lookAlikeSettings(settings: { readonly lookAlike?: LookAlikeSettings } 
 const refuses = (plan: VotePlan) => plan.groups.length > 0 && plan.groups.every((group) => group.ruling === 0n);
 
 /** A plan for the D-12 dialog: the look-alike classification of its options and `lookAlike` = the plan's rulings shown
- * with their number (every one of them when the classification fails). */
+ * with their number (every one of them when the classification fails). A plan that only refuses comes back at once with
+ * nothing to number: that answer's number and label are the court's own, so its dialog never waits for the table. */
 async function withLookAlikes(
   plan: VotePlan,
   settings: { readonly lookAlike?: LookAlikeSettings } | undefined,
 ): Promise<{ readonly plan: VotePlan; readonly lookAlike: LookAlikeResult }> {
+  if (refuses(plan))
+    return { plan: { ...plan, lookAlike: [] }, lookAlike: { every: false, rulings: [], positions: [] } };
   const lookAlike: LookAlikeResult = await classifyLookAlikes(plan.options, lookAlikeSettings(settings)).catch(
     () => ({ every: true, reason: "failed" }) as const,
   );
@@ -132,6 +136,13 @@ export async function prepareVote(
   } catch {
     return { ok: false, error: "invalid-request" };
   }
+}
+
+/** What is known of the text after this result; undefined once it was saved. */
+export function unsavedText(result: JustificationResult): UnsavedText | undefined {
+  if (result.ok) return undefined;
+  if (result.error === "rejected") return "not-signed";
+  return result.error === "timeout" || result.error === "network-error" ? "not-confirmed" : "not-saved";
 }
 
 /** One justification sent (or not) before a castVote: its seats and what came of it. */
@@ -205,11 +216,12 @@ export async function submitVote(
         return obtained.source === "signed";
       },
       beforeCast: async (voteIDs) => {
-        if (!rule.send) return false;
+        if (!rule.send) return { tookTime: false };
         const seats = [...voteIDs];
         if (key === undefined || typeof text !== "string") {
-          attempts.push({ voteIDs: seats, result: keyFailure ?? { ok: false, step: "key", error: "failed" } });
-          return false;
+          const result = keyFailure ?? ({ ok: false, step: "key", error: "failed" } as const);
+          attempts.push({ voteIDs: seats, result });
+          return { tookTime: false, unsavedText: unsavedText(result) };
         }
         const posted = await postJustification(session, config, wallet, {
           chainId: plan.chainId,
@@ -224,7 +236,7 @@ export async function submitVote(
         if (posted.asked) registrationAsked = true;
         attempts.push({ voteIDs: seats, result: posted.result });
         // A POST takes time whatever its outcome (up to JUSTIFICATION_TIMEOUT_MS, twice with the registration).
-        return true;
+        return { tookTime: true, unsavedText: unsavedText(posted.result) };
       },
     };
     const result = await sendVoteWith(session, config, wallet, plan, hooks);

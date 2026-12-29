@@ -23,6 +23,8 @@ export interface ToastStore {
    * wallet app or another tab is still there when they return.
    */
   push(toast: Toast, durationMs?: number, options?: { readonly visibleOnly?: boolean }): void;
+  /** Gives the toast with this key, while it is on screen, another message; its time goes on. */
+  reword(key: string, message: string): void;
   dismiss(key: string): void;
 }
 
@@ -93,6 +95,9 @@ export function createToastStore(): ToastStore {
       timers.set(toast.key, timer);
       if (visibleOnly) document.addEventListener("visibilitychange", onVisibility);
       run(toast.key, timer);
+    },
+    reword(key, message) {
+      set(toasts.map((toast) => (toast.key === key ? { ...toast, message } : toast)));
     },
     dismiss,
   };

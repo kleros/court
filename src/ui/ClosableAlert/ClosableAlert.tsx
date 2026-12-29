@@ -42,8 +42,14 @@ export function ClosableAlert({
       {label === undefined ? null : (
         <p className="text-klerosUIComponentsSecondaryText text-sm font-semibold">{label}</p>
       )}
-      <div className="relative">
-        <AlertMessage variant={variant} title={title} msg={msg} className="pr-12" />
+      <div className="@container relative">
+        <AlertMessage
+          variant={variant}
+          title={title}
+          msg={msg}
+          // With large text on a phone the words take the whole width, under the mark and the Close.
+          className="pr-12 wrap-anywhere @max-3xs:grid-cols-1 @max-3xs:px-4"
+        />
         <Button variant="secondary" small text="Close" onPress={onClose} className="absolute top-3 right-3 p-1">
           <StrokeIcon name="close" className="size-4" />
         </Button>

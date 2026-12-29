@@ -20,7 +20,7 @@ export interface NetworkSwitch {
 }
 
 /** A wallet's "user rejected" answer (EIP-1193 code 4001) anywhere along the cause chain, as core reads it. */
-function isUserRejection(error: unknown): boolean {
+export function isUserRejection(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 8 && current !== null && typeof current === "object"; depth++) {
     const { code, name, cause } = current as { code?: unknown; name?: unknown; cause?: unknown };

@@ -1,6 +1,8 @@
 // @vitest-environment node
-import type { Hex } from "viem";
+import type { Hex, Transport } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { REFUSE_LABEL } from "./answer-format.ts";
+import type { CourtConfig } from "./config.ts";
 import { Period } from "./dispute.ts";
 import * as core from "./index.ts";
 import {
@@ -9,6 +11,7 @@ import {
   derivedAccount,
   justificationRule,
   readRoundJustifications,
+  type JustificationError,
 } from "./justification.ts";
 import { classifyLookAlikes, lookAlikes, needsNumber, parseConfusables } from "./look-alike.ts";
 import { justificationOracle as oracle } from "./testing/justification-oracle.ts";
@@ -37,7 +40,15 @@ import {
 } from "./vote-secrets.ts";
 import { readVoteState } from "./vote-state.ts";
 import * as voteModule from "./vote.ts";
-import { createVoteSession, voteInFlight, type VoteAnswer, type VotePlan, type VoteWallet } from "./vote.ts";
+import {
+  createVoteSession,
+  voteInFlight,
+  type UnsavedText,
+  type VoteAnswer,
+  type VoteInFlight,
+  type VotePlan,
+  type VoteWallet,
+} from "./vote.ts";
 
 const juror = oracle.account as Hex;
 const other = "0x0000000000000000000000000000000000000b0b" as Hex;
@@ -71,6 +82,8 @@ function setup(
     votesLengths?: bigint[];
     stored?: Record<string, string>;
     service?: boolean;
+    /** Every transaction's receipt; none when left out. */
+    receipt?: unknown;
   } = {},
 ) {
   const fixture = voteChain({
@@ -88,7 +101,7 @@ function setup(
     other,
   });
   const { config: base } = fixtureConfig(fixture.answers, {
-    handle: ({ method }) => (method === "eth_getTransactionReceipt" ? null : undefined),
+    handle: ({ method }) => (method === "eth_getTransactionReceipt" ? (options.receipt ?? null) : undefined),
   });
   const config = options.service === false ? base : { ...base, justificationsUrl: oracle.meta.justificationsUrl };
   const storage = memoryStorage(options.stored ?? {});
@@ -133,6 +146,7 @@ function wallet(
   s: Setup,
   answers: {
     sign?: (message: string) => Promise<unknown>;
+    chainId?: () => Promise<unknown>;
     send?: (data: Hex) => Promise<unknown>;
   } = {},
   account: string = juror,
@@ -165,6 +179,12 @@ const signs = async (message: string) =>
     : message === DERIVED_KEY_MESSAGE
       ? oracle.derivedSecret
       : oracle.registration.confirmSignature;
+
+/** A signature the wallet never answers: the wallet's time limit passes. */
+const unanswered = (s: Setup) => {
+  setTimeout(() => s.clock.fireLong(), 0);
+  return new Promise<never>(() => {});
+};
 
 function mine(s: Setup, voteIDs: readonly number[], patch: Partial<SeatSpec>) {
   for (const voteID of voteIDs) s.fixture.seat(voteID, patch);
@@ -331,6 +351,37 @@ describe("open court: checks, (derived-key signature), POST, castVote", () => {
     expect(s.clock.elapsed()).toBeGreaterThanOrEqual(JUSTIFICATION_TIMEOUT_MS);
     expect(s.events).toEqual(["chain", "post:0,2"]);
     expect(sends(log)).toEqual([]);
+  });
+
+  it("reads the period again after a signature for the text that is never answered: the period moved, no castVote (D-15)", async () => {
+    for (const [stored, events, justifications] of [
+      [{}, ["chain", "sign:derived"], []],
+      [
+        { [DERIVED_KEY]: oracle.derivedSecret },
+        ["chain", "post:0,2", "sign:registration"],
+        [{ voteIDs: [0n, 2n], result: { ok: false, step: "registration-signature", error: "wallet-timeout" } }],
+      ],
+    ] as [Record<string, string>, string[], unknown[]][]) {
+      const s = setup({ stored });
+      s.serve(() => NOT_REGISTERED());
+      const { wallet: w } = wallet(s, {
+        sign: () => {
+          s.fixture.spec.period = Period.appeal;
+          s.fixture.refresh();
+          return unanswered(s);
+        },
+        send: async () => HASH,
+      });
+      const sent = await submitVote(s.session, s.config, w, await planned(s, { kind: "option", position: 0 }), TEXT);
+      expect(sent).toMatchObject({
+        ok: false,
+        error: "state-changed",
+        groups: [{ voteIDs: [0n, 2n], outcome: "not-sent" }],
+        state: { period: Period.appeal },
+      });
+      expect(sent.justifications).toEqual(justifications);
+      expect(s.events).toEqual(events);
+    }
   });
 
   it("casts the seats still open after a POST during which a seat was voted elsewhere, justified again (D-15, C18)", async () => {
@@ -781,6 +832,25 @@ describe("hidden reveal: (salt), (derived-key signature), then per group: POST, 
     });
   });
 
+  it("confirms a found Refuse to Arbitrate again without the look-alike table", async () => {
+    const s = setup({
+      hiddenVotes: true,
+      seats: [{ voteID: 0, account: juror, commit: commitOf(0n) }],
+      stored: { [DERIVED_KEY]: oracle.derivedSecret },
+    });
+    const { wallet: w } = wallet(s, { sign: signs });
+    const load = vi.fn(() => Promise.reject(new Error("offline")));
+    expect(
+      await submitVote(s.session, s.config, w, await planned(s, { kind: "committed" }), TEXT, { lookAlike: { load } }),
+    ).toMatchObject({
+      ok: false,
+      error: "confirm-again",
+      plan: { lookAlike: [], groups: [{ ruling: 0n }] },
+      lookAlike: { every: false, rulings: [], positions: [] },
+    });
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it("keeps the draft when a reveal leaves a commit group unsent (its reveal needs the text too)", async () => {
     const s = setup({
       hiddenVotes: true,
@@ -995,7 +1065,9 @@ describe("core/index.ts: one public vote entry, the D-51 rule before any wallet 
     const entries = (Object.entries(core) as [string, unknown][]).filter(
       ([, value]) => typeof value === "function" && fromVoteModules.has(value),
     ) as [string, (...args: unknown[]) => unknown][];
-    expect(entries.map(([name]) => name)).toEqual(expect.arrayContaining(["prepareVote", "submitVote"]));
+    expect(entries.map(([name]) => name)).toEqual(
+      expect.arrayContaining(["prepareVote", "submitVote", "readVoteReceipt"]),
+    );
     const votes = [
       { answer: { kind: "option", position: 0 }, seats: [0, 2], choice: 1n },
       { answer: { kind: "refuse" }, seats: [0, 2], choice: 0n },
@@ -1067,6 +1139,40 @@ describe("prepareVote: the D-12 vote check's data", () => {
     expect(checked).toMatchObject({ ok: true, plan: { lookAlike: [1n] }, lookAlike: { every: true } });
   });
 
+  it("does not wait for the look-alike table for Refuse to Arbitrate, and does for any other answer", async () => {
+    const s = setup();
+    const read = await readVoteState(s.config, 100, DISPUTE, juror);
+    if (!read.ok) throw new Error("state");
+    const { state } = read;
+    const ready: string[] = [];
+    let stopWaiting = () => {};
+    const lookAlike = {
+      load: () => new Promise<never>(() => {}),
+      sleep: () => new Promise<void>((resolve) => (stopWaiting = resolve)),
+    };
+    const ask = async (answer: VoteAnswer) => {
+      const checked = await prepareVote(
+        s.session,
+        s.config,
+        { state, answer, rulingOptions: { titles: ["Yes", REFUSE_LABEL] }, text: TEXT },
+        { lookAlike },
+      );
+      ready.push(answer.kind);
+      return checked;
+    };
+    const answer = ask({ kind: "option", position: 1 });
+    const refusal = ask({ kind: "refuse" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ready).toEqual(["refuse"]);
+    expect(await refusal).toMatchObject({
+      ok: true,
+      plan: { lookAlike: [], groups: [{ ruling: 0n }] },
+      lookAlike: { every: false, rulings: [], positions: [] },
+    });
+    stopWaiting();
+    expect(await answer).toMatchObject({ ok: true, plan: { lookAlike: [2n] }, lookAlike: { every: true } });
+  });
+
   it("says the service is unavailable and still plans the vote", async () => {
     const s = setup({ service: false });
     expect(await check(s, { kind: "option", position: 0 })).toMatchObject({
@@ -1124,6 +1230,735 @@ describe("the plan's account for the justification key (M-G3: the wallet's accou
     expect(s.bodies).toEqual([]);
     expect(s.storage.writes).toEqual([]);
     expect(s.storage.items.get(DRAFT_KEY)).toBe(TEXT);
+  });
+});
+
+describe("unsavedText: what is known of a text that was not saved", () => {
+  it("says not signed only for a refused signature, not confirmed when the service may have the text, else not saved", () => {
+    const told: Record<JustificationError, UnsavedText> = {
+      rejected: "not-signed",
+      timeout: "not-confirmed",
+      "network-error": "not-confirmed",
+      unavailable: "not-saved",
+      refused: "not-saved",
+      "invalid-signature": "not-saved",
+      "invalid-wallet": "not-saved",
+      "wallet-error": "not-saved",
+      "wallet-timeout": "not-saved",
+      failed: "not-saved",
+    };
+    for (const [error, expected] of Object.entries(told) as [JustificationError, UnsavedText][])
+      expect([error, core.unsavedText({ ok: false, step: "registration", error })]).toEqual([error, expected]);
+    for (const registered of [false, true]) expect(core.unsavedText({ ok: true, registered })).toBeUndefined();
+  });
+});
+
+describe("voteInFlight while a send runs: the text of the group being sent that was not saved", () => {
+  const refuse = async () => {
+    throw rejection();
+  };
+  const seen = (s: Setup) => voteInFlight(s.session, 100, juror, DISPUTE);
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const reached = async (s: Setup, phase: string) => {
+    while (seen(s)?.phase !== phase) await tick();
+  };
+
+  /** `wallet`, noting the send's entry each time it is asked for its chain and for the transaction. */
+  function noting(s: Setup, answers: Parameters<typeof wallet>[1] = {}) {
+    const { wallet: base } = wallet(s, answers);
+    const notes: [string, unknown][] = [];
+    const flow: VoteWallet = {
+      ...base,
+      getChainId: () => {
+        notes.push(["chain", seen(s)?.unsavedText]);
+        return base.getChainId();
+      },
+      sendTransaction: (request) => {
+        notes.push(["send", seen(s)?.unsavedText]);
+        return base.sendTransaction(request);
+      },
+    };
+    return { wallet: flow, notes };
+  }
+
+  /** The config, whose reads of the latest block (one before every read of the seats) also note the send's entry. */
+  function notingReads(s: Setup, notes: [string, unknown][]): CourtConfig {
+    const { transport } = s.config;
+    if (transport === undefined) throw new Error("no fixture transport");
+    return {
+      ...s.config,
+      transport: (url, chainId) => (params: Parameters<Transport>[0]) => {
+        const built = transport(url, chainId)(params);
+        const request = ((args: Parameters<typeof built.request>[0]) => {
+          if (args.method === "eth_blockNumber") notes.push([`read:${seen(s)?.phase}`, seen(s)?.unsavedText]);
+          return built.request(args);
+        }) as typeof built.request;
+        return { ...built, request };
+      },
+    };
+  }
+
+  const stored = { stored: { [DERIVED_KEY]: oracle.derivedSecret } };
+  /** The failure, and the time it takes (0 when left out). */
+  const failures: [
+    string,
+    Partial<Parameters<typeof setup>[0]>,
+    { answer?: (n: number) => Answer; sign?: (message: string, s: Setup) => Promise<unknown> },
+    UnsavedText,
+    number?,
+  ][] = [
+    ["the juror refuses the signature that saves texts", {}, { sign: refuse }, "not-signed"],
+    [
+      "the juror refuses the registration signature",
+      stored,
+      { answer: () => NOT_REGISTERED(), sign: refuse },
+      "not-signed",
+    ],
+    [
+      "the service gives no answer in time",
+      stored,
+      { answer: () => "hang" },
+      "not-confirmed",
+      JUSTIFICATION_TIMEOUT_MS,
+    ],
+    ["the request to the service fails", stored, { answer: () => "network error" }, "not-confirmed"],
+    [
+      "the request with the registration fails",
+      stored,
+      { answer: (n) => (n === 0 ? NOT_REGISTERED() : "network error"), sign: signs },
+      "not-confirmed",
+    ],
+    ["the service refuses the text", stored, { answer: () => json(500, {}) }, "not-saved"],
+    [
+      "the service refuses the registration",
+      stored,
+      { answer: (n) => (n === 0 ? NOT_REGISTERED() : json(400, {})), sign: signs },
+      "not-saved",
+    ],
+    ["no service is configured", { ...stored, service: false }, {}, "not-saved"],
+    [
+      "the wallet fails at the signature",
+      {},
+      {
+        sign: async () => {
+          throw new Error("wallet unavailable");
+        },
+      },
+      "not-saved",
+    ],
+    [
+      "the wallet leaves the signature unanswered",
+      {},
+      { sign: (_message, s) => unanswered(s) },
+      "not-saved",
+      voteModule.DEFAULT_VOTE_TIMING.walletTimeoutMs,
+    ],
+    [
+      "the wallet leaves the registration signature unanswered",
+      stored,
+      { answer: () => NOT_REGISTERED(), sign: (_message, s) => unanswered(s) },
+      "not-saved",
+      voteModule.DEFAULT_VOTE_TIMING.walletTimeoutMs,
+    ],
+    ["the wallet answers no signature", {}, { sign: async () => "0x" }, "not-saved"],
+  ];
+  for (const [name, options, { answer, sign }, told, time = 0] of failures)
+    it(`says ${told} at the last chain read and at the transaction request, with no wait before it, when ${name}`, async () => {
+      const s = setup(options);
+      if (answer !== undefined) s.serve(answer);
+      let requested: number | undefined;
+      const { wallet: w, notes } = noting(s, {
+        sign: sign === undefined ? signs : (message) => sign(message, s),
+        send: async () => {
+          requested = s.clock.elapsed();
+          mine(s, [0, 2], { voted: true, choice: 1n });
+          return HASH;
+        },
+      });
+      const sent = await submitVote(s.session, s.config, w, await planned(s, { kind: "option", position: 0 }), TEXT);
+      expect(sent).toMatchObject({ ok: true, groups: [{ outcome: "done" }] });
+      expect(notes).toEqual([
+        ["chain", undefined],
+        ["chain", told],
+        ["send", told],
+      ]);
+      expect(requested).toBe(time);
+      // The attempts of the result say the same.
+      expect(sent.justifications.map((attempt) => core.unsavedText(attempt.result))).toEqual([told]);
+    });
+
+  it("says not-saved when the wallet shows another account until the last chain read", async () => {
+    for (const [options, step] of [
+      [{}, "key"],
+      [stored, "registration-signature"],
+    ] as const) {
+      const s = setup(options);
+      s.serve(() => NOT_REGISTERED());
+      const { wallet: base, notes } = noting(s, {
+        send: async () => {
+          mine(s, [0, 2], { voted: true, choice: 1n });
+          return HASH;
+        },
+      });
+      let account: string = juror;
+      const w: VoteWallet = {
+        ...base,
+        get account() {
+          return account;
+        },
+        getChainId: async () => {
+          const chainId = await base.getChainId();
+          account = account === juror ? other : juror;
+          return chainId;
+        },
+      };
+      const sent = await submitVote(s.session, s.config, w, await planned(s, { kind: "option", position: 0 }), TEXT);
+      expect(sent).toMatchObject({ ok: true, justifications: [{ result: { step, error: "invalid-wallet" } }] });
+      expect(notes).toEqual([
+        ["chain", undefined],
+        ["chain", "not-saved"],
+        ["send", "not-saved"],
+      ]);
+    }
+  });
+
+  it("needs no timer between a text that was not saved and the transaction request", async () => {
+    for (const [options, answer, told] of [
+      [{}, json(200, {}), "not-signed"],
+      [stored, "network error", "not-confirmed"],
+      [stored, json(500, {}), "not-saved"],
+    ] as [object, Answer, UnsavedText][]) {
+      const s = setup(options);
+      s.serve(() => answer);
+      const session = createVoteSession({ storage: s.storage, clock: s.clock });
+      const requested: unknown[] = [];
+      const { wallet: w } = wallet(s, {
+        sign: refuse,
+        send: async () => {
+          requested.push(voteInFlight(session, 100, juror, DISPUTE)?.unsavedText);
+          mine(s, [0, 2], { voted: true, choice: 1n });
+          return HASH;
+        },
+      });
+      const plan = await planned(s, { kind: "option", position: 0 });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const sending = submitVote(session, s.config, w, plan, TEXT);
+        // All that needs no timer has run by then.
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(requested).toEqual([told]);
+        expect(await sending).toMatchObject({ ok: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
+
+  it("reads the seats no further before the request when the text could not be sent at all", async () => {
+    const s = setup({ service: false });
+    const { wallet: w, notes } = noting(s, {
+      send: async () => {
+        mine(s, [0, 2], { voted: true, choice: 1n });
+        return HASH;
+      },
+    });
+    const plan = await planned(s, { kind: "option", position: 0 });
+    expect(await submitVote(s.session, notingReads(s, notes), w, plan, TEXT)).toMatchObject({ ok: true });
+    expect(notes).toEqual([
+      ["read:checking", undefined],
+      ["chain", undefined],
+      ["chain", "not-saved"],
+      ["send", "not-saved"],
+      ["read:confirming", "not-saved"],
+    ]);
+  });
+
+  it("says it while the wallet holds the request open and while the transaction is not confirmed, and nothing once the send ended", async () => {
+    for (const [options, answer, told, result] of [
+      [{}, json(200, {}), "not-signed", { step: "key", error: "rejected" }],
+      [stored, "network error", "not-confirmed", { step: "post", error: "network-error" }],
+      [stored, json(500, {}), "not-saved", { step: "post", error: "refused", status: 500 }],
+    ] as [object, Answer, UnsavedText, object][]) {
+      const s = setup(options);
+      s.serve(() => answer);
+      let accept: (hash: Hex) => void = () => {};
+      const { wallet: w } = noting(s, {
+        sign: refuse,
+        send: () =>
+          new Promise((resolve) => {
+            accept = resolve;
+          }),
+      });
+      const plan = await planned(s, { kind: "option", position: 0 });
+      const sending = submitVote(s.session, s.config, w, plan, TEXT);
+      while (!s.events.includes("send")) await tick();
+      await tick();
+      expect(seen(s)).toMatchObject({ phase: "sending", hashes: [], unsavedText: told });
+      accept(HASH);
+      await reached(s, "confirming");
+      await tick();
+      expect(seen(s)).toMatchObject({ phase: "confirming", hashes: [HASH], unsavedText: told });
+      // The transaction is never mined.
+      const sent = await sending;
+      expect(sent).toMatchObject({ ok: false, error: "pending" });
+      expect(sent.justifications).toEqual([{ voteIDs: [0n, 2n], result: { ok: false, ...result } }]);
+      expect(seen(s)).toBeUndefined();
+    }
+  });
+
+  it("returns the text's failure beside the vote's own failure", async () => {
+    const unreadable = {
+      get: () => {
+        throw new Error("unreadable");
+      },
+    };
+    const fails = async () => {
+      throw new Error("wallet unavailable");
+    };
+    const failsUnreadably = async () => {
+      throw Object.defineProperty(new Error("wallet unavailable"), "code", unreadable);
+    };
+    /** The error, the outcomes of its groups, the last request before it, and what happens at that request. */
+    const outcomes: [string, string[], string, (s: Setup, plan: VotePlan) => Promise<unknown>, unknown?][] = [
+      [
+        "read-failed",
+        ["not-sent"],
+        "post:0,2",
+        async (s) => {
+          s.fixture.answers.length = 0;
+        },
+      ],
+      ["wallet-error", [], "chain", fails],
+      ["wallet-timeout", [], "chain", unanswered],
+      ["wrong-chain", [], "chain", async () => 1],
+      ["failed", [], "chain", failsUnreadably],
+      ["failed", [], "send", failsUnreadably],
+      [
+        "failed",
+        [],
+        "send",
+        async (_s, plan) => {
+          Object.defineProperty(plan, "notSent", unreadable);
+          return HASH;
+        },
+      ],
+      ["reverted", ["reverted"], "send", async () => HASH, { status: "0x0", blockNumber: "0x101" }],
+      [
+        "cast-other-value",
+        ["cast-other-value"],
+        "send",
+        async (s) => {
+          mine(s, [0, 2], { voted: true, choice: 2n });
+          return HASH;
+        },
+      ],
+      ["wallet-error", ["wallet-error"], "send", fails],
+      ["wallet-timeout", ["wallet-timeout"], "send", unanswered],
+    ];
+    for (const [error, groups, last, happens, receipt] of outcomes) {
+      const s = setup({ ...stored, receipt });
+      const plan = await planned(s, { kind: "option", position: 0 });
+      s.serve(() => {
+        if (last === "post:0,2") void happens(s, plan);
+        return json(500, {});
+      });
+      const { wallet: w } = wallet(s, {
+        chainId: async () => (last === "chain" && s.bodies.length > 0 ? happens(s, plan) : 100),
+        send: () => happens(s, plan),
+      });
+      const sent = await submitVote(s.session, s.config, w, plan, TEXT);
+      expect(sent).toMatchObject({ ok: false, error });
+      expect(sent.groups.map((group) => group.outcome)).toEqual(groups);
+      expect(s.events.at(-1)).toBe(last);
+      expect(sent.justifications).toEqual([
+        { voteIDs: [0n, 2n], result: { ok: false, step: "post", error: "refused", status: 500 } },
+      ]);
+    }
+  });
+
+  const attempts: [string, Answer[], UnsavedText | undefined, UnsavedText | undefined][] = [
+    ["says nothing once a later attempt saved the text", [json(500, {}), json(200, {})], "not-saved", undefined],
+    [
+      "says it when the repeated text of a changed list is not saved",
+      [json(200, {}), json(500, {})],
+      undefined,
+      "not-saved",
+    ],
+    ["says what the last attempt met", ["network error", json(500, {})], "not-confirmed", "not-saved"],
+  ];
+  for (const [name, answers, first, second] of attempts)
+    it(name, async () => {
+      const s = setup(stored);
+      const { wallet: w, notes } = noting(s, {
+        send: async () => {
+          mine(s, [0], { voted: true, choice: 1n });
+          return HASH;
+        },
+      });
+      s.serve((n) => {
+        notes.push([`post:${seen(s)?.phase}`, seen(s)?.unsavedText]);
+        // Another seat of the list is voted during the first request, so the text is sent again for the seat left.
+        if (n === 0) mine(s, [2], { voted: true, choice: 1n });
+        return answers[n]!;
+      });
+      const plan = await planned(s, { kind: "option", position: 0 });
+      const sent = await submitVote(s.session, notingReads(s, notes), w, plan, TEXT);
+      expect(sent).toMatchObject({ ok: true, groups: [{ voteIDs: [0n], outcome: "done" }] });
+      expect(notes).toEqual([
+        ["read:checking", undefined],
+        ["chain", undefined],
+        ["post:justifying", undefined],
+        ["read:checking", first],
+        ["post:justifying", first],
+        ["read:checking", second],
+        ["chain", second],
+        ["send", second],
+        ["read:confirming", second],
+      ]);
+      expect(sent.justifications.map(({ voteIDs, result }) => [voteIDs, core.unsavedText(result)])).toEqual([
+        [[0n, 2n], first],
+        [[0n], second],
+      ]);
+    });
+
+  const reveal = {
+    hiddenVotes: true,
+    votesLengths: [4n],
+    seats: [
+      { voteID: 0, account: juror, commit: commitOf(1n) },
+      { voteID: 1, account: juror, commit: commitOf(3n) },
+    ],
+    stored: { [SALT_KEY]: saltSecret, [DERIVED_KEY]: oracle.derivedSecret },
+  };
+  /** The wallet's answer to a reveal of either group, whose seat then holds the revealed vote. */
+  const revealed = (s: Setup) => async (data: Hex) => {
+    if (data === castVoteData(DISPUTE, [0n], 1n, BigInt(salt0))) mine(s, [0], { voted: true, choice: 1n });
+    else if (data === castVoteData(DISPUTE, [1n], 3n, BigInt(salt0))) mine(s, [1], { voted: true, choice: 3n });
+    else throw new Error("not a reveal of either group");
+    return HASH;
+  };
+
+  it("speaks of the group being sent only: gone when the next group begins, and said again for that group's own text", async () => {
+    for (const [answers, first, second, signatures = []] of [
+      [[json(500, {}), json(200, {})], "not-saved", undefined],
+      [[json(500, {}), "network error"], "not-saved", "not-confirmed"],
+      [[json(200, {}), json(500, {})], undefined, "not-saved"],
+      // The juror refuses the registration signature, which is asked for once.
+      [[NOT_REGISTERED(), NOT_REGISTERED()], "not-signed", "not-saved", ["sign:registration"]],
+    ] as [Answer[], unknown, unknown, string[]?][]) {
+      const s = setup(reveal);
+      const { wallet: w, notes } = noting(s, { sign: refuse, send: revealed(s) });
+      s.serve((n) => {
+        notes.push(["post", seen(s)?.unsavedText]);
+        return answers[n]!;
+      });
+      const plan = await planned(s, { kind: "committed" });
+      const sent = await submitVote(s.session, notingReads(s, notes), w, plan, TEXT);
+      expect(sent).toMatchObject({ ok: true, groups: [{ outcome: "done" }, { outcome: "done" }] });
+      expect(notes).toEqual([
+        ["read:checking", undefined],
+        ["chain", undefined],
+        ["post", undefined],
+        ["read:checking", first],
+        ["chain", first],
+        ["send", first],
+        ["read:checking", undefined],
+        ["post", undefined],
+        ["read:checking", second],
+        ["chain", second],
+        ["send", second],
+        // The seats, to confirm both groups.
+        ["read:confirming", second],
+      ]);
+      expect(s.events).toEqual(["chain", "post:0", ...signatures, "chain", "send", "post:1", "chain", "send"]);
+      expect(sent.justifications.map(({ voteIDs, result }) => [voteIDs, core.unsavedText(result)])).toEqual([
+        [[0n], first],
+        [[1n], second],
+      ]);
+    }
+  });
+
+  it("says of every group that the juror did not sign, after one refused signature", async () => {
+    const s = setup({ ...reveal, stored: { [SALT_KEY]: saltSecret } });
+    const { wallet: w, notes } = noting(s, { sign: refuse, send: revealed(s) });
+    const plan = await planned(s, { kind: "committed" });
+    const sent = await submitVote(s.session, notingReads(s, notes), w, plan, TEXT);
+    expect(sent).toMatchObject({ ok: true, groups: [{ outcome: "done" }, { outcome: "done" }] });
+    expect(s.events).toEqual(["chain", "sign:derived", "chain", "send", "chain", "send"]);
+    expect(notes).toEqual([
+      ["read:checking", undefined],
+      ["chain", undefined],
+      // After the signature.
+      ["read:checking", undefined],
+      ["chain", "not-signed"],
+      ["send", "not-signed"],
+      ["read:checking", undefined],
+      ["chain", "not-signed"],
+      ["send", "not-signed"],
+      ["read:confirming", "not-signed"],
+    ]);
+    const result = { ok: false, step: "key", error: "rejected" };
+    expect(sent.justifications).toEqual([
+      { voteIDs: [0n], result },
+      { voteIDs: [1n], result },
+    ]);
+  });
+
+  it("keeps it for the group begun last when no transaction of that group goes out, beside the hash of an earlier group", async () => {
+    const third = { ...reveal, seats: [...reveal.seats, { voteID: 2, account: juror, commit: commitOf(2n) }] };
+    const cases: [string, typeof reveal, (s: Setup) => void, string[]][] = [
+      [
+        "the period moves",
+        third,
+        (s) => {
+          s.fixture.spec.period = Period.appeal;
+          s.fixture.refresh();
+        },
+        ["done", "not-sent", "not-sent"],
+      ],
+      ["the juror refuses the request", third, () => {}, ["done", "rejected", "not-sent"]],
+      [
+        "the group's seat is voted elsewhere",
+        reveal,
+        (s) => mine(s, [1], { voted: true, choice: 3n }),
+        ["done", "done"],
+      ],
+    ];
+    for (const [name, options, during, outcomes] of cases) {
+      const s = setup(options);
+      let requests = 0;
+      const { wallet: w } = noting(s, { send: async () => (requests++ === 0 ? HASH : refuse()) });
+      s.serve((n) => {
+        if (n === 1) during(s);
+        return json(n === 0 ? 200 : 500, {});
+      });
+      const sending = submitVote(s.session, s.config, w, await planned(s, { kind: "committed" }), TEXT);
+      await reached(s, "confirming");
+      expect(seen(s), name).toMatchObject({ hashes: [HASH], unsavedText: "not-saved" });
+      mine(s, [0], { voted: true, choice: 1n });
+      const sent = await sending;
+      expect(sent.groups.map((group) => group.outcome)).toEqual(outcomes);
+      expect(sent.justifications.map(({ voteIDs, result }) => [voteIDs, core.unsavedText(result)])).toEqual([
+        [[0n], undefined],
+        [[1n], "not-saved"],
+      ]);
+    }
+  });
+
+  it("says nothing of it for another chain, account or case sent meanwhile in the same page session", async () => {
+    const s = setup(stored);
+    s.serve((n) => json(n === 0 ? 500 : 200, {}));
+    let accept: (hash: Hex) => void = () => {};
+    const { wallet: w } = noting(s, {
+      send: () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+    });
+    const sending = submitVote(s.session, s.config, w, await planned(s, { kind: "option", position: 0 }), TEXT);
+    while (!s.events.includes("send")) await tick();
+    for (const [chainId, account, disputeId] of [
+      [1, juror, DISPUTE],
+      [100, other, DISPUTE],
+      [100, juror, DISPUTE + 1n],
+    ] as const) {
+      const chain = voteChain({
+        chainId,
+        disputeId,
+        period: Period.vote,
+        subcourtID: 19n,
+        hiddenVotes: false,
+        numberOfChoices: 3n,
+        votesLengths: [1n],
+        seats: [{ voteID: 0, account }],
+        other: juror,
+      });
+      const { config: base } = fixtureConfig(chain.answers, {
+        handle: ({ method }) => (method === "eth_getTransactionReceipt" ? null : undefined),
+      });
+      const config = { ...base, justificationsUrl: oracle.meta.justificationsUrl };
+      const read = await readVoteState(config, chainId, disputeId, account);
+      if (!read.ok) throw new Error(`state: ${read.error}`);
+      const checked = await prepareVote(s.session, config, {
+        state: read.state,
+        answer: { kind: "option", position: 0 },
+        rulingOptions: SINGLE,
+        text: TEXT,
+      });
+      if (!checked.ok) throw new Error(`check: ${checked.error}`);
+      const entries: unknown[] = [];
+      const note = () => entries.push(voteInFlight(s.session, chainId, account, disputeId));
+      const { wallet: another } = recordingWallet(account, {
+        sign: signs,
+        chainId: async () => {
+          note();
+          return chainId;
+        },
+        send: async () => {
+          note();
+          chain.seat(0, { voted: true, choice: 1n });
+          return HASH;
+        },
+      });
+      expect(await submitVote(s.session, config, another, checked.plan, TEXT)).toMatchObject({
+        ok: true,
+        justifications: [{ result: { ok: true } }],
+      });
+      expect(entries).toHaveLength(3);
+      for (const entry of entries) {
+        expect(entry).toMatchObject({ action: "vote" });
+        expect(entry).not.toHaveProperty("unsavedText");
+      }
+    }
+    accept(HASH);
+    await reached(s, "confirming");
+    expect(seen(s)).toMatchObject({ hashes: [HASH], unsavedText: "not-saved" });
+    mine(s, [0, 2], { voted: true, choice: 1n });
+    expect(await sending).toMatchObject({ ok: true });
+  });
+
+  it("begins every press anew: nothing is left of a text the press before could not save", async () => {
+    const s = setup(stored);
+    let reject = true;
+    const { wallet: w, notes } = noting(s, {
+      send: async () => {
+        if (reject) throw rejection();
+        mine(s, [0, 2], { voted: true, choice: 1n });
+        return HASH;
+      },
+    });
+    s.serve((n) => {
+      notes.push(["post", seen(s)?.unsavedText]);
+      return json(n === 0 ? 500 : 200, {});
+    });
+    const plan = await planned(s, { kind: "option", position: 0 });
+    expect(await submitVote(s.session, s.config, w, plan, TEXT)).toMatchObject({
+      ok: false,
+      error: "rejected",
+      justifications: [{ voteIDs: [0n, 2n], result: { ok: false, step: "post", error: "refused" } }],
+    });
+    expect(seen(s)).toBeUndefined();
+    reject = false;
+    expect(await submitVote(s.session, s.config, w, plan, TEXT)).toMatchObject({
+      ok: true,
+      justifications: [{ voteIDs: [0n, 2n], result: { ok: true } }],
+    });
+    expect(notes).toEqual([
+      ["chain", undefined],
+      ["post", undefined],
+      ["chain", "not-saved"],
+      ["send", "not-saved"],
+      ["chain", undefined],
+      ["post", undefined],
+      ["chain", undefined],
+      ["send", undefined],
+    ]);
+  });
+
+  it("holds nothing about a text that was saved, or when no text goes with a commit", async () => {
+    const commits = { period: Period.commit, hiddenVotes: true, stored: { [SALT_KEY]: saltSecret }, service: false };
+    for (const [options, patch] of [
+      [stored, { voted: true, choice: 1n }],
+      [commits, { commit: commitOf(1n) }],
+    ] as const) {
+      const s = setup(options);
+      const entries: unknown[] = [];
+      const { wallet: base } = wallet(s, {
+        send: async () => {
+          entries.push(seen(s));
+          mine(s, [0, 2], patch);
+          return HASH;
+        },
+      });
+      const w: VoteWallet = {
+        ...base,
+        getChainId: () => {
+          entries.push(seen(s));
+          return base.getChainId();
+        },
+      };
+      const plan = await planned(s, { kind: "option", position: 0 });
+      expect(await submitVote(s.session, s.config, w, plan, TEXT)).toMatchObject({ ok: true });
+      expect(entries).toHaveLength(3);
+      for (const entry of entries) {
+        expect(entry).toMatchObject({ action: plan.action });
+        expect(entry).not.toHaveProperty("unsavedText");
+      }
+    }
+  });
+
+  it("holds nothing when a vote goes out with no text, with rules that need none", async () => {
+    vi.resetModules();
+    vi.doMock("./justification.ts", async (importOriginal) => {
+      const original = await importOriginal<typeof import("./justification.ts")>();
+      const rules = { requireJustification: false, requireTextForRefuse: false, minJustificationLength: 0 };
+      const justificationRule = (input: Parameters<typeof original.justificationRule>[0]) =>
+        original.justificationRule(input, rules);
+      return { ...original, justificationRule };
+    });
+    try {
+      const flow = await import("./vote-flow.ts");
+      const s = setup();
+      const { wallet: w, notes } = noting(s, {
+        send: async () => {
+          mine(s, [0, 2], { voted: true, choice: 1n });
+          return HASH;
+        },
+      });
+      const plan = await planned(s, { kind: "option", position: 0 });
+      const sent = await flow.submitVote(s.session, s.config, w, plan, "");
+      expect(sent).toMatchObject({ ok: true, justifications: [] });
+      expect(notes).toEqual([
+        ["chain", undefined],
+        ["chain", undefined],
+        ["send", undefined],
+      ]);
+      expect(s.events).toEqual(["chain", "chain", "send"]);
+    } finally {
+      vi.doUnmock("./justification.ts");
+      vi.resetModules();
+    }
+  });
+
+  it("sends the same with readers that throw, never finish, or write into what they read", async () => {
+    const run = async (read: (entry: VoteInFlight) => unknown) => {
+      const s = setup(stored);
+      s.serve(() => json(500, {}));
+      const { wallet: base, log } = wallet(s, { send: async () => HASH });
+      const reader = async () => read(seen(s)!);
+      const w: VoteWallet = {
+        ...base,
+        getChainId: () => {
+          reader().catch(() => {});
+          return base.getChainId();
+        },
+        sendTransaction: (request) => {
+          reader().catch(() => {});
+          return base.sendTransaction(request);
+        },
+      };
+      const plan = await planned(s, { kind: "option", position: 0 });
+      const sending = submitVote(s.session, s.config, w, plan, TEXT);
+      await reached(s, "confirming");
+      const confirming = seen(s);
+      mine(s, [0, 2], { voted: true, choice: 1n });
+      const sent = await sending;
+      return { sent, confirming, events: s.events, bodies: s.bodies, log, writes: s.storage.writes };
+    };
+    const alone = await run(() => undefined);
+    expect(alone.confirming).toMatchObject({ hashes: [HASH], unsavedText: "not-saved" });
+    expect(alone.sent).toMatchObject({ ok: true, justifications: [{ result: { ok: false, step: "post" } }] });
+    const readers: ((entry: VoteInFlight) => unknown)[] = [
+      () => {
+        throw new Error("reader");
+      },
+      () => new Promise(() => {}),
+      (entry) => {
+        (entry.hashes as string[]).push("0x");
+        Object.assign(entry, { action: "commit", phase: "signing", unsavedText: "not-signed" });
+      },
+    ];
+    for (const read of readers) expect(await run(read)).toEqual(alone);
   });
 });
 

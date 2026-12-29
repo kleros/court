@@ -504,8 +504,13 @@ describe("the decision on the case page", () => {
 
   it.each([0, 1, 2, 3])("is not there in period %d", async (period) => {
     await openCase(page(...ruled(1n, { period })));
-    expect(document.body.textContent).not.toContain(QUESTION);
-    expect(screen.getAllByRole("heading").map(({ tagName }) => tagName)).toEqual(["H1", "H2", "H2"]);
+    expect(document.body.textContent).not.toMatch(/The jurors ruled|The winner|could not load/);
+    expect(screen.getAllByRole("heading").map(({ tagName, textContent }) => `${tagName} ${textContent}`)).toEqual([
+      "H1 Case Details",
+      "H2 Evidence (0)",
+      `H2 Question${QUESTION}`,
+      "H2 Dispute History (Current Round: 1)",
+    ]);
   });
 
   it("stands between the evidence and the history, first as the ruling, then as what the contract applied", async () => {

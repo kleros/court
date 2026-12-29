@@ -8,8 +8,9 @@ import {
   type Hex,
   type Transport,
 } from "viem";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeRuling, type AnswerInput } from "./answer-format.ts";
+import type { CourtChainId } from "./chains.ts";
 import type { CourtConfig } from "./config.ts";
 import { Period } from "./dispute.ts";
 import { addresses, fixtureConfig } from "./testing/rpc-fixture.ts";
@@ -40,8 +41,10 @@ import {
   createVoteSession,
   obtainSaltSecret,
   planVote,
+  readVoteReceipt,
   recoverCommittedVote,
   sendVote,
+  sendVoteWith,
   voteInFlight,
   type VoteAnswer,
   type VotePlan,
@@ -1880,6 +1883,108 @@ describe("options not loaded: a single-select with no titles and no reserved ans
   });
 });
 
+describe("a step before the castVote that throws", () => {
+  it("counts as having taken time, and leaves the text not confirmed as saved: the seats are read again and the vote goes out", async () => {
+    const s = setup({ period: Period.vote, hiddenVotes: false });
+    const told: unknown[] = [];
+    const { wallet, log } = recordingWallet(juror, {
+      chainId: async () => {
+        told.push(voteInFlight(s.session, 100, juror, DISPUTE)?.unsavedText);
+        return 100;
+      },
+      send: async () => {
+        mine(s, [2], { voted: true, choice: 1n });
+        return HASH;
+      },
+    });
+    const planned = await okPlan(s, { kind: "option", position: 0 });
+    let steps = 0;
+    const sent = await sendVoteWith(s.session, s.config, wallet, planned, {
+      prepare: async () => false,
+      beforeCast: async () => {
+        if (steps++ === 0) mine(s, [0], { voted: true, choice: 1n });
+        throw new Error("step");
+      },
+    });
+    expect(sent).toMatchObject({ ok: true, groups: [{ voteIDs: [2n], outcome: "done" }] });
+    expect(sends(log)).toMatchObject([{ data: castVoteData(DISPUTE, [2n], 1n, 0n) }]);
+    expect(told).toEqual([undefined, "not-confirmed"]);
+  });
+});
+
+describe("readVoteReceipt: whether a vote's transaction failed, by one receipt request on the vote's chain", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const request = (chainId: number) => ({ chainId, method: "eth_getTransactionReceipt" });
+
+  it("tells a failed transaction, one that did not fail, and one that is not known, and asks the node each time", async () => {
+    const s = setup();
+    for (const [answer, expected] of [
+      // Not mined yet.
+      [null, "unknown"],
+      [{ status: "0x0", blockNumber: "0x101" }, "reverted"],
+      [{ status: "0x1", blockNumber: "0x101" }, "not-reverted"],
+      // Answers that say neither.
+      [{ status: "0x2", blockNumber: "0x101" }, "unknown"],
+      [{ blockNumber: "0x101" }, "unknown"],
+      [{ status: null, blockNumber: null }, "unknown"],
+      ["0x0", "unknown"],
+      [
+        () => {
+          throw new Error("node");
+        },
+        "unknown",
+      ],
+    ] as const) {
+      s.receipts.set(HASH, answer);
+      expect(await readVoteReceipt(s.config, 100, HASH)).toBe(expected);
+      expect(s.calls.splice(0)).toEqual([request(100)]);
+    }
+  });
+
+  it("answers for the transaction it is asked about", async () => {
+    const s = setup();
+    s.receipts.set(HASH, { status: "0x0", blockNumber: "0x101" });
+    s.receipts.set(HASH2, { status: "0x1", blockNumber: "0x101" });
+    expect(await readVoteReceipt(s.config, 100, HASH)).toBe("reverted");
+    expect(s.calls.splice(0)).toEqual([request(100)]);
+    expect(await readVoteReceipt(s.config, 100, HASH2)).toBe("not-reverted");
+    expect(s.calls).toEqual([request(100)]);
+  });
+
+  it("asks the vote's chain only: a receipt on another chain says nothing, and a chain the app does not read is not asked", async () => {
+    const { config, calls } = fixtureConfig([], {
+      handle: ({ chainId }) => (chainId === 1 ? { status: "0x0", blockNumber: "0x101" } : null),
+    });
+    expect(await readVoteReceipt(config, 100, HASH)).toBe("unknown");
+    expect(calls).toEqual([request(100)]);
+    expect(await readVoteReceipt(config, 1, HASH)).toBe("reverted");
+    expect(calls).toEqual([request(100), request(1)]);
+    expect(await readVoteReceipt(config, 10200, HASH)).toBe("unknown");
+    // A chain the config has an RPC for, without a court.
+    const more = { ...config, rpcUrls: { ...config.rpcUrls, 137: "https://rpc.invalid/137" } };
+    expect(await readVoteReceipt(more, 137 as CourtChainId, HASH)).toBe("unknown");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("sends a request that failed once: asking again is the caller's", async () => {
+    for (const answer of [
+      () => new Response("", { status: 500 }),
+      () => new Response("", { status: 429 }),
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ]) {
+      const asked = vi.fn(async () => answer());
+      vi.stubGlobal("fetch", asked);
+      const config: CourtConfig = { rpcUrls: { 100: "https://rpc.invalid/100" }, contracts: addresses };
+      expect(await readVoteReceipt(config, 100, HASH)).toBe("unknown");
+      expect(asked).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
 describe("errors as values: every export, for objects whose fields cannot be read", () => {
   const unreadable = () =>
     new Proxy(
@@ -1916,6 +2021,7 @@ describe("errors as values: every export, for objects whose fields cannot be rea
     expect(await recoverCommittedVote(s.session, x(), { state })).toMatchObject({ ok: false });
     expect(await recoverCommittedVote(s.session, wallet, x())).toMatchObject({ ok: false });
     expect(voteInFlight(x(), 100, juror, DISPUTE)).toBeUndefined();
+    expect(await readVoteReceipt(x(), 100, HASH)).toBe("unknown");
     expect(await readVoteState(x(), 100, DISPUTE, juror)).toMatchObject({ ok: false, error: "not-configured" });
     expect(voteStatus(x())).toMatchObject({ drawn: false, action: null, sendList: [] });
     expect(voteStateChanges(x(), state)).toMatchObject({ any: true });

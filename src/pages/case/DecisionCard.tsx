@@ -13,24 +13,13 @@ import {
   type CaseRounds,
   type SectionData,
 } from "../../data/index.ts";
-import { CardFrame, FailedLine, HelpNote, Radio, Skeleton, StrokeIcon } from "../../ui/index.ts";
+import { FailedLine, HelpNote, NumberDisplayRadio, Skeleton, StrokeIcon } from "../../ui/index.ts";
 import { answersPending, rulingLabel, rulingNumber, UNKNOWN_CHOICE, type Answers } from "./answers.ts";
-import { caseQuestion } from "./caseView.ts";
+import { REFUSE_MEANS } from "./caseView.ts";
 import { decisionText, type DecisionText, type Sentence } from "./decisionText.ts";
 import { OPTIONS_NOT_LOADED } from "./notices.tsx";
-import { BodySkeleton, TitleSkeleton } from "./skeletons.tsx";
-
-/** A longer question is text in the card, not its title. */
-const LONGEST_TITLE = 160;
-/** Over the question, whose words are the creator's, so that they do not read as the court's decision. */
-const QUESTION_LABEL = <span className="text-klerosUIComponentsSecondaryText block text-sm font-normal">Question</span>;
-const REFUSE_MEANS =
-  "Refuse to Arbitrate is the court's result when the last round's votes tie, when no vote is counted in it, or when it gets the most votes. What it leads to is decided by the contract that created this case.";
-const NUMBER_DISPLAYS = [
-  { label: "Decimal", value: "dec" },
-  { label: "Scientific", value: "sci" },
-  { label: "Hex", value: "hex" },
-];
+import { QuestionCard } from "./QuestionCard.tsx";
+import { BodySkeleton } from "./skeletons.tsx";
 
 interface SentenceProps {
   readonly sentence: Sentence;
@@ -131,13 +120,13 @@ interface DecisionCardProps {
   readonly shown: CaseFileLoad | undefined;
   readonly answers: Answers;
   readonly onNumbersChange: (numbers: NumberDisplay) => void;
+  /** What the viewer's own votes were, right above the decision. */
+  readonly ownVotes?: ReactNode;
 }
 
 /** The question of a case in the execution period, and how the court and the case's contract answered it. */
 export function DecisionCard(props: DecisionCardProps) {
-  const { rounds, ruling, cause, applied, facts, file, shown, answers, onNumbersChange } = props;
-  const question = shown === undefined ? undefined : caseQuestion(shown);
-  const isTitle = question !== undefined && question.length <= LONGEST_TITLE;
+  const { rounds, ruling, cause, applied, facts, file, shown, answers, onNumbersChange, ownVotes } = props;
   const failed = [rounds, ruling].filter(showsFailure);
 
   let decision: ReactNode;
@@ -185,42 +174,10 @@ export function DecisionCard(props: DecisionCardProps) {
   }
 
   return (
-    <CardFrame
-      icon={<StrokeIcon name="ballot" />}
-      head={
-        <div className="min-w-0 flex-1 px-4 py-3 sm:self-center sm:pl-0">
-          {file.status === "loading" && shown === undefined ? (
-            <TitleSkeleton />
-          ) : (
-            <h2 className="text-lg font-semibold text-pretty wrap-anywhere">
-              {isTitle && QUESTION_LABEL}
-              {isTitle ? question : "Decision"}
-            </h2>
-          )}
-        </div>
-      }
-    >
-      {question !== undefined && !isTitle && (
-        <p className="text-base wrap-anywhere">
-          {QUESTION_LABEL}
-          {question}
-        </p>
-      )}
-      {answers.options.input === "uint" && (
-        <Radio
-          small
-          orientation="horizontal"
-          className="flex-wrap"
-          name="number-display"
-          groupLabel="Number display"
-          options={NUMBER_DISPLAYS}
-          value={answers.numbers}
-          onChange={(value) => {
-            onNumbersChange(value as NumberDisplay);
-          }}
-        />
-      )}
+    <QuestionCard file={file} shown={shown} title="Decision">
+      {answers.options.input === "uint" && <NumberDisplayRadio value={answers.numbers} onChange={onNumbersChange} />}
+      {ownVotes}
       {decision}
-    </CardFrame>
+    </QuestionCard>
   );
 }

@@ -22,6 +22,7 @@ export type QueryKind =
   | "court-hidden-votes"
   | "case-evidence"
   | "evidence-file"
+  | "votes"
   | "case-ruling"
   | "round-counts"
   | "round-reasons"

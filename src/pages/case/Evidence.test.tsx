@@ -199,6 +199,7 @@ describe("the evidence card", () => {
       "H2 Case",
       "H2 Evidence (1)",
       "H3 One",
+      "H2 What is your decision?",
       "H2 Dispute History (Current Round: 1)",
     ]);
   });

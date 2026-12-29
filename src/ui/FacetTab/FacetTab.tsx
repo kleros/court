@@ -9,6 +9,8 @@ export interface FacetTabProps {
    * 56 on a phone), its slant fixed, so a taller card never widens it.
    */
   variant: "head" | "court";
+  /** On a violet head: a purple face and a light icon. */
+  live?: boolean;
   /** Extra classes, merged last. */
   className?: string;
 }
@@ -19,13 +21,14 @@ const CUT = {
 } as const;
 
 /** The corner cut at a card's or section's top left: a light face with the slant, holding an icon. Decorative. */
-export function FacetTab({ icon, variant, className }: Readonly<FacetTabProps>) {
+export function FacetTab({ icon, variant, live = false, className }: Readonly<FacetTabProps>) {
   const cut = CUT[variant];
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "text-klerosUIComponentsSecondaryPurple relative flex flex-none items-center",
+        live ? "text-klerosUIComponentsLightPurple" : "text-klerosUIComponentsSecondaryPurple",
+        "relative flex flex-none items-center",
         variant === "head" ? "h-10 w-14 pl-3 sm:h-14 sm:w-20 sm:pl-6" : "h-14 w-14 pl-3 sm:h-21.5 sm:w-22 sm:pl-6",
         className,
       )}
@@ -33,7 +36,10 @@ export function FacetTab({ icon, variant, className }: Readonly<FacetTabProps>) 
       <svg
         viewBox={cut.viewBox}
         preserveAspectRatio="none"
-        className="fill-klerosUIComponentsMediumPurple absolute inset-0 h-full w-full"
+        className={cn(
+          live ? "fill-klerosUIComponentsPrimaryPurple" : "fill-klerosUIComponentsMediumPurple",
+          "absolute inset-0 h-full w-full",
+        )}
       >
         <polygon points={cut.points} />
       </svg>

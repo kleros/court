@@ -7,6 +7,7 @@ import {
   optionsKnown,
   type AnswerOptions,
   type CaseFileLoad,
+  type DecodedRuling,
   type LookAlikeResult,
   type NumberDisplay,
 } from "../../core/index.ts";
@@ -63,8 +64,12 @@ export function rulingLabel({ options, numbers }: Answers, ruling: bigint): stri
   return decoded.reservedLabel ?? (optionsKnown(options) ? decoded.label : undefined);
 }
 
+/** The second name the case file gives a ruling. "Answered too soon" in the case's own words has that one name. */
+export const otherName = (decoded: DecodedRuling): string | undefined =>
+  "reservedLabel" in decoded && decoded.kind !== "answered-too-soon" ? decoded.reservedLabel : undefined;
+
 /** Text of which nothing is drawn: what core's look-alike check removes from a text or reads as a space. */
-const BLANK = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\uFFFC\u2800\u{1D159}]*$/u;
+export const BLANK = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\uFFFC\u2800\u{1D159}]*$/u;
 
 /** The ruling's number, to stand after its label, where another answer looks like it or it is blank; else nothing. */
 export const rulingNumber = (answers: Answers, ruling: bigint): string =>

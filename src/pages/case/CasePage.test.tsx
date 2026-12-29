@@ -40,6 +40,7 @@ const broken = vi.hoisted(() => ({
   countdown: false,
   /** The icon that cannot be drawn: of the cards that fold and of the decision, each has its own. */
   icon: undefined as string | undefined,
+  ownVotes: false,
 }));
 
 vi.mock("../../core/index.ts", async (importOriginal) => ({
@@ -58,6 +59,14 @@ vi.mock("../../ui/index.ts", async (importOriginal) => {
     return <original.StrokeIcon {...props} />;
   }
   return { ...original, useCountdown, StrokeIcon };
+});
+vi.mock("./vote/VoteLines.tsx", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./vote/VoteLines.tsx")>();
+  function VoteLines(props: Parameters<typeof original.VoteLines>[0]) {
+    if (broken.ownVotes) throw new Error("broken");
+    return <original.VoteLines {...props} />;
+  }
+  return { VoteLines };
 });
 vi.mock("../../shell/sentry.ts", async (importOriginal) =>
   (await import("../../test/courts/coreMocks.ts")).mockedSentry(await importOriginal<object>()),
@@ -84,6 +93,7 @@ beforeEach(() => {
 afterEach(() => {
   broken.countdown = false;
   broken.icon = undefined;
+  broken.ownVotes = false;
   onlineManager.setOnline(true);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -106,6 +116,11 @@ const answers = (changes: Partial<DisputeModel> = {}) => [
 const round = (...accounts: readonly `0x${string}`[]) => ({ seats: accounts.map((account) => ({ account })) });
 
 const text = () => (document.body.textContent ?? "").replaceAll("\u00A0", " ");
+/** What the page announces, top down. */
+const announced = () =>
+  [...document.querySelectorAll('[role="alert"], [role="status"]')].map(({ textContent }) => textContent);
+/** What the vote card tells a visitor. */
+const CONNECT = "Connect your wallet to see whether you were drawn in this case.";
 /** The case card's title: its heading comes before those of the cards under it. */
 const caseTitle = () => screen.getAllByRole("heading", { level: 2 })[0]?.textContent;
 const press = async (name: string | RegExp) => {
@@ -164,7 +179,7 @@ function fail(w: World, matches: (request: Parameters<NonNullable<World["node"][
 describe("the case page", () => {
   it("shows the head with its periods, the case card, then the evidence, in the approved order", async () => {
     serve();
-    const view = await openCase(world(answers()), { wallet: await createConnectedTestWallet() });
+    await openCase(world(answers()), { wallet: await createConnectedTestWallet() });
     const shown = text();
     const places = ["Case Details", "Ethereum Mainnet", ...Object.values(PARTS)].map((part) => shown.indexOf(part));
     expect(places).not.toContain(-1);
@@ -173,9 +188,10 @@ describe("the case page", () => {
       "H1 Case Details",
       `H2 ${FILE.title}`,
       "H2 Evidence",
+      "H2 What is your decision?",
       "H2 Dispute History (Current Round: 1)",
     ]);
-    expect(view.container.querySelector("[role=status], [role=alert]")).toBeNull();
+    expect(announced()).toEqual(["Waiting for evidence."]);
     expect(text()).not.toContain("Resolved");
   });
 
@@ -593,7 +609,8 @@ describe("the viewer's figure", () => {
     await pass(0);
     expect(figure()).toBe("|1,000 PNK Locked");
     expect(core.loadCaseFile).toHaveBeenCalledTimes(1);
-    expect(w.counts()).toEqual({ blocks: before.blocks, heads: before.heads + 1, eth_calls: before.eth_calls + 3 });
+    // The figure's three, and the four of the votes, which share its head.
+    expect(w.counts()).toEqual({ blocks: before.blocks, heads: before.heads + 1, eth_calls: before.eth_calls + 7 });
   });
 });
 
@@ -606,7 +623,10 @@ describe("a part of the case page without its data", () => {
       core.loadCaseFile.mockImplementation(file);
       const view = await openCase(world(answers()));
       const card = text().slice(text().indexOf("4 Appeal00d 04h 00m") + "4 Appeal00d 04h 00m".length);
-      expect(card).not.toMatch(FALSE_VALUES);
+      // Refuse to Arbitrate, which every case has, is answer 0.
+      const [refuse = "", ...others] = card.match(/0Refuse to Arbitrate \/ Invalid, answer 0/g) ?? [];
+      expect([refuse === "", others]).toEqual([false, []]);
+      expect(card.replace(refuse, "")).not.toMatch(FALSE_VALUES);
       expect(card).toContain("General Court / Technical");
       view.unmount();
     }
@@ -763,17 +783,18 @@ describe("a page that followed the wallet to another chain", () => {
 });
 
 describe("the page's requests", () => {
-  it("are, for an open case, two for blocks and ten reads, then four reads each minute at one new block", async () => {
+  it("are, for an open case, two for blocks and fourteen reads, then four reads each minute at one new block", async () => {
     const http = serve();
     const w = world(answers());
     await openCase(w, { wallet: await createConnectedTestWallet() });
-    // The case, its rounds, the court's times, the two courts and their policy addresses, and the figure's three.
-    expect(w.counts()).toEqual({ blocks: 1, heads: 1, eth_calls: 10 });
+    // The case, its rounds, the court's times, the two courts and their policy addresses, and the figure's three; the
+    // votes' four, which share the figure's block.
+    expect(w.counts()).toEqual({ blocks: 1, heads: 1, eth_calls: 14 });
     expect(http.files()).toHaveLength(2);
     expect(w.requests.every(({ chainId }) => chainId === 1)).toBe(true);
     await pass(MINUTE);
     // The case, the court's times and the two policy addresses.
-    expect(w.counts()).toEqual({ blocks: 2, heads: 1, eth_calls: 14 });
+    expect(w.counts()).toEqual({ blocks: 2, heads: 1, eth_calls: 18 });
     expect(http.files()).toHaveLength(2);
     expect(core.loadCaseFile).toHaveBeenCalledTimes(1);
   });
@@ -823,11 +844,11 @@ describe("the case file of the page", () => {
     serve();
     core.loadCaseFile.mockResolvedValueOnce(loaded({ fallback: "schema" }));
     const view = await openCase(world([...several, ...courts()]));
-    expect(document.querySelectorAll('[role="alert"], [role="status"]')).toHaveLength(1);
+    expect(announced()).toEqual([expect.stringContaining("Invalid or tampered case data."), CONNECT]);
     await go(view, "/1/cases/8");
     await go(view, "/1/cases/7");
     expect(core.loadCaseFile).toHaveBeenCalledTimes(3);
-    expect(document.querySelectorAll('[role="alert"], [role="status"]')).toHaveLength(0);
+    expect(announced()).toEqual([CONNECT]);
     expect(caseTitle()).toBe(FILE.title);
   });
 });
@@ -906,25 +927,48 @@ describe("a part of the case page that cannot be drawn", () => {
     await openCase(world(answers()));
     expect(screen.getByRole("alert").textContent).toContain("The periods of this case could not be shown.");
     expect(parts()).toEqual(without("figure", "running", "later"));
+    expect(screen.getByRole("status").textContent).toBe(CONNECT);
   });
 
   it.each([
-    ["evidence", "folder", 1],
-    ["decision", "ballot", 2],
-    ["history", "scales", 3],
-  ])("is said in the place of the %s, and leaves every other part", async (part, icon, place) => {
+    ["evidence", "folder", 1, 4],
+    ["decision", "ballot", 2, 4],
+    ["history", "scales", 3, 4],
+    ["evidence", "folder", 1, 0],
+    ["voting section", "ballot", 2, 0],
+    ["history", "scales", 3, 0],
+  ])("is said in the place of the %s, and leaves every other part", async (part, icon, place, period) => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     serve();
     core.loadCaseFile.mockResolvedValue(loaded({ caseFile: { ...FILE, question: "Does the tag comply?" } }));
-    await openCase(world(answers({ period: 4 })));
+    await openCase(world(answers({ period })));
     // The cards that fold have the same icon while the case loads.
     broken.icon = icon;
     await pass(MINUTE);
+    const isClosed = period === 4;
     const cards = [FILE.title, "Evidence", "QuestionDoes the tag comply?", "Dispute History (Current Round: 1)"];
     cards[place] = `The ${part} of this case could not be shown.`;
     expect(screen.getAllByRole("heading", { level: 2 }).map(({ textContent }) => textContent)).toEqual(cards);
     expect(screen.getByRole("alert").textContent).toContain(cards[place]);
-    expect(parts()).toEqual(without("figure", "running", "later"));
+    expect(parts()).toEqual(isClosed ? without("figure", "running", "later") : without("figure", "running"));
+    expect(text().includes(CONNECT)).toBe(!isClosed && icon !== "ballot");
+    broken.icon = undefined;
+    await press("Retry");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is said in the place of the viewer's own votes, and leaves the decision", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    serve();
+    broken.ownVotes = true;
+    await openCase(world(answers({ period: 4 })), { wallet: await createConnectedTestWallet() });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Your votes in this case could not be shown.Please try again.Retry",
+    );
+    expect(text()).toMatch(/Your votes in this case could not be shown\..*No juror voted, so the court defaulted/);
+    broken.ownVotes = false;
+    await press("Retry");
+    expect(announced()).toEqual(["You did not commit a vote in the previous period. You cannot vote anymore."]);
   });
 
   it("is said in the card's place, leaves the head as it is, is reported once, and is not left to the next case", async () => {
@@ -942,6 +986,7 @@ describe("a part of the case page that cannot be drawn", () => {
     await go(view, "/1/cases/7");
     expect(screen.getByRole("alert").textContent).toContain("The details of this case could not be shown.");
     expect(parts()).toEqual(["number", "running", "later"]);
+    expect(screen.getByRole("status").textContent).toBe(CONNECT);
     expect(reports.render).toHaveBeenCalledTimes(1);
     await go(view, "/1/cases/8");
     expect(screen.queryByRole("alert")).toBeNull();

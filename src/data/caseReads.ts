@@ -113,7 +113,7 @@ const caseQuery = (services: Services, chainId: CourtChainId, disputeId: bigint)
 /** Reads the case again and gives its newest state; undefined when the contract holds no such case at that block. */
 export async function readCaseAgain(
   client: QueryClient,
-  { chainId, disputeId }: CaseSnapshot,
+  { chainId, disputeId }: Pick<CaseSnapshot, "chainId" | "disputeId">,
 ): Promise<CaseSnapshot | undefined> {
   const key = caseKey(chainId, disputeId);
   await client.refetchQueries({ queryKey: key }, { cancelRefetch: false });
@@ -399,7 +399,7 @@ const field = (value: unknown, name: string): unknown =>
 /** The answers of a case file: core's, or none when it has more reserved ones than the page lists. */
 export function caseAnswerOptions({ caseFile, reality }: CaseFileLoad): AnswerOptions {
   const answers = answerOptions(field(caseFile, "rulingOptions"), { reality: reality?.outcome === "derived" });
-  if (answers.problem !== undefined || answers.reserved.length <= MOST_RESERVED) return answers;
+  if (answers.reserved.length <= MOST_RESERVED) return answers;
   return { ...answers, input: null, problem: "too-many-options", options: [], reserved: [] };
 }
 

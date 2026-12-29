@@ -193,6 +193,9 @@ const STALE = "This page could not refresh. What you see may be out of date.";
 const APPLIED = "The winner in this case was: “No, Don't Add It”.";
 const RULED = "The jurors ruled “Yes, Add It”.";
 const PILL = "Jurors ruled: Yes, Add It";
+const OWN = "You voted for: “Yes, Add It”.";
+/** What the page announces, top down. */
+const announced = () => screen.queryAllByRole("status").map(({ textContent }) => textContent);
 
 describe("a decided case's page", () => {
   it("has its parts in the approved order", async () => {
@@ -202,14 +205,14 @@ describe("a decided case's page", () => {
       ...["Case Details", "Case #7", "Resolved", "4 AppealConcluded"],
       ...["Add a tag", "General Court / Technical", "Policies", "Someone requested to add a tag"],
       ...["Evidence (2)", "Latest", PILL, "Newer", "Older", "Dispute Created"],
-      ...[QUESTION, APPLIED, RULED],
+      ...[QUESTION, OWN, APPLIED, RULED],
       ...["Dispute History (Current Round: 2)", "2 of 3 votes cast", "Yes, Add It (2)", "It says what it does."],
     ];
     const places = order.map((part) => shown.indexOf(part));
     expect(places).not.toContain(-1);
     expect(places).toEqual([...places].sort((a, b) => a - b));
     expect(policies()).toBe("/1/courts/join?court=0");
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(announced()).toEqual([OWN]);
   });
 
   it("names a submission's sender by the case file it shows, not by one it does not", async () => {
@@ -463,12 +466,33 @@ describe("an answer titled as the court's refusal", () => {
     w.node.logs.push(appliedLog(1n));
     await openAll(w);
     expect(parts()).toEqual(expect.arrayContaining(["title", "entry", "question", "turnout"]));
-    expect(text()).not.toContain(REFUSED);
+    expect(text()).not.toMatch(new RegExp(`${REFUSED}|Unknown Choice|You voted for`));
     table.reject(new Error("down"));
     await pass(0);
+    expect(cardText(DECISION)).toContain(`You voted for: “${REFUSED}” (ruling 1).`);
     expect(cardText(DECISION)).toContain(`The winner in this case was: “${REFUSED}” (ruling 1).`);
     expect(cardText(EVIDENCE)).toContain(`Jurors ruled: ${REFUSED} (ruling 1)`);
     expect(cardText(HISTORY)).toContain(`${REFUSED} (ruling 0) (0)${REFUSED} (ruling 1) (2)`);
+  });
+});
+
+describe("answers that are still compared with each other", () => {
+  it("are held by bars in the vote card, for a visitor too, and stand there after", async () => {
+    core.loadCaseFile.mockResolvedValue(loaded({ caseFile: FILE, binding: BINDING }));
+    const table = deferred<never>();
+    core.table = () => table.promise;
+    await openCase(submitted(ruled(1n, { period: 0 })));
+    const vote = () => screen.getByRole("group", { name: "Vote" });
+    expect([vote().querySelectorAll(".animate-pulse").length, vote().textContent]).toEqual([
+      2,
+      expect.not.stringContaining("Yes, Add It"),
+    ]);
+    table.reject(new Error("down"));
+    await pass(0);
+    expect([vote().querySelectorAll(".animate-pulse").length, vote().textContent]).toEqual([
+      0,
+      expect.stringContaining("Yes, Add It"),
+    ]);
   });
 });
 
@@ -488,9 +512,11 @@ describe("an answer of which nothing is drawn", () => {
 describe("a case file with more answers than the court can offer", () => {
   const TOO_MANY = "This case has more answers than the court can offer.";
   const labels = Array.from({ length: 256 }, (_, n) => `Answer ${n}`);
+  const reserved = Object.fromEntries(labels.map((label, n) => [n + 10, label]));
   it.each([
     ["titles", { titles: labels }],
-    ["reserved answers", { titles: ["Yes"], reserved: Object.fromEntries(labels.map((label, n) => [n + 10, label])) }],
+    ["reserved answers", { titles: ["Yes"], reserved }],
+    ["reserved answers of an unsupported type", { type: "int", reserved }],
   ])("names none of them in any part and keeps its text, for too many %s", async (_what, options) => {
     const file = { ...FILE, rulingOptions: { type: "single-select", ...options } };
     core.loadCaseFile.mockResolvedValue(loaded({ caseFile: file, binding: BINDING }));
@@ -500,15 +526,16 @@ describe("a case file with more answers than the court can offer", () => {
       return w;
     };
     const view = await openAll(executed(10n));
-    expect(screen.getByRole("status").textContent).toContain(TOO_MANY);
+    const own = "You voted for answer number 10. Its name could not be loaded.";
+    expect(announced()).toEqual([expect.stringContaining(TOO_MANY), own]);
     expect(parts()).toEqual(expect.arrayContaining(["title", "question"]));
-    expect(cardText(DECISION)).toBe(`Question${QUESTION}The winner in this case was: “Unknown Choice”.`);
+    expect(cardText(DECISION)).toBe(`Question${QUESTION}${own}The winner in this case was: “Unknown Choice”.`);
     expect(cardText(EVIDENCE)).toContain("Jurors ruled: Unknown Choice");
     expect(cardText(HISTORY)).toContain(TOO_MANY);
     view.unmount();
     // Whether another ruling than the court's is one of them is not known either.
     await openAll(executed(1n));
-    expect(cardText(DECISION)).toBe(`Question${QUESTION}The jurors ruled “Unknown Choice”.`);
+    expect(cardText(DECISION)).toBe(`Question${QUESTION}${own}The jurors ruled “Unknown Choice”.`);
   });
 });
 
@@ -523,8 +550,13 @@ describe("words of a case file that turn the text after them around", () => {
       const holders = [...(card(name)?.querySelectorAll("*") ?? [])].filter((element) =>
         [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.includes(turned)),
       );
-      // Of the evidence: the ruling over it and the sender of each submission.
-      expect(holders.map(({ tagName }) => tagName)).toEqual(Array(name === EVIDENCE ? 3 : 1).fill("BDI"));
+      // Of the evidence: the ruling over it and the sender of each submission. Of the decision: it and the own vote.
+      const count = new Map([
+        [EVIDENCE, 3],
+        [DECISION, 2],
+        [HISTORY, 1],
+      ]).get(name);
+      expect(holders.map(({ tagName }) => tagName)).toEqual(Array(count).fill("BDI"));
     }
   });
 });
@@ -587,9 +619,9 @@ describe("the requests of the whole page", () => {
     const w = submitted(disputeAnswers(model()));
     await openCase(w, { wallet: await createConnectedTestWallet() });
     // The case, its rounds, the court's times, two courts, two policy addresses and the figure's three; the logs of the
-    // case's file, two, and of its evidence.
+    // case's file, two, and of its evidence. The votes' four calls share the figure's block.
     expect(requests(w)).toEqual({
-      node: { eth_blockNumber: 1, eth_call: 10, eth_getBlockByNumber: 1, eth_getLogs: 3 },
+      node: { eth_blockNumber: 1, eth_call: 14, eth_getBlockByNumber: 1, eth_getLogs: 3 },
       web: { ...POLICY_FILES, [CASE_FILE]: 1, draws: 1, index: 1, service: 1 },
     });
     await comeBack();

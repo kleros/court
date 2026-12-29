@@ -3,15 +3,17 @@ export {
   AlertMessage,
   Button,
   Card,
+  Checkbox,
   CompactPagination,
   CustomRadio,
+  Datepicker,
   DropdownCascader,
   Modal,
   PushMessage,
-  Radio,
   RadioIndicator,
   StandardPagination,
   Tag,
+  TextArea,
   TextField,
   Tooltip,
 } from "@kleros/ui-components-library";
@@ -40,6 +42,8 @@ export {
   withUnit,
   type AmountTextProps,
 } from "./AmountText/index.ts";
+export { AnswerButton, type AnswerButtonProps } from "./AnswerButton/index.ts";
+export { AnswerNumber, type AnswerNumberProps } from "./AnswerNumber/index.ts";
 export { BusyLine, type BusyLineProps } from "./BusyLine/index.ts";
 export { CardFrame, type CardFrameProps } from "./CardFrame/index.ts";
 export { ChainMenu, type ChainMenuItem, type ChainMenuProps } from "./ChainMenu/index.ts";
@@ -61,11 +65,13 @@ export { InfoLine, type InfoLineProps } from "./InfoLine/index.ts";
 export { LeavingDialog, type LeavingDialogProps } from "./LeavingDialog/index.ts";
 export { LiveNotice, type LiveNoticeProps } from "./LiveNotice/index.ts";
 export { MenuLinks, type MenuLink, type MenuLinkComponentProps, type MenuLinksProps } from "./MenuLinks/index.ts";
+export { NumberDisplayRadio, type NumberDisplayRadioProps } from "./NumberDisplayRadio/index.ts";
 export { PageHead, type PageHeadProps } from "./PageHead/index.ts";
 export { PageLink, type PageLinkComponentProps, type PageLinkProps } from "./PageLink/index.ts";
 export { PolicySection, type PolicySectionProps } from "./PolicySection/index.ts";
 export { PressLine, type PressLineProps } from "./PressLine/index.ts";
 export { QueuedFigure, type QueuedFigureProps } from "./QueuedFigure/index.ts";
+export { RefuseRow, type RefuseRowProps } from "./RefuseRow/index.ts";
 export { SectionBoundary, type SectionBoundaryProps } from "./SectionBoundary/index.ts";
 export { SectionBar, type SectionBarProps } from "./SectionBar/index.ts";
 export { StaleNotice, type StaleNoticeProps } from "./StaleNotice/index.ts";

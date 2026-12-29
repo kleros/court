@@ -5,9 +5,15 @@ import {
   stakeResultWords,
   useAtlasToasts,
   useSendToasts,
+  useVoteToasts,
+  voteLabel,
+  voteResultWords,
+  voteToastText,
   type AtlasPressLine,
   type SendEntry,
   type StakeTone,
+  type VoteEntry,
+  type VoteOutcome,
 } from "../data/index.ts";
 import { formatExactAmount, SectionBoundary, shortenAddress } from "../ui/index.ts";
 import { reportRenderError } from "./sentry.ts";
@@ -38,21 +44,21 @@ const stakeAmount = (entry: SendEntry) => (value: bigint) => formatExactAmount(v
 export function ToastHost({ children }: { readonly children?: ReactNode }) {
   const [store] = useState(createToastStore);
   const toasts = useSyncExternalStore(store.subscribe, store.list);
-  const showOutcome = useCallback(
-    (entry: SendEntry) => {
-      const { result } = entry;
-      if (result === undefined) return;
-      const format = { amount: stakeAmount(entry), account: (account: string) => shortenAddress(account) };
-      const words = stakeResultWords(entry, result, "toast", format);
+  const show = useCallback(
+    (
+      { id, chainId, hash }: SendEntry | VoteEntry,
+      tone: StakeTone,
+      title: string,
+      message: string,
+      isLinked: boolean,
+    ) => {
       store.push(
         {
-          key: entry.id,
-          variant: VARIANT[words.tone],
-          title: stakeLabel(entry, result, format),
-          message: words.text,
-          ...(words.transaction && entry.hash !== undefined
-            ? { transaction: { chainId: entry.chainId, hash: entry.hash } }
-            : {}),
+          key: id,
+          variant: VARIANT[tone],
+          title,
+          message,
+          ...(isLinked && hash !== undefined ? { transaction: { chainId, hash } } : {}),
         },
         OUTCOME_MS,
         { visibleOnly: true },
@@ -60,7 +66,32 @@ export function ToastHost({ children }: { readonly children?: ReactNode }) {
     },
     [store],
   );
-  useSendToasts(showOutcome);
+  const showStake = useCallback(
+    (entry: SendEntry) => {
+      const { result } = entry;
+      if (result === undefined) return;
+      const format = { amount: stakeAmount(entry), account: (account: string) => shortenAddress(account) };
+      const words = stakeResultWords(entry, result, "toast", format);
+      show(entry, words.tone, stakeLabel(entry, result, format), words.text, words.transaction);
+    },
+    [show],
+  );
+  const showVote = useCallback(
+    (outcome: VoteOutcome) => {
+      const words = voteResultWords(outcome, outcome.result.code, shortenAddress);
+      show(outcome, words.tone, voteLabel(outcome, shortenAddress), voteToastText(outcome, words), words.transaction);
+    },
+    [show],
+  );
+  const rewordVote = useCallback(
+    (outcome: VoteOutcome) => {
+      const words = voteResultWords(outcome, outcome.result.code, shortenAddress);
+      store.reword(outcome.id, voteToastText(outcome, words));
+    },
+    [store],
+  );
+  useSendToasts(showStake);
+  useVoteToasts(showVote, rewordVote, store.dismiss);
   return (
     <ToastContext.Provider value={store}>
       {children}

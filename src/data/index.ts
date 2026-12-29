@@ -60,4 +60,5 @@ export { ServicesProvider, useServices } from "./ServicesProvider.tsx";
 export { showsFailure, type SectionData } from "./sectionData.ts";
 export * from "./sends/index.ts";
 export { useStakingRead, useTokens, type StakingView } from "./stakingReads.ts";
+export { useVoteState } from "./voteReads.ts";
 export { browserStorage } from "./storage.ts";

@@ -1,12 +1,12 @@
 import { act } from "@testing-library/react";
 import { vi } from "vitest";
-import type { CaseFileLoad, CourtChainId } from "../../core/index.ts";
+import type { CaseFileLoad, CourtChainId, VoteStorage } from "../../core/index.ts";
 import { ARBITRABLE, courtAnswers, disputeAnswers, type DisputeModel } from "../../core/testing/dashboard-fixture.ts";
 import { logChain, type RawLog } from "../../core/testing/log-fixture.ts";
 import { addresses, calldata, fixtureConfig, words, type Answer, type Call } from "../../core/testing/rpc-fixture.ts";
 import { createQueryClient } from "../../data/queryClient.tsx";
 import { createServices } from "../../data/services.ts";
-import { coreWalletDouble } from "../wallet/coreWalletDouble.ts";
+import { coreWalletDouble, type CoreWalletAnswers } from "../wallet/coreWalletDouble.ts";
 
 // A case on a chain the test sets, for the tests of the case page and of its reads: the contracts' answers, the latest
 // block and the time, with the document's services over it.
@@ -79,9 +79,15 @@ export const living =
 /** The time of a block, in seconds, on that chain as a device with the right clock sees it. */
 const timeOf = (block: bigint) => OPENED + 12 * Number(block - FIRST);
 
-/** The services over a chain the test sets: its answers, its latest block, and what holds or fails a request. */
+/**
+ * The services over a chain the test sets: its answers, its latest block, and what holds or fails a request.
+ * `walletAnswers`: what the wallet answers; by default it fails every request. `storage`: the browser's; by default it
+ * has none.
+ */
 export function world(
   answers: readonly Answer[] = [...disputeAnswers(model()), ...courtAnswers(1, 2n, true, LENGTHS)],
+  walletAnswers: CoreWalletAnswers = {},
+  storage?: VoteStorage,
 ) {
   const live = [...answers];
   const node = {
@@ -93,6 +99,8 @@ export function world(
     logs: [] as RawLog[],
     /** The code at every address. */
     code: "0x",
+    /** The receipts by transaction hash; the others are not mined yet. */
+    receipts: new Map<string, unknown>(),
     /** Runs before each request is answered: a promise holds it, an error fails it. */
     before: undefined as ((call: RpcRequest) => Promise<void> | void) | undefined,
   };
@@ -103,6 +111,7 @@ export function world(
     handle: ({ chainId, method, params }) => {
       if (method === "eth_getLogs") return logChain(node.logs).transport("", chainId)({}).request({ method, params });
       if (method === "eth_getCode") return node.code;
+      if (method === "eth_getTransactionReceipt") return node.receipts.get(String(params[0])) ?? null;
       if (method !== "eth_getBlockByNumber") return undefined;
       const asked = params[0] === "latest" ? undefined : BigInt(params[0] as string);
       const { number, timestamp } = asked === undefined ? node.latest() : { number: asked, timestamp: timeOf(asked) };
@@ -136,8 +145,8 @@ export function world(
       }) as ReturnType<typeof transport>;
     }) as typeof transport,
   };
-  const wallet = coreWalletDouble(A);
-  const services = createServices(config, undefined, wallet.wallet);
+  const wallet = coreWalletDouble(A, walletAnswers);
+  const services = createServices(config, storage, wallet.wallet);
   const client = createQueryClient();
   return {
     node,

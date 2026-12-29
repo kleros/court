@@ -20,6 +20,8 @@ export interface CardFrameProps {
   children?: ReactNode;
   /** The body's id, for what controls it. */
   bodyId?: string;
+  /** A violet head: the reader can send something from this card now. */
+  live?: boolean;
 }
 
 /** A full-width card with its icon in a corner tab, its head beside the tab, and its body in line with the head. */
@@ -29,18 +31,25 @@ export function CardFrame({
   headRow = (row) => <div {...row} />,
   children,
   bodyId,
+  live = false,
 }: Readonly<CardFrameProps>) {
   const parts = Children.toArray(children);
   const filled = parts.length > 0;
   return (
     <Card fluid className="relative min-w-0 overflow-clip">
-      <div className={cn(filled && "border-klerosUIComponentsStroke border-b")}>
+      <div
+        className={cn(
+          live
+            ? "bg-klerosUIComponentsVioletPurple text-klerosUIComponentsLightPurple"
+            : filled && "border-klerosUIComponentsStroke border-b",
+        )}
+      >
         {headRow({
           className: "relative isolate sm:flex sm:min-h-14 sm:items-start sm:gap-2",
           children: (
             <>
               {/* On a phone the tab floats, so a longer head goes on under it. It stands behind a focus ring. */}
-              <FacetTab icon={icon} variant="head" className="-z-10 max-sm:float-left max-sm:mr-2" />
+              <FacetTab icon={icon} variant="head" live={live} className="-z-10 max-sm:float-left max-sm:mr-2" />
               {head}
             </>
           ),

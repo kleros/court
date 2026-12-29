@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { vi } from "vitest";
 // Loaded here, so that comparing a case's answers with each other takes a test no time.
 import "../../core/unicode-confusables.ts";
@@ -96,11 +97,13 @@ interface Opening {
   readonly wallet?: ReturnType<typeof createTestWallet>;
   /** The navigation state of the case's history entry. */
   readonly state?: unknown;
+  /** The routes that show the case; the app's own by default. */
+  readonly Routes?: ComponentType<AppRoutingProps>;
 }
 
 export async function openCase(
   { services, client }: Pick<ReturnType<typeof world>, "services" | "client">,
-  { path = "/1/cases/7", wallet = createTestWallet(), state }: Opening = {},
+  { path = "/1/cases/7", wallet = createTestWallet(), state, Routes = AppRoutes }: Opening = {},
 ) {
   onScreen.config = services.config;
   function Routing(props: AppRoutingProps) {
@@ -108,7 +111,7 @@ export async function openCase(
       <ConnectProvider wallet={props.wallet} onEmbeddedWallet={() => undefined}>
         <QueryProvider client={client}>
           <ServicesProvider services={services}>
-            <AppRoutes {...props} />
+            <Routes {...props} />
           </ServicesProvider>
         </QueryProvider>
       </ConnectProvider>

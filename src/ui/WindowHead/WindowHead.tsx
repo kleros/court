@@ -45,14 +45,15 @@ export function WindowHead({ icon, title, titlePending = false, onClose, classNa
     <div
       ref={head}
       className={cn(
-        "border-klerosUIComponentsStroke relative flex min-h-10 items-stretch gap-2 border-b sm:min-h-14",
+        "border-klerosUIComponentsStroke @container relative flex min-h-10 flex-wrap items-stretch gap-x-2 border-b sm:min-h-14",
         className,
       )}
     >
       <FacetTab icon={icon} variant="head" className="self-start" />
       <h2
         className={cn(
-          "min-w-0 self-center py-2 text-lg font-semibold sm:py-3",
+          // With large text on a phone there is no room beside the tab and the X, so the title stands under them.
+          "min-w-0 flex-1 self-center py-2 text-lg font-semibold sm:py-3 @max-3xs:basis-full @max-3xs:px-4",
           onClose === undefined ? "pr-4 sm:pr-6" : "pr-12 sm:pr-16",
         )}
       >

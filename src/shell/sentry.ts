@@ -2,11 +2,16 @@ import { browserTracingIntegration, captureException, captureMessage, init, with
 import type { ErrorInfo } from "react";
 import { env } from "../env.ts";
 
+/** A calendar names its days and its month, and the day a juror picks there can be the answer of a vote. */
+function isInCalendar(target: unknown): boolean {
+  return target instanceof Element && target.closest("[role='application']") !== null;
+}
+
 /**
  * Starts Sentry with the previous app's options, kept: the DSN and the deploy's name from the settings, the release
- * named by the app's version, browser tracing, and no sample rate. Without a DSN nothing starts, and every report below
- * sends nothing. Boot runs it after the email confirmation link has left the address bar, so no report or breadcrumb
- * carries it.
+ * named by the app's version, browser tracing, and no sample rate. Only the clicks in a calendar are left out of the
+ * trail that goes with a report. Without a DSN nothing starts, and every report below sends nothing. Boot runs it after
+ * the email confirmation link has left the address bar, so no report or breadcrumb carries it.
  */
 export function initSentry(): void {
   if (env.sentryDsn === undefined) return;
@@ -15,6 +20,8 @@ export function initSentry(): void {
     environment: env.sentryEnvironment,
     release: env.sentryRelease,
     integrations: [browserTracingIntegration()],
+    beforeBreadcrumb: (breadcrumb, hint) =>
+      isInCalendar((hint?.event as Event | undefined)?.target) ? null : breadcrumb,
   });
 }
 

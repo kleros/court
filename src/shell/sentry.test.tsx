@@ -1,4 +1,5 @@
-import { render } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -20,7 +21,9 @@ const { version } = JSON.parse(readFileSync("package.json", "utf8")) as {
 const requests: { url: string; headers: Headers }[] = [];
 
 let sentry: typeof import("./sentry.ts");
+let Datepicker: typeof import("../ui/index.ts").Datepicker;
 let flush: typeof import("@sentry/browser").flush;
+let getIsolationScope: typeof import("@sentry/browser").getIsolationScope;
 
 beforeAll(async () => {
   // src/env.ts reads the settings when it is first imported: by sentry.ts, below.
@@ -32,7 +35,8 @@ beforeAll(async () => {
     return Promise.resolve(new Response("{}"));
   });
   sentry = await import("./sentry.ts");
-  ({ flush } = await import("@sentry/browser"));
+  ({ flush, getIsolationScope } = await import("@sentry/browser"));
+  ({ Datepicker } = await import("../ui/index.ts"));
   sentry.initSentry();
 });
 
@@ -60,7 +64,13 @@ describe("Sentry with a DSN", () => {
   it("starts once with the DSN, the deploy's name, the release, browser tracing and the default integrations", () => {
     expect(initOptions).toHaveLength(1);
     const [options] = initOptions;
-    expect(Object.keys(options ?? {}).sort()).toEqual(["dsn", "environment", "integrations", "release"]);
+    expect(Object.keys(options ?? {}).sort()).toEqual([
+      "beforeBreadcrumb",
+      "dsn",
+      "environment",
+      "integrations",
+      "release",
+    ]);
     expect(options?.dsn).toBe(DSN);
     expect(options?.environment).toBe("deploy-preview");
     expect(options?.release).toBe(`court@${version}`);
@@ -106,6 +116,37 @@ describe("Sentry with a DSN", () => {
       "Connect is off: AppKit registered its embedded wallet, which the Reown dashboard turned on.",
     );
     expect(sent).not.toMatch(/0x[0-9a-fA-F]{40}/);
+  });
+
+  it.each<[string, (user: UserEvent, day: HTMLElement) => Promise<void>]>([
+    ["a click", (user, day) => user.click(day)],
+    [
+      "Enter",
+      async (user, day) => {
+        day.focus();
+        await user.keyboard("{Enter}");
+      },
+    ],
+  ])("keeps no day of a calendar, picked by %s, and still the clicks around it", async (how, pick) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 10, 3, 12) });
+    const user = userEvent.setup();
+    render(<Datepicker label="Day" defaultValue={null} />);
+    const before = sentEvents().length;
+    getIsolationScope().clearBreadcrumbs();
+    await user.click(screen.getByRole("button"));
+    const calendar = within(screen.getByRole("dialog"));
+    await pick(user, calendar.getByRole("button", { name: /November 19, 2026/ }));
+    expect(calendar.getByRole("button", { name: /November 19, 2026 selected/ })).toBeDefined();
+    await user.click(calendar.getAllByRole("button", { name: "Next" })[0] as Element);
+    await user.click(calendar.getByRole("button", { name: "Clear" }));
+    vi.useRealTimers();
+    sentry.reportRenderError(new Error(`a day by ${how}`), { componentStack: "" });
+    await flush(2000);
+    const [event] = sentEvents().slice(before) as { breadcrumbs?: { category: string; message?: string }[] }[];
+    const clicks = (event?.breadcrumbs ?? []).filter(({ category }) => category.startsWith("ui."));
+    expect(JSON.stringify(event)).not.toMatch(/November|2026-11|19, 2026/);
+    // The button that opens the calendar, and Clear.
+    expect(clicks).toHaveLength(2);
   });
 
   describe("tracing headers", () => {

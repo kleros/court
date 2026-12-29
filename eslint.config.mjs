@@ -268,6 +268,18 @@ const RESTRICTIONS = {
       },
     ],
   },
+  // A vote is sent only in src/data, for the same reasons; the one session there holds the lock of every press.
+  voteSends: {
+    patterns: [
+      {
+        regex: String.raw`(?:^|/)core/index(?:\.ts)?$`,
+        importNames: ["createVoteSession", "recoverCommittedVote", "submitVote"],
+        caseSensitive: true,
+        message:
+          "Only src/data sends votes: press through its useVoteSend and disable the controls with its useVoteLock.",
+      },
+    ],
+  },
 };
 
 /** The file of the root error boundary, whose fallback holds the app's one Reload button. */
@@ -460,9 +472,13 @@ function dynamicImportSyntax({ regex, message }) {
  */
 const SCOPES = [
   { files: SHIPPED, lifts: [] },
-  { files: ["src/core/**"], lifts: ["coreBarrel", "addressLiteral", "stakeSends"], adds: [CORE_LIBRARIES] },
+  {
+    files: ["src/core/**"],
+    lifts: ["coreBarrel", "addressLiteral", "stakeSends", "voteSends"],
+    adds: [CORE_LIBRARIES],
+  },
   ...directoryScopes("wallet", ["reown", "walletIndex"], walletRow),
-  ...directoryScopes("data", ["dataIndex", "stakeSends"], dataRow),
+  ...directoryScopes("data", ["dataIndex", "stakeSends", "voteSends"], dataRow),
   ...directoryScopes("runner", ["runnerIndex"], runnerRow),
   ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
   ...directoryScopes("shell", ["reactRouter"], shellRow),

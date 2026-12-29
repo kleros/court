@@ -72,3 +72,10 @@ export function questionView({ caseFile }: CaseFileLoad): QuestionView {
 
 /** What the jurors are asked. */
 export const caseQuestion = ({ caseFile }: CaseFileLoad): string | undefined => textOf(fieldsOf(caseFile), "question");
+
+/** A longer question is text in its card, not the card's title. */
+export const LONGEST_TITLE = 160;
+
+/** What the "?" beside Refuse to Arbitrate says. */
+export const REFUSE_MEANS =
+  "Refuse to Arbitrate is the court's result when the last round's votes tie, when no vote is counted in it, or when it gets the most votes. What it leads to is decided by the contract that created this case.";

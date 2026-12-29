@@ -1244,6 +1244,10 @@ describe("what a case file's load comes to", () => {
     ["a script with no runner", options(undefined, { script: "not-run" }), "options-not-loaded"],
     ["as many reserved answers as the page lists", options({ titles: ["Yes"], reserved: reserved(255) }), "ok"],
     ["more reserved answers than that", options({ titles: ["Yes"], reserved: reserved(256) }), "too-many-options"],
+    ["far more reserved answers", options({ titles: ["Yes"], reserved: reserved(80_000) }), "too-many-options"],
+    ["as many of an unsupported type", options({ type: "int", reserved: reserved(255) }), "unsupported-type"],
+    ["more than that of an unsupported type", options({ type: "int", reserved: reserved(256) }), "too-many-options"],
+    ["far more of an unsupported type", options({ type: "address", reserved: reserved(80_000) }), "too-many-options"],
     ["no titles but a reserved answer", options({ type: "single-select", reserved: { 1: "Early" } }), "ok"],
     ["a number", options({ type: "uint" }), "ok"],
     [
@@ -1264,5 +1268,11 @@ describe("what a case file's load comes to", () => {
     expect(caseAnswerOptions(options({ titles: ["Yes"], reserved: reserved(256) }))).toEqual(
       caseAnswerOptions(options({ titles })),
     );
+  });
+
+  it("keeps the reserved answers of an unsupported type up to that limit, and none above it", () => {
+    const answers = (count: number) => caseAnswerOptions(options({ type: "int", reserved: reserved(count) }));
+    expect(answers(255).reserved).toHaveLength(255);
+    expect(answers(256)).toMatchObject({ input: null, problem: "too-many-options", options: [], reserved: [] });
   });
 });

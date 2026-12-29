@@ -160,7 +160,7 @@ describe("the email confirmation page, with no wallet connected", () => {
   it("shows Confirming email... while the confirmation runs", async () => {
     const doc = await openDocument(linkAt(A, TOKEN), { confirmation: "hold" });
     try {
-      expect(within(page()).getByRole("status", { name: "Confirming email..." })).toBeTruthy();
+      expect(within(page()).getByRole("status").textContent).toBe("Confirming email...");
       expect(page().textContent).toBe(`${HEAD}Confirming email...`);
       expect(operations(doc)).toEqual(["ConfirmEmail"]);
     } finally {

@@ -11,7 +11,7 @@ import {
   type AnswerOptions,
   type DecodedRuling,
 } from "./answer-format.ts";
-import type { CourtChainId } from "./chains.ts";
+import { isCourtChainId, type CourtChainId } from "./chains.ts";
 import { readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 import { readSlotVotes } from "./dispute.ts";
@@ -99,6 +99,10 @@ export const DEFAULT_VOTE_TIMING: VoteTiming = {
   pollIntervalMs: 4_000,
 };
 
+/** A justification that was not saved: the juror refused to sign for it, the service may have it all the same (no answer
+ * came back), or any other failure. */
+export type UnsavedText = "not-signed" | "not-confirmed" | "not-saved";
+
 export interface VoteInFlight {
   readonly action: VoteAction;
   /** clock.now() when the send started. */
@@ -107,6 +111,10 @@ export interface VoteInFlight {
   readonly phase: "signing" | "checking" | "justifying" | "sending" | "confirming";
   /** Transactions the wallet answered with so far. */
   readonly hashes: readonly string[];
+  /** Set while the last attempt to save the text of the group begun last has failed: before the wallet's chain is read
+   * ahead of that group's transaction request, until a later attempt saves the text or the next group begins. It stays
+   * when that request is never made: `hashes` may then hold earlier groups' transactions only. */
+  readonly unsavedText?: UnsavedText;
 }
 
 export type WalletError = "rejected" | "wallet-error" | "wallet-timeout";
@@ -766,7 +774,8 @@ export async function sendVote(
 /**
  * Steps the joined flow runs around castVote (vote and reveal; never around castCommit). Each returns whether it took
  * time: it asked the wallet for something (a signature) or sent a request (a justification); a step that throws counts
- * as having taken time. Their own outcomes are theirs to keep: a step never stops or changes a send.
+ * as having taken time. beforeCast also returns what voteInFlight says of its text (`not-confirmed` when it throws).
+ * Their other outcomes are theirs to keep: a step never stops or changes a send.
  */
 export interface CastHooks {
   /** Once, after every check and the salt, before the first castVote request. When it took time, the period and the
@@ -776,7 +785,7 @@ export interface CastHooks {
    * period and the seats are read again; when the group's seats changed, it runs once more with the new list and they
    * are read once more. When they changed again, that group and the later ones are not sent (`state-changed`): a
    * castVote only sends the list of the last beforeCast (D-15). */
-  beforeCast(voteIDs: readonly bigint[]): Promise<boolean>;
+  beforeCast(voteIDs: readonly bigint[]): Promise<{ readonly tookTime: boolean; readonly unsavedText?: UnsavedText }>;
 }
 
 /** sendVote with the joined flow's steps (core/vote-flow.ts); `hooks` undefined = sendVote. */
@@ -794,12 +803,18 @@ export async function sendVoteWith(
     if (planned === undefined) return { ok: false, error: "invalid-plan", groups: [], warnings };
     const key = lockKey(planned.chainId, planned.account, planned.disputeId);
     if (session.inFlight.has(key)) return { ok: false, error: "in-flight", groups: [], warnings };
-    const progress = { action: planned.action, since: session.clock.now(), hashes: [] as string[] };
+    const started = { action: planned.action, since: session.clock.now() };
+    const progress: SendProgress = { hashes: [] };
     const update = (phase: VoteInFlight["phase"]) =>
-      session.inFlight.set(key, { ...progress, phase, hashes: [...progress.hashes] });
+      session.inFlight.set(key, {
+        ...started,
+        hashes: [...progress.hashes],
+        phase,
+        ...(progress.unsavedText === undefined ? {} : { unsavedText: progress.unsavedText }),
+      });
     update("checking");
     locked = () => session.inFlight.delete(key);
-    return await send(session, config, wallet, planned, warnings, update, progress.hashes, hooks);
+    return await send(session, config, wallet, planned, warnings, update, progress, hooks);
   } catch {
     return { ok: false, error: "failed", groups: [], warnings };
   } finally {
@@ -1031,6 +1046,12 @@ async function confirmSeats(
   }
 }
 
+/** What a send tells voteInFlight beside its phase, shown from the next `update` on. */
+interface SendProgress {
+  readonly hashes: string[];
+  unsavedText?: UnsavedText;
+}
+
 async function send(
   session: VoteSession,
   config: CourtConfig,
@@ -1038,7 +1059,7 @@ async function send(
   planned: VotePlan,
   warnings: VoteWarning[],
   update: (phase: VoteInFlight["phase"]) => void,
-  hashes: string[],
+  progress: SendProgress,
   hooks: CastHooks | undefined,
 ): Promise<VoteSendResult> {
   const fail = (error: VoteSendError, extra: Partial<Extract<VoteSendResult, { ok: false }>> = {}): VoteSendResult => ({
@@ -1159,17 +1180,17 @@ async function send(
 
   // The joined flow's first step (core/vote-flow.ts), after every check and the salt; never around a commit.
   const castHooks = planned.action === "commit" ? undefined : hooks;
-  const hookStep = async (step: () => Promise<boolean>) => {
+  const hookStep = async <T>(step: () => Promise<T>, thrown: T): Promise<T> => {
     try {
-      return (await step()) !== false;
+      return await step();
     } catch {
-      return true;
+      return thrown;
     }
   };
   let stale = false;
   if (castHooks !== undefined) {
     update("signing");
-    stale = await hookStep(() => castHooks.prepare());
+    stale = await hookStep(() => castHooks.prepare(), true);
   }
 
   // The period and the seats once more (D-15), bounded by confirmTimeoutMs (no answer = read-failed): the group's seats
@@ -1212,7 +1233,12 @@ async function send(
     if (castHooks === undefined) return { kind: "seats", voteIDs };
     for (let attempt = 1; ; attempt++) {
       update("justifying");
-      if (!(await hookStep(() => castHooks.beforeCast(voteIDs)))) return { kind: "seats", voteIDs };
+      const step = await hookStep(() => castHooks.beforeCast(voteIDs), {
+        tookTime: true,
+        unsavedText: "not-confirmed",
+      });
+      progress.unsavedText = step.unsavedText;
+      if (!step.tookTime) return { kind: "seats", voteIDs };
       const seats = await reread(group);
       if (seats.kind !== "seats" || sameIds(seats.voteIDs, voteIDs)) return seats;
       if (attempt === 2) return { kind: "stopped", error: "state-changed", state: seats.state };
@@ -1232,6 +1258,7 @@ async function send(
       results.push({ group, outcome: "not-sent", expect: item.expect });
       continue;
     }
+    progress.unsavedText = undefined;
     if (index > 0 || stale) {
       // A later reveal group (P11) follows a transaction prompt, and the first request may follow a signature the
       // joined flow asked for: the period and the seats once more, right before the request. It sends the group's
@@ -1293,7 +1320,7 @@ async function send(
     }
     const hash =
       typeof sent.value === "string" && /^0x[0-9a-fA-F]{64}$/.test(sent.value) ? (sent.value as Hex) : undefined;
-    if (typeof sent.value === "string") hashes.push(sent.value);
+    if (typeof sent.value === "string") progress.hashes.push(sent.value);
     results.push({ group, expect: item.expect, ...(hash === undefined ? {} : { hash }) });
   }
 
@@ -1323,6 +1350,27 @@ async function send(
   const error: VoteSendError =
     first === undefined ? (stopped ?? "pending") : (first.outcome as Exclude<GroupOutcome, "done" | "not-sent">);
   return { ok: false, error, groups, warnings, ...(changed === undefined ? {} : { state: changed }) };
+}
+
+/** Whether a transaction's receipt says it failed. `unknown`: no receipt yet, or it could not be read. */
+export type VoteReceipt = "reverted" | "not-reverted" | "unknown";
+
+/**
+ * A vote transaction's receipt after its send ended, by one request on the vote's chain (a failed one is not repeated).
+ * It never says that the vote counts: the seats do (readVoteState). Never rejects.
+ */
+export async function readVoteReceipt(config: CourtConfig, chainId: CourtChainId, hash: Hex): Promise<VoteReceipt> {
+  try {
+    if (!isCourtChainId(chainId)) return "unknown";
+    const receipt: unknown = await readClient(config, chainId).request(
+      { method: "eth_getTransactionReceipt", params: [hash] },
+      { retryCount: 0 },
+    );
+    if (!isPlainObject(receipt)) return "unknown";
+    return receipt.status === "0x0" ? "reverted" : receipt.status === "0x1" ? "not-reverted" : "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 
 export type RecoveryResult =

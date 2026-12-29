@@ -1,4 +1,10 @@
-import { ARBITRABLE, disputeAnswers, type DisputeModel, type SeatModel } from "../../core/testing/dashboard-fixture.ts";
+import {
+  ARBITRABLE,
+  disputeAnswers,
+  SOME_COMMIT,
+  type DisputeModel,
+  type SeatModel,
+} from "../../core/testing/dashboard-fixture.ts";
 import { disputeLog, metaEvidenceLog, type RawLog } from "../../core/testing/log-fixture.ts";
 import { addresses, calldata, words, type Answer } from "../../core/testing/rpc-fixture.ts";
 import { A, B, CASE, FIRST, model } from "./caseWorld.ts";
@@ -7,12 +13,15 @@ import { A, B, CASE, FIRST, model } from "./caseWorld.ts";
 
 const { klerosLiquid } = addresses[1];
 
-/** A round of three seats, or of as many as `choices` has, the first of which voted for `choices`. */
+/**
+ * A round of three seats, or of as many as `choices` has, the first of which voted for `choices`, each with its commit,
+ * as in a court with hidden votes.
+ */
 export const voted = (...choices: readonly bigint[]) => ({
   seats: Array.from({ length: Math.max(3, choices.length) }, (_, seat): SeatModel => {
     const choice = choices[seat];
     const account = [A, B, ARBITRABLE][seat % 3] as `0x${string}`;
-    return choice === undefined ? { account } : { account, voted: true, choice };
+    return choice === undefined ? { account } : { account, commit: SOME_COMMIT, voted: true, choice };
   }),
 });
 

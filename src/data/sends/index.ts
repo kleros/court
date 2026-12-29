@@ -30,5 +30,28 @@ export {
 export { unreachable } from "./unreachable.ts";
 export { useAtlasSignIn, useAtlasSignInLock } from "./useAtlasSignIn.ts";
 export { useEmailWrite } from "./useEmailWrite.ts";
-export { OPEN_REQUEST_NOTICE, useSendLock, type SendLock } from "./useSendLock.ts";
+export { OPEN_REQUEST_NOTICE, useSendLock, useVoteLock, type SendLock } from "./useSendLock.ts";
+export { useCastDraftRemoval, useJustificationDraft } from "./useJustificationDraft.ts";
 export { useStakeSend, type PressStart, type StakePress } from "./useStakeSend.ts";
+export { useVoteSend } from "./useVoteSend.ts";
+export {
+  dismissUnsavedText,
+  dismissVote,
+  subscribeVotes,
+  useVoteOutcomes,
+  useVoteToasts,
+  useVoteWarnings,
+  type VoteEntry,
+  type VoteOutcome,
+  type VoteResultCode,
+} from "./voteOutcomes.ts";
+export {
+  ANSWER_NOT_ACCEPTED,
+  TEXT_TOO_SHORT,
+  unsavedTextWords,
+  voteCheckWords,
+  voteLabel,
+  voteProgressWords,
+  voteResultWords,
+  voteToastText,
+} from "./voteWords.ts";

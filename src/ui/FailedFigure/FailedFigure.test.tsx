@@ -64,6 +64,12 @@ describe("a failed figure", () => {
     ]);
   });
 
+  it("keeps its short words from assistive tech also when another figure announces the read's failure", () => {
+    draw(vi.fn(), []);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("PNK not loaded").getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("lays out its parts with the kit's Inline, each its direct child: the words and Retry 2 apart, the alert icon and the words 1 apart", () => {
     const { root } = draw();
     expect(root.tagName).toBe("DIV");

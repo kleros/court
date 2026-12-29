@@ -120,6 +120,7 @@ describe("the history card", () => {
       "H1 Case Details",
       "H2 Case",
       "H2 Evidence",
+      "H2 What is your decision?",
       "H2 Dispute History (Current Round: 1)",
       "H3 Round",
       "H3 Votes",

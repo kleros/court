@@ -1,9 +1,18 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chainName } from "../core/index.ts";
+import { chainName, explorerTransactionUrl, type VoteState } from "../core/index.ts";
 import { JUROR, OTHER } from "../core/testing/staking-fixture.ts";
 import { deliverAtlas, startAtlasPress } from "../data/sends/atlasOutcomes.ts";
 import { deliver, startSend } from "../data/sends/outcomes.ts";
+import {
+  deliverVote,
+  forgetUnsavedTexts,
+  reportVote,
+  settleVotes,
+  startVote,
+  useVoteOutcomes,
+} from "../data/sends/voteOutcomes.ts";
+import type { Services } from "../data/services.ts";
 import { fillClasses, stockRender } from "../test/ui/libraryLook.tsx";
 import { setHidden } from "../test/viewport.ts";
 import { ToastHost, useAtlasResultToasts } from "./ToastHost.tsx";
@@ -117,6 +126,182 @@ describe("ToastHost's outcome toasts", () => {
       vi.advanceTimersByTime(1);
     });
     expect(screen.getByRole("status").textContent).toBe("");
+  });
+});
+
+describe("ToastHost's vote toasts", () => {
+  /** A vote whose case is not on screen, so its results are toasts. */
+  const vote = () => startVote({ chainId: 100, account: JUROR, disputeId: 7n, round: 0n });
+  const label = `Case #7 on ${chainName(100)}`;
+  const regions = () => ["status", "alert"].map((role) => screen.getByRole(role).textContent);
+
+  it("says once, under its case and chain, what came of a vote after the juror left, with its transaction", () => {
+    render(<ToastHost />);
+    act(() => {
+      deliverVote(vote(), "sent", { account: JUROR, hash: HASH });
+    });
+    expect(regions()[0]).toMatch(new RegExp(`^${label}Vote sent\\.`));
+    expect(regions()[1]).toBe("");
+    expect(screen.getByRole("link").getAttribute("href")).toBe(explorerTransactionUrl(100, HASH));
+    act(() => {
+      vi.advanceTimersByTime(9_999);
+    });
+    expect(regions()[0]).not.toBe("");
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(regions()).toEqual(["", ""]);
+  });
+
+  it("names the vote's account when the wallet showed another one, and says that the text was not saved", () => {
+    render(<ToastHost />);
+    act(() => {
+      const id = vote();
+      reportVote(id, { progress: "checking", unsavedText: "not-confirmed", hash: undefined });
+      deliverVote(id, "rejected", { account: OTHER });
+    });
+    expect(regions()).toEqual([
+      `${label}, account 0x0000…11ceYou rejected the request in your wallet. Your vote was not sent. We could not confirm that your justification was saved.`,
+      "",
+    ]);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("replaces a vote's toast with its later result", () => {
+    render(<ToastHost />);
+    const id = vote();
+    act(() => {
+      deliverVote(id, "timeout-request", { account: JUROR });
+    });
+    expect(regions()[0]).toBe(
+      `${label}Your wallet has not answered for 5 minutes. If you accept the request there, your vote is still sent.`,
+    );
+    act(() => {
+      deliverVote(id, "wallet-error", { account: JUROR });
+    });
+    expect(regions()).toEqual(["", `${label}Your wallet reported an error. Your vote was not sent.`]);
+  });
+
+  it.each([
+    ["timeout-request", "rejected"],
+    ["pending", "cast"],
+  ] as const)("takes back what it said of a vote (%s) once the case shows a later result (%s)", (before, after) => {
+    render(<ToastHost />);
+    const [id, other] = [vote(), startVote({ chainId: 100, account: JUROR, disputeId: 8n, round: 0n })];
+    act(() => {
+      deliverVote(id, before, { account: JUROR });
+      deliverVote(other, "wallet-error", { account: JUROR });
+    });
+    const case7 = renderHook(() => useVoteOutcomes(100, JUROR, 7n));
+    expect(regions()[0]).toContain(label);
+    act(() => {
+      deliverVote(id, after, { account: JUROR });
+    });
+    expect(case7.result.current.results.map(({ result }) => result.code)).toEqual([after]);
+    expect(regions()).toEqual(["", expect.stringContaining("Case #8")]);
+  });
+
+  it("takes back that a text was not saved once a later vote saved it, in the time that the toast has left", () => {
+    render(<ToastHost />);
+    const case7 = { chainId: 100, account: JUROR, disputeId: 7n, round: 0n } as const;
+    const case8 = { ...case7, disputeId: 8n };
+    act(() => {
+      for (const subject of [case7, case8]) {
+        const id = startVote(subject);
+        reportVote(id, { progress: "checking", unsavedText: "not-saved", hash: undefined });
+        deliverVote(id, "rejected", { account: JUROR });
+      }
+      vi.advanceTimersByTime(6_000);
+    });
+    const REJECTED = "You rejected the request in your wallet. Your vote was not sent.";
+    const NOT_SAVED = " Your justification was not saved.";
+    const other = `Case #8 on ${chainName(100)}${REJECTED}${NOT_SAVED}`;
+    act(() => {
+      forgetUnsavedTexts({ ...case7, round: 1n });
+    });
+    expect(regions()).toEqual([`${label}${REJECTED}${NOT_SAVED}${other}`, ""]);
+    act(() => {
+      forgetUnsavedTexts(case7);
+      vi.advanceTimersByTime(3_999);
+    });
+    expect(regions()).toEqual([`${label}${REJECTED}${other}`, ""]);
+    act(() => {
+      vi.advanceTimersByTime(1);
+      forgetUnsavedTexts(case8);
+    });
+    expect(regions()).toEqual(["", ""]);
+  });
+
+  describe("once the votes are read again", () => {
+    const VOTES = { chainId: 100, account: JUROR, disputeId: 7n, round: 0n } as const;
+    const seat = {
+      voteID: 0n,
+      appeal: 0n,
+      account: JUROR,
+      commit: `0x${"0".repeat(64)}`,
+      choice: 1n,
+      voted: true,
+    } as const;
+    const read = (now: Partial<VoteState>) => {
+      const state = { ...VOTES, period: 2, seats: [seat], ...now } as VoteState;
+      settleVotes({ wallet: { account: JUROR } } as Services, state, false);
+    };
+
+    it("takes back that a vote was not sent, with the note of its text, when those of its round are all cast", () => {
+      render(<ToastHost />);
+      act(() => {
+        // The second press takes the place of the first, whose toast stays.
+        for (const round of [1n, 0n]) {
+          const id = startVote({ ...VOTES, round });
+          reportVote(id, { progress: "checking", unsavedText: "not-saved", hash: undefined });
+          deliverVote(id, "rejected", { account: JUROR });
+        }
+      });
+      const toast = `${label}You rejected the request in your wallet. Your vote was not sent. Your justification was not saved.`;
+      const open = [{ ...seat, voted: false }];
+      act(() => {
+        read({ seats: open });
+        read({ seats: open, period: 3 });
+        read({ round: 2n });
+        read({ disputeId: 8n });
+        read({ account: OTHER });
+        read({ chainId: 1 });
+      });
+      expect(regions()).toEqual([toast + toast, ""]);
+      act(() => {
+        read({});
+      });
+      expect(regions()).toEqual([toast, ""]);
+      act(() => {
+        read({ round: 1n });
+      });
+      expect(regions()).toEqual(["", ""]);
+    });
+
+    it.each(["sent", "already-cast", "cast", "cast-other-value"] as const)("keeps a toast that says so: %s", (code) => {
+      render(<ToastHost />);
+      act(() => {
+        deliverVote(vote(), code, { account: JUROR });
+      });
+      const told = regions();
+      expect(told[0]).toContain(label);
+      act(() => {
+        read({});
+      });
+      expect(regions()).toEqual(told);
+    });
+  });
+
+  it.each([
+    ["pending", "Not confirmed after 10 minutes, so it is not known yet whether your vote counts."],
+    ["cast-other-value", "Your votes were already cast with another answer."],
+    ["votes-changed", "Your votes changed while you were sending."],
+  ] as const)("leaves out what %s says of the case's page, which is not on screen", (code, words) => {
+    render(<ToastHost />);
+    act(() => {
+      deliverVote(vote(), code, { account: JUROR });
+    });
+    expect(regions()).toEqual([`${label}${words}`, ""]);
   });
 });
 

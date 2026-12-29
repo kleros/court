@@ -7,7 +7,8 @@ export interface FailedFigureProps {
   text: string;
   /**
    * The read's failure title, announced in an alert. A figure that stands for several failed reads takes each read's
-   * title, in the order the figures show when loaded; each gets an alert of its own.
+   * title, in the order the figures show when loaded; each gets an alert of its own. An empty list announces nothing: a
+   * sentence is then read where it stands, and a figure's short words stay hidden.
    */
   title: string | readonly string[];
   /** Retry's accessible name, naming the read ("Retry PNK balance"). */
@@ -25,7 +26,7 @@ export interface FailedFigureProps {
 /**
  * A figure whose read failed with nothing loaded, in the figure's own slot: the alert mark in Error and the short
  * words, then a small square Retry with the circular arrow and the native tooltip "Retry". The words are hidden from
- * assistive tech because the alerts already say them as the reads' titles.
+ * assistive tech, but for a sentence whose failure no alert here announces.
  */
 export function FailedFigure({
   text,
@@ -47,7 +48,7 @@ export function FailedFigure({
       <Inline
         gap={1}
         align={sentence ? "start" : "center"}
-        aria-hidden="true"
+        aria-hidden={!sentence || titles.length > 0 || undefined}
         className={cn("font-semibold", sentence ? "min-w-0 flex-nowrap" : "whitespace-nowrap")}
       >
         <StrokeIcon name="alert" className={cn("text-klerosUIComponentsError size-4", sentence && "mt-0.5 shrink-0")} />

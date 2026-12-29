@@ -292,10 +292,12 @@ export * from "./vote-state.ts";
 export {
   DEFAULT_VOTE_TIMING,
   createVoteSession,
+  readVoteReceipt,
   recoverCommittedVote,
   voteInFlight,
   type GroupOutcome,
   type RecoveryResult,
+  type UnsavedText,
   type VoteAnswer,
   type VoteClock,
   type VoteInFlight,
@@ -304,6 +306,7 @@ export {
   type VotePlanGroup,
   type VotePlanRequest,
   type VotePlanResult,
+  type VoteReceipt,
   type VoteSendError,
   type VoteSendGroup,
   type VoteSendResult,
@@ -315,6 +318,7 @@ export {
 export {
   prepareVote,
   submitVote,
+  unsavedText,
   type JustificationAttempt,
   type JustificationCheck,
   type VoteCheck,

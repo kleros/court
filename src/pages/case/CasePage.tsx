@@ -12,6 +12,7 @@ import {
   useFirstCourt,
   useLosingSide,
   useRoundCause,
+  useVoteState,
   type CaseFileView,
   type CaseRead,
   type CaseSnapshot,
@@ -31,6 +32,8 @@ import { Evidence, EvidenceSkeleton } from "./Evidence.tsx";
 import { MissingCase } from "./MissingCase.tsx";
 import { LESS_TIME, PeriodBand, PeriodBandSkeleton } from "./PeriodBand.tsx";
 import { rulingPill } from "./rulingPill.tsx";
+import { OwnVotes } from "./vote/OwnVotes.tsx";
+import { VoteCard } from "./vote/VoteCard.tsx";
 
 export interface CasePageProps extends RoutedProps {
   /** Reports a section that failed to draw, once; injected, so pages import no reporting code. */
@@ -54,6 +57,7 @@ function FoundCase(props: FoundCaseProps) {
   const { dispute } = snapshot;
   const subject = useSubject();
   const rounds = useCaseRounds(snapshot, read.isCurrent, "The dispute history could not load.");
+  const votes = useVoteState(snapshot, rounds.data, subject.account, "We could not read your votes in this case.");
   const lengths = useCasePeriods(snapshot, "The period times could not load.");
   const path = useCourtPath(subject, dispute.subcourtID, "The court's name could not load.");
   const labels = useCourtLabels(subject, path.data ?? []);
@@ -72,7 +76,7 @@ function FoundCase(props: FoundCaseProps) {
   const facts = caseDecision(ruling.data, cause.data, applied.data, answers);
   return (
     <>
-      <StaleNotice reads={[read, lengths, path, ...labels.map((label) => label.address), evidence, losing]} />
+      <StaleNotice reads={[read, lengths, path, ...labels.map((label) => label.address), evidence, losing, votes]} />
       <CaseHead {...head} figure={<ViewerFigure snapshot={snapshot} />} resolved={dispute.ruled}>
         <SectionBoundary failure="The periods of this case could not be shown." onError={onError}>
           <PeriodBand snapshot={snapshot} rounds={rounds} lengths={lengths} path={path} losing={losing} />
@@ -101,6 +105,19 @@ function FoundCase(props: FoundCaseProps) {
           onError={onError}
         />
       </SectionBoundary>
+      {dispute.period !== Period.execution && (
+        <SectionBoundary failure="The voting section of this case could not be shown." onError={onError}>
+          <VoteCard
+            snapshot={snapshot}
+            rounds={rounds.data}
+            votes={votes}
+            file={answersFile}
+            shown={shown}
+            answers={answers}
+            onNumbersChange={setNumbers}
+          />
+        </SectionBoundary>
+      )}
       {dispute.period === Period.execution && (
         <SectionBoundary failure="The decision of this case could not be shown." onError={onError}>
           <DecisionCard
@@ -113,6 +130,11 @@ function FoundCase(props: FoundCaseProps) {
             shown={shown}
             answers={answers}
             onNumbersChange={setNumbers}
+            ownVotes={
+              <SectionBoundary failure="Your votes in this case could not be shown." onError={onError}>
+                <OwnVotes votes={votes} file={answersFile} answers={answers} />
+              </SectionBoundary>
+            }
           />
         </SectionBoundary>
       )}
