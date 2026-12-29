@@ -1,5 +1,11 @@
 import Web3 from "web3";
-import { fetchRealityQuestion, findLogs, isRangeLimitError, LOOKUP_LIMITS } from "./reality-question";
+import {
+  fetchRealityQuestion,
+  findLogs,
+  getNativeRealityQuestionUrl,
+  isRangeLimitError,
+  LOOKUP_LIMITS,
+} from "./reality-question";
 
 jest.mock("../bootstrap/web3", () => ({ getReadOnlyRpcUrl: (chainId) => `https://rpc.test/${chainId}` }));
 
@@ -37,6 +43,7 @@ jest.mock("./reality-proxies", () => ({
       proxyDeployBlock: 1000,
       realityDeployBlock: 100,
       hasArbitrationCreatedBlock: true,
+      useNativeDisplay: true,
     },
   },
 }));
@@ -211,6 +218,29 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+describe("getNativeRealityQuestionUrl", () => {
+  const realityQuestion = { questionId: Q_NEW_CROSS, title: "Will it rain?", status: "verified", divergent: false };
+  const meta = { question: "Will it rain?", realityQuestion };
+
+  it("uses the registered home chain and Reality.eth address for opted-in proxies", () => {
+    expect(getNativeRealityQuestionUrl(1, CROSS_WITH_BLOCK, meta)).toBe(
+      `https://reality.eth.limo/#!/network/100/question/${REALITY_100}-${Q_NEW_CROSS}`
+    );
+    expect(getNativeRealityQuestionUrl(1, CROSS, meta)).toBeNull();
+  });
+
+  it.each([
+    { status: "unverified" },
+    { divergent: true },
+    { questionId: undefined },
+    { title: undefined },
+    { title: "Another question" },
+  ])("keeps the existing display for %o", (changes) => {
+    const data = { ...meta, realityQuestion: { ...realityQuestion, ...changes } };
+    expect(getNativeRealityQuestionUrl(1, CROSS_WITH_BLOCK, data)).toBeNull();
+  });
+});
 
 describe("fetchRealityQuestion", () => {
   it("returns null for arbitrables that are not known Reality.eth proxies", async () => {
