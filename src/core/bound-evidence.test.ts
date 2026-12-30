@@ -471,6 +471,21 @@ describe("loadBoundEvidence (rule 7)", () => {
     expect(again).toMatchObject({ status: "bound", possiblyIncomplete: true });
   });
 
+  it("counts the logs the binding read ignored", async () => {
+    const { config, session } = world({
+      chain: { extra: ({ topics }) => (topics?.[0] === topic0.Dispute ? [null] : []) },
+    });
+    const read = (again: boolean) => readBoundEvidence(config, session, 1, 7n, dispute(), { again });
+    expect([(await read(false)).ignoredLogs, (await read(true)).ignoredLogs]).toEqual([1, 1]);
+  });
+
+  it.each([null, "undefined"])("a log whose URI is not held takes no row without a readable one (%s)", async (URI) => {
+    const logs = [...binding(), evidence(`/ipfs/${"a".repeat(9_000)}`, ALICE, 300)];
+    const { config, session } = world({ logs, rows: [{ URI, sender: ALICE, creationTime: "5" }] });
+    const { entries } = await readBoundEvidence(config, session, 1, 7n, dispute());
+    expect(entries).toMatchObject([{ uri: undefined, hasSubgraphRow: false }]);
+  });
+
   it("a MetaEvidence log whose data fails the check: binding unverifiable (invalid-log), the subgraph list", async () => {
     const [meta, disputeLogOnly] = binding() as [RawLog, RawLog];
     const bad = { ...meta, logIndex: "0x5", data: `${meta.data}${"00".repeat(32)}` };

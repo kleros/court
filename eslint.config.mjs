@@ -268,6 +268,18 @@ const RESTRICTIONS = {
       },
     ],
   },
+  // A period is passed and a ruling executed only in src/data, for the same reasons.
+  periodSends: {
+    patterns: [
+      {
+        regex: String.raw`(?:^|/)core/index(?:\.ts)?$`,
+        importNames: ["planPeriodAction", "sendPeriodAction"],
+        caseSensitive: true,
+        message:
+          "Only src/data passes a period or executes a ruling: press through its usePeriodSend and disable the button with its useSendLock.",
+      },
+    ],
+  },
   // A vote is sent only in src/data, for the same reasons; the one session there holds the lock of every press.
   voteSends: {
     patterns: [
@@ -474,11 +486,11 @@ const SCOPES = [
   { files: SHIPPED, lifts: [] },
   {
     files: ["src/core/**"],
-    lifts: ["coreBarrel", "addressLiteral", "stakeSends", "voteSends"],
+    lifts: ["coreBarrel", "addressLiteral", "stakeSends", "periodSends", "voteSends"],
     adds: [CORE_LIBRARIES],
   },
   ...directoryScopes("wallet", ["reown", "walletIndex"], walletRow),
-  ...directoryScopes("data", ["dataIndex", "stakeSends", "voteSends"], dataRow),
+  ...directoryScopes("data", ["dataIndex", "stakeSends", "periodSends", "voteSends"], dataRow),
   ...directoryScopes("runner", ["runnerIndex"], runnerRow),
   ...directoryScopes("routing", ["routingIndex", "reactRouter"], routingRow),
   ...directoryScopes("shell", ["reactRouter"], shellRow),

@@ -2,6 +2,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { stakeInFlight, type CourtChainId } from "../../core/index.ts";
 import { useServices } from "../ServicesProvider.tsx";
 import { subscribeSends } from "./outcomes.ts";
+import { subscribePeriods } from "./periodOutcomes.ts";
 import { isVoteRunning, subscribeVotes } from "./voteOutcomes.ts";
 
 /** The notice while a wallet request for the chain and account is open: the juror answers it in the wallet. */
@@ -46,13 +47,23 @@ function useLock(
   return state === "open" ? { disabled: true, notice: OPEN_REQUEST_NOTICE } : { disabled: state === "busy" };
 }
 
+/** Hears each stake, token, period and ruling send start and end. */
+function subscribeStakeLock(listener: () => void): () => void {
+  const stopStakes = subscribeSends(listener);
+  const stopPeriods = subscribePeriods(listener);
+  return () => {
+    stopStakes();
+    stopPeriods();
+  };
+}
+
 /**
- * The lock of the stake family's send controls: every one of the chain and account, by core's lock, which is kept until
- * the send's result. The sends' entries change when a send starts and when it ends.
+ * The lock of the stake, token, period and ruling send controls: every one of the chain and account, by core's lock,
+ * which is kept until the send's result.
  */
 export function useSendLock(chainId: number, account: string | undefined): SendLock {
   const { stake } = useServices();
-  return useLock(chainId, account, subscribeSends, (sender) => stakeInFlight(stake, chainId, sender) !== undefined);
+  return useLock(chainId, account, subscribeStakeLock, (sender) => stakeInFlight(stake, chainId, sender) !== undefined);
 }
 
 /** The lock of the controls that vote in one case. While a vote runs, its own line stands before the notice. */

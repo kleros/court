@@ -1,15 +1,19 @@
 import { createContext, useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { stakeTokenId } from "../core/index.ts";
 import {
+  periodLabel,
+  periodResultWords,
   stakeLabel,
   stakeResultWords,
   useAtlasToasts,
+  usePeriodToasts,
   useSendToasts,
   useVoteToasts,
   voteLabel,
   voteResultWords,
   voteToastText,
   type AtlasPressLine,
+  type PeriodResultEntry,
   type SendEntry,
   type StakeTone,
   type VoteEntry,
@@ -46,7 +50,7 @@ export function ToastHost({ children }: { readonly children?: ReactNode }) {
   const toasts = useSyncExternalStore(store.subscribe, store.list);
   const show = useCallback(
     (
-      { id, chainId, hash }: SendEntry | VoteEntry,
+      { id, chainId, hash }: SendEntry | VoteEntry | PeriodResultEntry,
       tone: StakeTone,
       title: string,
       message: string,
@@ -90,7 +94,16 @@ export function ToastHost({ children }: { readonly children?: ReactNode }) {
     },
     [store],
   );
+  const showPeriod = useCallback(
+    (entry: PeriodResultEntry) => {
+      const { tone, title, msg, transaction } = periodResultWords(entry, entry.result.code, shortenAddress);
+      const text = msg === undefined ? title : `${title} ${msg}`;
+      show(entry, tone, periodLabel(entry, shortenAddress), text, transaction);
+    },
+    [show],
+  );
   useSendToasts(showStake);
+  usePeriodToasts(showPeriod, store.dismiss);
   useVoteToasts(showVote, rewordVote, store.dismiss);
   return (
     <ToastContext.Provider value={store}>

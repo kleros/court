@@ -4,6 +4,7 @@ import { chainName, explorerTransactionUrl, type VoteState } from "../core/index
 import { JUROR, OTHER } from "../core/testing/staking-fixture.ts";
 import { deliverAtlas, startAtlasPress } from "../data/sends/atlasOutcomes.ts";
 import { deliver, startSend } from "../data/sends/outcomes.ts";
+import { deliverPeriod, reportPeriod, startPeriod, usePeriodOutcomes } from "../data/sends/periodOutcomes.ts";
 import {
   deliverVote,
   forgetUnsavedTexts,
@@ -13,6 +14,7 @@ import {
   useVoteOutcomes,
 } from "../data/sends/voteOutcomes.ts";
 import type { Services } from "../data/services.ts";
+import { A } from "../test/case/caseWorld.ts";
 import { fillClasses, stockRender } from "../test/ui/libraryLook.tsx";
 import { setHidden } from "../test/viewport.ts";
 import { ToastHost, useAtlasResultToasts } from "./ToastHost.tsx";
@@ -302,6 +304,61 @@ describe("ToastHost's vote toasts", () => {
       deliverVote(vote(), code, { account: JUROR });
     });
     expect(regions()).toEqual([`${label}${words}`, ""]);
+  });
+});
+
+describe("ToastHost's toasts of Pass Period and Execute Ruling", () => {
+  /** A press whose case is not on screen, so its results are toasts. */
+  const pass = (disputeId = 7n) => {
+    const id = startPeriod({ chainId: 100, account: JUROR, disputeId });
+    reportPeriod(id, { progress: "confirming", hash: HASH });
+    return id;
+  };
+  const label = `Case #7 on ${chainName(100)}`;
+  const regions = () => ["status", "alert"].map((role) => screen.getByRole(role).textContent);
+
+  it("says under its case and chain what came of a press after the visitor left, with its transaction", () => {
+    render(<ToastHost />);
+    act(() => {
+      // The same account in other letter case.
+      deliverPeriod(pass(), "advanced", A);
+    });
+    expect(regions()).toEqual([expect.stringMatching(new RegExp(`^${label}Period passed\\.`)), ""]);
+    expect(screen.getByRole("link").getAttribute("href")).toBe(explorerTransactionUrl(100, HASH));
+  });
+
+  it("replaces a press's toast with its later result, and names its account when the wallet showed another one", () => {
+    render(<ToastHost />);
+    const id = pass();
+    act(() => {
+      deliverPeriod(id, "timeout-request", JUROR);
+    });
+    expect(regions()).toEqual([
+      `${label}Your wallet has not answered for 5 minutes. If you accept the request there, the transaction is still sent.`,
+      "",
+    ]);
+    expect(screen.queryByRole("link")).toBeNull();
+    act(() => {
+      deliverPeriod(id, "reverted", OTHER);
+    });
+    expect(regions()[0]).toBe("");
+    expect(regions()[1]).toContain(`${label}, account 0x0000…11ceThe transaction failed. It did not change this case.`);
+  });
+
+  it("takes back what it said of a press once the case shows a later result, which gets no toast", () => {
+    render(<ToastHost />);
+    const [id, other] = [pass(), pass(8n)];
+    act(() => {
+      deliverPeriod(id, "pending", JUROR);
+      deliverPeriod(other, "not-checked", JUROR);
+    });
+    const case7 = renderHook(() => usePeriodOutcomes(100, JUROR, 7n));
+    expect(regions()[0]).toContain(label);
+    act(() => {
+      deliverPeriod(id, "advanced", JUROR);
+    });
+    expect(case7.result.current.results.map(({ result }) => result.code)).toEqual(["advanced"]);
+    expect(regions()).toEqual(["", expect.stringContaining("Case #8")]);
   });
 });
 

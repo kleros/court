@@ -15,7 +15,7 @@ import {
 } from "../../ui/index.ts";
 import { useConnect } from "../../wallet/index.ts";
 
-interface CaseHeadProps {
+export interface CaseHeadProps {
   readonly chainLabel: string;
   readonly caseId: bigint;
   /** The chain the page left for the wallet's, when it did: the same number is another case there. */
@@ -23,11 +23,24 @@ interface CaseHeadProps {
   /** The viewer's figure, after the case's number. */
   readonly figure?: ReactNode;
   readonly resolved?: boolean;
+  /** What a visitor can do in the case, at the head's right; the badge of a resolved case stands there instead. */
+  readonly actions?: ReactNode;
+  /** Lines under the title, over the periods. */
+  readonly below?: ReactNode;
   /** The head's lower part: the periods, or what stands for them. */
   readonly children: ReactNode;
 }
 
-export function CaseHead({ chainLabel, caseId, followedFromLabel, figure, resolved = false, children }: CaseHeadProps) {
+export function CaseHead({
+  chainLabel,
+  caseId,
+  followedFromLabel,
+  figure,
+  resolved = false,
+  actions,
+  below,
+  children,
+}: CaseHeadProps) {
   const id = caseId.toString();
   return (
     <PageHead
@@ -40,8 +53,11 @@ export function CaseHead({ chainLabel, caseId, followedFromLabel, figure, resolv
               <StrokeIcon name="check" className="text-klerosUIComponentsSecondaryPurple size-3" /> Resolved
             </span>
           </StatusBadge>
-        ) : undefined
+        ) : (
+          actions
+        )
       }
+      below={below}
       lower={children}
     >
       {followedFromLabel !== undefined && (

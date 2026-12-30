@@ -2,7 +2,7 @@ import { cn } from "@kleros/ui-components-library/kit";
 import type { Root } from "hast";
 import { Component, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from "react";
 import { sharedFormatQueue } from "./formatQueue.ts";
-import { prepareTree, renderTree } from "./markdownRender.tsx";
+import { keepLineBreaks, prepareTree, renderTree } from "./markdownRender.tsx";
 import { PlainText } from "./PlainText.tsx";
 import { TextLinksContext, type TextLinks } from "./TextLink.tsx";
 
@@ -22,7 +22,10 @@ export const MAX_FORMAT_LENGTH = 2 * 1024 * 1024;
 export interface SafeMarkdownProps {
   /** Creator text (a court policy's description, summary or required skills), as Markdown. */
   readonly text: string;
-  /** Each picture is its link alone: nothing of it is drawn or asked for. */
+  /**
+   * The form for a text whose writer may use no Markdown (evidence): each picture is its link alone, nothing of it is
+   * drawn or asked for, and each line break in the text shows as one, as in the plain text.
+   */
   readonly picturesAsLinks?: boolean;
   /** Shows a path of the app in the same tab, through the router: a link to the court's own origin. */
   readonly onNavigate: (to: string) => void;
@@ -79,13 +82,14 @@ function Formatted({
   const current: Formatting = formatting.text === text ? formatting : { text };
   const { tree } = current;
   // Prepared and drawn while rendering, so a tree that fails either step is caught by the boundary and shows plain.
-  const drawn = useMemo(
-    () => (tree === undefined ? undefined : renderTree(prepareTree(tree, window.location.href), picturesAsLinks)),
-    [tree, picturesAsLinks],
-  );
+  const drawn = useMemo(() => {
+    if (tree === undefined) return undefined;
+    const prepared = prepareTree(tree, window.location.href);
+    return renderTree(picturesAsLinks ? keepLineBreaks(prepared) : prepared, picturesAsLinks);
+  }, [tree, picturesAsLinks]);
   if (tooLong || current.plain === true) return <PlainText text={text} className={className} />;
   if (drawn === undefined) return <div aria-busy="true" className={className} />;
-  return <div className={cn(FORMATTED_CLASS, className)}>{drawn}</div>;
+  return <div className={cn(FORMATTED_CLASS, picturesAsLinks && "whitespace-pre-line", className)}>{drawn}</div>;
 }
 
 interface BoundaryProps {
@@ -127,9 +131,10 @@ class FormatBoundary extends Component<BoundaryProps, BoundaryState> {
  * Creator text, formatted as Markdown (CommonMark) off the page's main thread, in full: raw HTML shows as text; links
  * follow TextLink's rules (the app's own paths in the app, links that leave through `LeavingLink`, other schemes as
  * text); pictures follow Picture's (none is drawn before its bytes pass the check), or, with `picturesAsLinks`,
- * LinkedPicture's (none is drawn). The text shows plain while it waits for the worker longer than PLAIN_AFTER_MS, when
- * it is longer than MAX_FORMAT_LENGTH, when formatting fails, and after a crash while drawing; plain text keeps every
- * word and each absolute address a link by the same rules.
+ * LinkedPicture's (none is drawn), and each line break in the text shows as one (keepLineBreaks). The text shows plain
+ * while it waits for the worker longer than PLAIN_AFTER_MS, when it is longer than MAX_FORMAT_LENGTH, when formatting
+ * fails, and after a crash while drawing; plain text keeps every word and each absolute address a link by the same
+ * rules.
  */
 export function SafeMarkdown({
   text,

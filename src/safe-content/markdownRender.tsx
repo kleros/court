@@ -1,5 +1,5 @@
 import { cn } from "@kleros/ui-components-library/kit";
-import type { Element, Root } from "hast";
+import type { Element, Root, RootContent } from "hast";
 import { toJsxRuntime, type Components, type ExtraProps } from "hast-util-to-jsx-runtime";
 import { urlAttributes } from "html-url-attributes";
 import type { ComponentProps, JSX, ReactNode } from "react";
@@ -83,6 +83,38 @@ export function prepareTree(tree: Root, pageUrl: string): Root {
     return node.tagName === PLAIN_RUN ? SKIP : undefined;
   });
   return tree;
+}
+
+/** The elements that stand on rows of their own. */
+const BLOCK_TAG = /^(?:blockquote|h[1-6]|hr|li|ol|p|pre|ul)$/;
+
+const isBlock = (node: Root | RootContent) => node.type === "element" && BLOCK_TAG.test(node.tagName);
+
+/** Whether a node ends its row: a hard break, or an unformatted run that holds the source of one. */
+const endsRow = (node: RootContent | undefined) =>
+  node?.type === "element" &&
+  (node.tagName === "br" ||
+    (node.tagName === PLAIN_RUN && node.children.some((child) => child.type === "text" && child.value.endsWith("\n"))));
+
+/**
+ * A copy of prepareTree's tree with only the line breaks its writer made, each a "\n" outside code, for a text drawn
+ * with `whitespace-pre-line`. The formatter (mdast-util-to-hast 13.2.1) adds text nodes "\n" of its own in two places:
+ * after each hard break, and before, between and after what a root, quote, list or list item holds. Those go, except
+ * between two nodes drawn in one row (raw HTML and what is beside it, unformatted runs), where the writer has a line
+ * break too. The tree given stays as it is, because React may draw a text twice: with the formatter's "\n" gone, a
+ * `&#10;` that the writer put after a hard break would be taken for it.
+ */
+export function keepLineBreaks<T extends Root | RootContent>(node: T): T {
+  if (node.type === "text") return { ...node, value: node.value.replace(/\r\n?/g, "\n") };
+  if (node.type !== "root" && node.type !== "element") return node;
+  if (node.type === "element" && (node.tagName === "code" || node.tagName === PLAIN_RUN)) return node;
+  const nodes: RootContent[] = node.children;
+  const kept = nodes.filter((child, index) => {
+    if (child.type !== "text" || child.value !== "\n") return true;
+    const before = nodes[index - 1];
+    return !endsRow(before) && !isBlock(before ?? node) && !isBlock(nodes[index + 1] ?? node);
+  });
+  return { ...node, children: kept.map((child) => keepLineBreaks(child)) };
 }
 
 type Props<Tag extends keyof JSX.IntrinsicElements> = ComponentProps<Tag>;

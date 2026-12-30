@@ -6,6 +6,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Root } from "hast";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   APP_LINKS,
@@ -476,6 +477,125 @@ describe("SafeMarkdown plain text", () => {
     view.rerender(<SafeMarkdown text="*new*" onNavigate={onNavigate} LeavingLink={LeavingLink} onError={onError} />);
     await waitFor(() => expect(view.container.querySelector("em")?.textContent).toBe("new"));
     expect(view.container.textContent).not.toContain("old");
+  });
+});
+
+describe("SafeMarkdown line breaks in the form with its pictures as links", () => {
+  /** What is drawn of `text`: its element, and its markup without the classes. */
+  async function evidence(text: string, wrapper?: typeof StrictMode) {
+    const { container } = render(
+      <SafeMarkdown text={text} picturesAsLinks onNavigate={onNavigate} LeavingLink={LeavingLink} onError={onError} />,
+      { wrapper },
+    );
+    await waitFor(() => expect(container.querySelector("[aria-busy]")).toBeNull());
+    const drawn = container.firstElementChild as HTMLElement;
+    expect(drawn.className.split(" ")).toContain("whitespace-pre-line");
+    return { drawn, markup: drawn.innerHTML.replaceAll(/ class="[^"]*"/g, "") };
+  }
+  const link = (href: string, words = href) => `<span data-leaving="${href}">${words}</span>`;
+  const [A, B] = ["https://site.invalid/a", "https://site.invalid/b"];
+
+  // Every "\n" of the markup is a break on the page (whitespace-pre-line), so none may stand beside a block or a <br>.
+  it.each([
+    ["a paragraph", "one\ntwo\nthree", "<p>one\ntwo\nthree</p>"],
+    ["a tight list item", "- one\n  two\n- three", "<ul><li>one\ntwo</li><li>three</li></ul>"],
+    ["a loose list item", "- one\n  two\n\n- three", "<ul><li><p>one\ntwo</p></li><li><p>three</p></li></ul>"],
+    [
+      "a list item with a list in it",
+      "- one\n  two\n  - three\n  - four\n- five",
+      "<ul><li>one\ntwo<ul><li>three</li><li>four</li></ul></li><li>five</li></ul>",
+    ],
+    ["emphasised lines", "*one*\n**two**", "<p><em>one</em>\n<strong>two</strong></p>"],
+    ["emphasised lines of a tight list item", "- *one*\n  *two*", "<ul><li><em>one</em>\n<em>two</em></li></ul>"],
+    ["a quote", "> one\n> two", "<blockquote><p>one\ntwo</p></blockquote>"],
+    ["a heading", "one\ntwo\n===\nthree", "<h3>one\ntwo</h3><p>three</p>"],
+    ["a link's words", `[one\ntwo](${A})`, `<p>${link(A, "one\ntwo")}</p>`],
+    ["a link's words that start on a new line", `[\n*one*](${A})`, `<p>${link(A, "\n<em>one</em>")}</p>`],
+    [
+      "a hard break and a Windows line end in a link's words",
+      `[one\\\ntwo\r\nthree](${A})`,
+      `<p>${link(A, "one<br>two\nthree")}</p>`,
+    ],
+    ["bare addresses", `see ${A}\n${B} now`, `<p>see ${link(A)}\n${link(B)} now</p>`],
+    [
+      "Windows line ends",
+      "one\r\ntwo\r\n*three*\r\n*four*\r\n\r\nfive",
+      "<p>one\ntwo\n<em>three</em>\n<em>four</em></p><p>five</p>",
+    ],
+    ["lone carriage returns", "one\rtwo\r\rthree", "<p>one\ntwo</p><p>three</p>"],
+    ["a hard break of two spaces", "one  \ntwo", "<p>one<br>two</p>"],
+    ["a hard break of a backslash in a list item", "- one\\\n  two", "<ul><li>one<br>two</li></ul>"],
+    ["a code block", "```\none\r\n\n two\n```\nthree", "<pre><code>one\r\n\n two\n</code></pre><p>three</p>"],
+    ["inline code after a line break", "x\n`  y\nz `", "<p>x\n<code> y z</code></p>"],
+    ["empty lines", "one\n\ntwo\n\n\n\nthree", "<p>one</p><p>two</p><p>three</p>"],
+    ["a thematic break", "one\n\n---\ntwo", "<p>one</p><hr><p>two</p>"],
+    ["raw HTML", "<div>\r\none\n</div>\n\ntwo <b\nc>", "&lt;div&gt;\none\n&lt;/div&gt;<p>two &lt;b\nc&gt;</p>"],
+    ["raw HTML on one line", "<div>one</div>", "&lt;div&gt;one&lt;/div&gt;"],
+    ["raw HTML under raw HTML", "<!-- one -->\n<!-- two -->", "&lt;!-- one --&gt;\n&lt;!-- two --&gt;"],
+    [
+      "raw HTML beside blocks",
+      "<!-- a -->\n# one\n<!-- b -->\n***\n<!-- c -->\n1. two\n\n<!-- d -->\n```\nthree\n```\n<!-- e -->\nfour",
+      "&lt;!-- a --&gt;<h3>one</h3>&lt;!-- b --&gt;<hr>&lt;!-- c --&gt;<ol><li>two</li></ol>&lt;!-- d --&gt;<pre><code>three\n</code></pre>&lt;!-- e --&gt;<p>four</p>",
+    ],
+    [
+      "raw HTML in tight list items",
+      "- one\n  <div>two</div>\n- <!-- three -->\n  four\n  - five",
+      "<ul><li>one\n&lt;div&gt;two&lt;/div&gt;</li><li>&lt;!-- three --&gt;\nfour<ul><li>five</li></ul></li></ul>",
+    ],
+  ])("draws the line breaks of %s, and no other", async (_name, text, markup) => {
+    expect((await evidence(text)).markup).toBe(markup);
+  });
+
+  it.each(["*one*\r\n*two*\\\nthree\n- four\n  <b>\n  - five", "one  \n&#10;*two*"])(
+    "draws %j the same when React draws it twice",
+    async (text) => {
+      expect((await evidence(text, StrictMode)).markup).toBe((await evidence(text)).markup);
+    },
+  );
+
+  it("leaves the form that draws its pictures as CommonMark has it", async () => {
+    const { container } = await formatted("one\n*two*\n- three  \n  four\n  - five");
+    const drawn = container.firstElementChild as HTMLElement;
+    expect(drawn.className).not.toContain("whitespace");
+    expect(drawn.innerHTML.replaceAll(/ class="[^"]*"/g, "")).toBe(
+      "<p>one\n<em>two</em></p>\n<ul>\n<li>three<br>\nfour\n<ul>\n<li>five</li>\n</ul>\n</li>\n</ul>",
+    );
+  });
+
+  describe("at the nesting bound", () => {
+    /** The words of `lines`, each in `depth` quotes, as drawn: the innermost quote's nodes. */
+    async function quoted(depth: number, lines: readonly string[]) {
+      const { drawn } = await evidence(lines.map((line) => "> ".repeat(depth) + line).join("\n"));
+      const innermost = [...drawn.querySelectorAll("blockquote")].at(-1);
+      return { drawn, nodes: [...(innermost?.childNodes ?? [])].map((node) => node.textContent) };
+    }
+
+    it("breaks between the blocks left unformatted, whose text stays as it is", async () => {
+      const { drawn, nodes } = await quoted(MAX_NESTING, ["one", "", "two"]);
+      expect(nodes).toEqual(["one", "\n", "two"]);
+      expect(drawn.querySelectorAll("span.whitespace-pre-wrap")).toHaveLength(2);
+      const past = await quoted(MAX_NESTING + 1, ["*one*\r", "two"]);
+      const source = `> *one*\r\n${"> ".repeat(MAX_NESTING + 1)}two`;
+      expect(past.nodes).toEqual([source]);
+    });
+
+    it("gives a hard break one break", async () => {
+      const { drawn } = await quoted(MAX_NESTING - 1, ["one  ", "two\\", "three"]);
+      expect(drawn.textContent.split("\n")).toHaveLength(3);
+    });
+
+    it("keeps raw HTML as words: one break, and its address no link", async () => {
+      const { drawn } = await quoted(MAX_NESTING, [`<div>${A}`, "</div>"]);
+      expect(drawn.textContent).toMatch(/^<div>[^\n]*\n[^\n]*<\/div>$/);
+      expect(leaving).toEqual([]);
+    });
+  });
+
+  it("draws a text of many short lines as one run of words", async () => {
+    const text = "ab\n".repeat(21_000).trimEnd();
+    const { drawn } = await evidence(text);
+    expect(drawn.childNodes).toHaveLength(1);
+    expect([...(drawn.firstChild?.childNodes ?? [])].map((node) => node.nodeValue)).toEqual([text]);
   });
 });
 

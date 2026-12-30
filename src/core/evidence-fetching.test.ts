@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { getEventListeners } from "node:events";
 import { getAddress } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lazyBody } from "../test/gateway-double.ts";
@@ -284,6 +285,14 @@ describe("evidence fetching: a page load's signal", () => {
     expect(await reload).toBe(item);
     expect(http.aborted).toBe(1);
     expect(http.open).toBe(0);
+  });
+
+  it("page loads that ended leave no listener on a signal they share", async () => {
+    const { load } = world([evidence(fileUri(1), 300)], () => undefined);
+    const { signal } = new AbortController();
+    for (let n = 0; n < 3; n++) await load({ signal });
+    // The last load's own, which stops the reloads of its items.
+    expect(getEventListeners(signal, "abort")).toHaveLength(1);
   });
 });
 

@@ -1304,7 +1304,7 @@ describe("the losing side's time", () => {
     expect(page.shown.losing?.data).toEqual({ status: "known", endsAt: 0 });
     expect(asked.count).toBe(1);
     // The chain's clock falls behind the device's.
-    w.node.latest = () => ({ number: FIRST + 10_000n, timestamp: Math.floor(Date.now() / 1000) - 300 });
+    w.node.latest = () => ({ number: FIRST + 10_000n, timestamp: Math.floor(Date.now() / 1000) - 600 });
     await pass(2 * MINUTE);
     expect(page.shown.losing?.data).toEqual({ status: "known", endsAt: 0 });
     expect(asked.count).toBe(3);

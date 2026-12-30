@@ -1,12 +1,12 @@
 import { flush, getIsolationScope } from "@sentry/browser";
-import { fireEvent, screen } from "@testing-library/react";
-import { beforeAll, expect, it, vi } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { DERIVED_KEY_MESSAGE, type CaseFileLoad } from "../../../core/index.ts";
 import { justificationOracle } from "../../../core/testing/justification-oracle.ts";
 import { initSentry, reportRenderError } from "../../../shell/sentry.ts";
 import { A, MINUTE, OPENED, pass } from "../../../test/case/caseWorld.ts";
 import { serve } from "../../../test/case/openCase.tsx";
-import { check, openVote, press, said, vote, withFile } from "../../../test/case/voteCard.tsx";
+import { check, confirm, openVote, pressIn, said, withFile } from "../../../test/case/voteCard.tsx";
 import { voteHash } from "../../../test/data/voteServices.tsx";
 import { sentEvents } from "../../../test/sentry/stubTransport.ts";
 import { namesOf } from "../../../test/ui/attributes.ts";
@@ -58,6 +58,13 @@ beforeAll(() => {
   vi.stubGlobal("fetch", ((...request) => network(...request)) as typeof fetch);
   initSentry();
   watched = fetch;
+});
+
+// A case that ran into its limit still runs, with the page and the clock of any after it, so those are skipped.
+let last: AbortSignal | undefined;
+beforeEach(({ signal, skip }) => {
+  skip(last?.aborted === true, "An earlier case ran into its limit.");
+  last = signal;
 });
 
 const LIST = { type: "single-select", titles: Array.from({ length: 214 }, (_, place) => `Spice ${place + 1}`) };
@@ -113,12 +120,19 @@ it.each<[vote: string, rulingOptions: object, answer: string | undefined, name: 
     if (typed !== undefined)
       fireEvent.change(screen.getByRole("textbox", { name: "Your answer" }), { target: { value: typed } });
     look();
-    press(name);
+    /** Presses the answer, looked for by its name in its own row: naming every button of the list takes a second. */
+    const pressAnswer = () => {
+      const row = [...document.querySelectorAll("button")].find(({ textContent }) => textContent.includes(name));
+      fireEvent.click(within(row?.parentElement ?? document.body).getByRole("button", { name }));
+    };
+    pressAnswer();
     await pass(0);
     look();
     expect(check()?.textContent).toMatch(words);
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await vote(name);
+    pressIn("Back");
+    pressAnswer();
+    await pass(0);
+    await confirm();
     await pass(MINUTE);
     expect([said().includes("Vote sent."), saves, transactions.length]).toEqual([true, 2, 1]);
     look();

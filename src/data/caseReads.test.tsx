@@ -725,6 +725,16 @@ describe("the period lengths and the current period's end", () => {
       expect(w.counts().blocks).toBe(blocks + 1);
     });
 
+  it("keep the end where it was when the node falls 3 minutes behind between two reads", async () => {
+    const w = world();
+    const page = await open(w);
+    const first = page.shown.case?.data?.blockNumber as bigint;
+    w.node.latest = living(3 * MINUTE);
+    await pass(5 * MINUTE);
+    expect(page.shown.case?.data?.blockNumber).toBeGreaterThan(first);
+    expect(page.shown.periods?.endsAt).toBe(PERIOD_END);
+  });
+
   it("measure the end from the block's arrival, however long the case takes to answer after it", async () => {
     const w = world();
     const held = deferred<undefined>();
@@ -806,12 +816,12 @@ describe("the period lengths and the current period's end", () => {
     expect(reads()).toEqual([blocks + 1, disputes + 1, subcourts + 1]);
   });
 
-  it("stay past the end when a newer block, slower to arrive than the last one, would give seconds back", async () => {
+  it("stay past the end when the node falls so far behind that a newer block would give time back", async () => {
     const w = world();
     const page = await open(w);
     await pass(PERIOD_END - Date.now() + 1_500);
     expect(page.shown.periods?.endsAt).toBeLessThan(Date.now());
-    w.node.latest = () => ({ number: FIRST + 1_000n, timestamp: PERIOD_END / 1000 - 8 });
+    w.node.latest = () => ({ number: FIRST + 1_000n, timestamp: PERIOD_END / 1000 - 400 });
     act(() => page.shown.case?.onRetry());
     await pass(0);
     expect(page.shown.case?.data).toMatchObject({ blockNumber: FIRST + 1_000n });

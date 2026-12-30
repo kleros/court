@@ -1,13 +1,9 @@
 // @vitest-environment node
-import { type Hex } from "viem";
-import { describe, expect, it } from "vitest";
-import {
-  periodActionInFlight,
-  planPeriodAction,
-  sendPeriodAction,
-  type PeriodPlan,
-  type PeriodPlanRequest,
-} from "./period-send.ts";
+import { http, type Hex } from "viem";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { takenAnswers } from "../test/data/takenAnswers.ts";
+import { Period } from "./dispute.ts";
+import { planPeriodAction, sendPeriodAction, type PeriodPlan, type PeriodPlanRequest } from "./period-send.ts";
 import { createStakeSession, locked, sendStake, stakeInFlight, type StakePlan } from "./staking-send.ts";
 import { sendConvert, type ConvertPlan } from "./token-send.ts";
 import {
@@ -17,12 +13,12 @@ import {
   subcourtAnswer,
   type DisputeSpec,
 } from "./testing/decision-fixture.ts";
-import { addresses, calldata, fixtureConfig, type Answer } from "./testing/rpc-fixture.ts";
+import { addresses, calldata, fixtureConfig, stringResult, word, words, type Answer } from "./testing/rpc-fixture.ts";
 import { fakeClock, recordingWallet, rejection } from "./testing/vote-fixture.ts";
 
-// Pass Period and Execute Ruling (P2): plan rules, the fresh read and re-check right before the wallet request, the
-// chain check, the receipt, the outcome at the receipt's block, and the one lock per chain and account shared with the
-// staking and token sends.
+// Pass Period and Execute Ruling (P2): plan rules, the fresh read, re-check and trial call right before the wallet
+// request, the chain check, the receipt, the outcome at the receipt's block, and the one lock per chain and account
+// shared with the staking and token sends.
 
 const ACCOUNT = "0x00000000000000000000000000000000000a11ce";
 const CHECKSUMMED = "0x00000000000000000000000000000000000A11cE";
@@ -58,11 +54,16 @@ function setup(spec: Partial<DisputeSpec> = {}) {
   const answers: Answer[] = [];
   const refresh = () => {
     answers.length = 0;
-    answers.push(...extra, disputesAnswer(dispute), subcourtAnswer(1, dispute.subcourtID, times.value));
+    answers.push(
+      ...extra,
+      disputesAnswer(dispute),
+      subcourtAnswer(1, dispute.subcourtID, times.value),
+      ...takenAnswers(1, dispute.disputeId),
+    );
   };
   refresh();
   const receipts = new Map<string, Receipt>();
-  const flags = { failReads: false, status: "0x1", unmined: false, effect: true, receiptStatus: undefined as unknown };
+  const flags = { status: "0x1", unmined: false, effect: true };
   const { config, calls } = fixtureConfig(answers, {
     handle: ({ method, params }) =>
       method === "eth_getTransactionReceipt" ? (receipts.get(String(params[0])) ?? null) : undefined,
@@ -105,10 +106,13 @@ function plan(t: Setup): PeriodPlan {
 const sends = (log: ReturnType<typeof recordingWallet>["log"]) => log.filter((entry) => entry.method !== "getChainId");
 const disputeCalls = (t: Setup) =>
   t.calls.filter((call) => call.data === calldata("disputes(uint256)", t.dispute.disputeId));
+/** The requests that try the transaction itself on the chain. */
+const trials = (t: Pick<Setup, "calls">) =>
+  t.calls.filter(({ data }) => data === passPeriodData(1685n) || data === executeRulingData(1685n));
 const subcourtCalls = (t: Setup) =>
   t.calls.filter((call) => call.data === calldata("getSubcourt(uint96)", t.dispute.subcourtID));
 
-describe("planPeriodAction: the header's button rule", () => {
+describe("planPeriodAction: the send due by the period, the ruled flag and the time", () => {
   const request = (dispute: Partial<PeriodPlanRequest["dispute"]>, nowS: bigint): PeriodPlanRequest => ({
     chainId: 1,
     account: ACCOUNT,
@@ -203,10 +207,10 @@ describe("sendPeriodAction: Pass Period", () => {
       { method: "getChainId" },
       { method: "sendTransaction", account: CHECKSUMMED, chainId: 1, to: KL, data: passPeriodData(1685n) },
     ]);
-    // Fresh read at the latest block, then the court's period lengths, then the outcome at block 0x101, then latest.
+    // Before the send at the latest block, then at the receipt's block, then at the latest one again.
     expect(disputeCalls(t).map((call) => call.block)).toEqual(["latest", "0x101", "latest"]);
     expect(subcourtCalls(t)).toHaveLength(1);
-    expect(periodActionInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
+    expect(stakeInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
   });
 
   it("is unknown, with the receipt, when the receipt has status 1 but the period at its block is not later", async () => {
@@ -281,8 +285,8 @@ describe("sendPeriodAction: Pass Period", () => {
   it("is unknown with the receipt when the dispute cannot be read at the receipt's block", async () => {
     const t = setup();
     const planned = plan(t);
-    // The fresh read answers; once the wallet has answered, every read fails.
-    const answers = [disputesAnswer(t.dispute), subcourtAnswer(1, 23n, TIMES)];
+    // Once the wallet has answered, the chain gives the receipt and nothing else.
+    const answers = [disputesAnswer(t.dispute), subcourtAnswer(1, 23n, TIMES), ...takenAnswers(1, 1685n)];
     const { config } = fixtureConfig(answers, {
       handle: ({ method }) =>
         method === "eth_getTransactionReceipt" ? { status: "0x1", blockNumber: "0x101", logs: [] } : undefined,
@@ -360,7 +364,7 @@ describe("sendPeriodAction: nothing is sent", () => {
         error: "state-changed",
         state: { ok: true },
       });
-      expect(log).toEqual([]);
+      expect([log, trials(t)]).toEqual([[], []]);
     }
     const e = setup({ period: 4 });
     const planned = plan(e);
@@ -372,7 +376,7 @@ describe("sendPeriodAction: nothing is sent", () => {
       error: "state-changed",
       state: { ok: true, dispute: { ruled: true } },
     });
-    expect(log).toEqual([]);
+    expect([log, trials(e)]).toEqual([[], []]);
   });
   it("when the court's appeal period got longer since the plan (not-due)", async () => {
     const t = setup();
@@ -385,14 +389,14 @@ describe("sendPeriodAction: nothing is sent", () => {
       error: "not-due",
       state: { ok: true },
     });
-    expect(log).toEqual([]);
+    expect([log, trials(t)]).toEqual([[], []]);
   });
   it("when the fresh read of the dispute or of its court fails (read-failed)", async () => {
     const t = setup();
     const planned = plan(t);
-    const { config } = fixtureConfig([]);
+    const noDispute = fixtureConfig([]);
     const { wallet, log } = recordingWallet(ACCOUNT, { chainId: async () => 1, send: t.send });
-    expect(await sendPeriodAction(t.session, config, wallet, planned)).toEqual({
+    expect(await sendPeriodAction(t.session, noDispute.config, wallet, planned)).toEqual({
       ok: false,
       error: "read-failed",
       state: { ok: false },
@@ -403,7 +407,7 @@ describe("sendPeriodAction: nothing is sent", () => {
       error: "read-failed",
       state: { ok: true },
     });
-    expect(log).toEqual([]);
+    expect([log, trials(noDispute), trials(noCourt)]).toEqual([[], [], []]);
   });
   it("when the wallet is on another chain or its chain cannot be read", async () => {
     const t = setup();
@@ -449,6 +453,169 @@ describe("sendPeriodAction: nothing is sent", () => {
   });
 });
 
+describe("sendPeriodAction: the trial call", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const disputes = [{ to: KL, data: calldata("disputes(uint256)", 1685n) }, "latest"];
+  const subcourt = [{ to: KL, data: calldata("getSubcourt(uint96)", 23n) }, "latest"];
+  /** What each action checks before its trial, and what a refusal of it is called. */
+  const ACTIONS = [
+    {
+      name: "Pass Period",
+      start: {},
+      data: passPeriodData(1685n),
+      checks: [disputes, subcourt],
+      refused: "pass-refused",
+    },
+    {
+      name: "Execute Ruling",
+      start: { period: 4 },
+      data: executeRulingData(1685n),
+      checks: [disputes],
+      refused: "ruling-refused",
+    },
+  ] as const;
+  type Action = (typeof ACTIONS)[number];
+  const trialOf = ({ data }: Action) => [{ from: CHECKSUMMED, to: KL, data }, "latest"];
+
+  /** One JSON-RPC answer of a node. */
+  const answered = (body: object) => Response.json({ jsonrpc: "2.0", id: 1, ...body });
+  const failed = (code: number, message: string, data?: Hex) => answered({ error: { code, message, data } });
+
+  /** A press on the chain of `setup`, read through viem's own HTTP client; `node` answers each trial. */
+  async function press(
+    { start, data }: Pick<Action, "data"> & { readonly start: Partial<DisputeSpec> },
+    node: (signal: AbortSignal) => Response | Promise<Response>,
+  ) {
+    const t = setup(start);
+    const planned = plan(t);
+    const { wallet, log } = recordingWallet(ACCOUNT, { chainId: async () => 1, send: t.send });
+    const chain = (t.config.transport as NonNullable<typeof t.config.transport>)("", 1)({});
+    /** What the node is asked before the wallet is, and what the press waits for at each trial. */
+    const asked: unknown[] = [];
+    const phases: unknown[] = [];
+    const fetchFn = async (_url: unknown, init?: RequestInit) => {
+      const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: { data?: string }[] };
+      if (log.length === 0) asked.push(params);
+      if (params[0]?.data !== data) return answered({ result: await chain.request({ method, params } as never) });
+      phases.push(stakeInFlight(t.session, 1, ACCOUNT)?.phase);
+      return node(init?.signal as AbortSignal);
+    };
+    const config = { ...t.config, transport: () => http("https://rpc.invalid/1", { fetchFn }) };
+    const sending = sendPeriodAction(t.session, config, wallet, planned);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const result = await sending;
+    expect(stakeInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
+    return { result, asked, phases, log };
+  }
+
+  /** revert("<reason>"): Error(string). */
+  const reasonData = (reason: string): Hex => `0x08c379a0${stringResult(reason).slice(2)}`;
+  /** A revert with OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes
+   * extraData) of ERC-3668 in the court's name: the caller is to ask `url` and call again. */
+  const lookupData = (url: string): Hex => {
+    const urls = words(1, 0x20).slice(2) + stringResult(url).slice(66);
+    const empty = 0xa0 + urls.length / 2;
+    return `0x556f1830${words(KL, 0xa0, empty, 0, empty).slice(2)}${urls}${word(0)}`;
+  };
+
+  const REVERTS: readonly [name: string, node: () => Response][] = [
+    ["without data", () => failed(3, "execution reverted", "0x")],
+    ["with data", () => failed(3, "execution reverted", "0x12345678")],
+    ["with a reason", () => failed(3, "execution reverted: Not drawn yet.", reasonData("Not drawn yet."))],
+    ["in other words", () => failed(3, "VM Exception while processing transaction: revert")],
+    ["with the code of an invalid input", () => failed(-32000, "execution reverted")],
+    ["that asks for another server", () => failed(3, "execution reverted", lookupData("https://outside.invalid"))],
+  ];
+
+  /** Failures that say nothing of the transaction, and how often the read client asks before it gives up. */
+  const FAILURES: readonly [
+    name: string,
+    node: (signal: AbortSignal) => Response | Promise<Response>,
+    times: number,
+  ][] = [
+    ["a limit", () => failed(-32005, "limit exceeded"), 4],
+    ["too many requests", () => new Response("", { status: 429 }), 4],
+    ["an error inside the node", () => failed(-32603, "internal error"), 4],
+    ["a block that the node lacks", () => failed(-32000, "header not found"), 1],
+    [
+      "an error whose words viem does not take for a revert",
+      () => failed(-32000, "VM Exception while processing transaction: revert"),
+      1,
+    ],
+    [
+      "no answer in time",
+      (signal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(signal.reason as Error);
+          });
+        }),
+      4,
+    ],
+    ["a cut answer", () => new Response('{"jsonrpc":"2.0","id":1,"resu'), 4],
+    ["an answer without a result", () => answered({}), 1],
+    ["a result that is no data", () => answered({ result: null }), 1],
+    ["a result cut within a byte", () => answered({ result: "0x0" }), 1],
+    ["a result of one zero byte", () => answered({ result: "0x00" }), 1],
+    ["a result of a function that returns something", () => answered({ result: words(1) }), 1],
+    ["the data of a revert as a result", () => answered({ result: reasonData("Not drawn yet.") }), 1],
+  ];
+
+  describe.each(ACTIONS)("$name", (action) => {
+    it("asks the chain last before the wallet for the very request that the wallet then gets", async () => {
+      const { result, asked, phases, log } = await press(action, () => answered({ result: "0x" }));
+      expect(result.ok).toBe(true);
+      expect([asked, phases]).toEqual([[...action.checks, trialOf(action)], ["checking"]]);
+      expect(log).toEqual([
+        { method: "getChainId" },
+        { method: "sendTransaction", account: CHECKSUMMED, chainId: 1, to: KL, data: action.data },
+      ]);
+    });
+
+    it.each(REVERTS)("asks nothing of the wallet after a revert %s", async (_name, node) => {
+      const outside = vi.fn(() => Promise.reject(new Error("offline")));
+      vi.stubGlobal("fetch", outside);
+      const { result, asked, log } = await press(action, node);
+      expect([log, outside.mock.calls]).toEqual([[], []]);
+      expect(result).toEqual({
+        ok: false,
+        error: action.refused,
+        state: { ok: true, dispute: expect.objectContaining({ ruled: false }) },
+      });
+      expect(asked).toEqual([...action.checks, trialOf(action)]);
+    });
+
+    it.each(FAILURES)("asks nothing of the wallet, as after any failed read, after %s", async (_name, node, times) => {
+      const { result, asked, log } = await press(action, node);
+      expect(result).toEqual({
+        ok: false,
+        error: "read-failed",
+        state: { ok: true, dispute: expect.objectContaining({ ruled: false }) },
+      });
+      expect(asked).toEqual([...action.checks, ...Array.from({ length: times }, () => trialOf(action))]);
+      expect(log).toEqual([]);
+    });
+  });
+
+  it.each(["evidence", "commit", "vote", "appeal"] as const)(
+    "asks nothing of the wallet when the contract refuses Pass Period in the %s period",
+    async (period) => {
+      const { result, log } = await press({ ...ACTIONS[0], start: { period: Period[period] } }, () =>
+        failed(3, "execution reverted"),
+      );
+      expect(result).toMatchObject({ ok: false, error: "pass-refused" });
+      expect(log).toEqual([]);
+    },
+  );
+});
+
 describe("sendPeriodAction: wallet answers (P2)", () => {
   it("is rejected when the wallet answers 4001, and the lock is released", async () => {
     const t = setup();
@@ -459,7 +626,7 @@ describe("sendPeriodAction: wallet answers (P2)", () => {
       },
     });
     expect(await sendPeriodAction(t.session, t.config, wallet, plan(t))).toEqual({ ok: false, error: "rejected" });
-    expect(periodActionInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
+    expect(stakeInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
   });
   it("is wallet-error for another wallet failure", async () => {
     const t = setup();
@@ -475,16 +642,16 @@ describe("sendPeriodAction: wallet answers (P2)", () => {
     const t = setup();
     const { wallet } = recordingWallet(ACCOUNT, { chainId: async () => 1, send: () => new Promise(() => {}) });
     const sending = sendPeriodAction(t.session, t.config, wallet, plan(t));
-    for (let i = 0; i < 50 && periodActionInFlight(t.session, 1, ACCOUNT)?.phase !== "wallet"; i++) await tick();
+    for (let i = 0; i < 50 && stakeInFlight(t.session, 1, ACCOUNT)?.phase !== "wallet"; i++) await tick();
     await tick();
     t.clock.fireLong();
     expect(await sending).toEqual({ ok: false, error: "wallet-timeout" });
-    expect(periodActionInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
+    expect(stakeInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
   });
 });
 
 describe("one lock per chain and account, shared with the staking and token sends", () => {
-  it("while a Pass Period waits for the wallet, a second one, an Execute Ruling, a stake and a Convert on the same chain and account are in-flight, with no wallet call or read", async () => {
+  it("while a Pass Period waits for the wallet, a second one, an Execute Ruling and a stake on the same chain and account are in-flight, with no wallet call or read, and a Convert on another chain is not", async () => {
     const t = setup();
     const planned = plan(t);
     let answer: (value: Hex) => void = () => {};
@@ -497,10 +664,10 @@ describe("one lock per chain and account, shared with the staking and token send
         }),
     });
     const first = sendPeriodAction(t.session, t.config, wallet, planned);
-    for (let i = 0; i < 50 && periodActionInFlight(t.session, 1, ACCOUNT)?.phase !== "wallet"; i++) await tick();
+    for (let i = 0; i < 50 && stakeInFlight(t.session, 1, ACCOUNT)?.phase !== "wallet"; i++) await tick();
     await tick();
     const held = { log: log.length, calls: t.calls.length };
-    expect(periodActionInFlight(t.session, 1, CHECKSUMMED)).toMatchObject({
+    expect(stakeInFlight(t.session, 1, CHECKSUMMED)).toMatchObject({
       action: "pass-period",
       disputeId: 1685n,
       courts: [],
@@ -524,7 +691,7 @@ describe("one lock per chain and account, shared with the staking and token send
     });
     answer(await t.send(passPeriodData(1685n)));
     expect(await first).toMatchObject({ ok: true, outcome: "advanced" });
-    expect(periodActionInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
+    expect(stakeInFlight(t.session, 1, ACCOUNT)).toBeUndefined();
   });
 
   it("a Pass Period while another send of the same chain and account holds the lock is in-flight, with no wallet call or read", async () => {

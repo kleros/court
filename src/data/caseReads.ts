@@ -186,6 +186,12 @@ export interface CaseRounds {
   readonly rounds: DisputeRounds;
 }
 
+/** The rounds as the case page reads them. */
+export interface CaseRoundsRead extends SectionData<CaseRounds> {
+  /** A read of them has failed, also while they are read again, which TanStack calls pending. */
+  readonly hasFailed: boolean;
+}
+
 /** The rounds at the block of `snapshot`; one read for all of the case's states with the same last period change. */
 export const roundsQuery = (config: CourtConfig, snapshot: CaseSnapshot) => {
   const { chainId, disputeId, dispute, blockNumber } = snapshot;
@@ -206,7 +212,7 @@ export const roundsQuery = (config: CourtConfig, snapshot: CaseSnapshot) => {
  * They wait until `snapshot` is current (CaseRead), because a node may no longer hold the state of an older block. One
  * that is behind may not hold it yet, so a failed read is made again each minute.
  */
-export function useCaseRounds(snapshot: CaseSnapshot, isCurrent: boolean, errorTitle: string): SectionData<CaseRounds> {
+export function useCaseRounds(snapshot: CaseSnapshot, isCurrent: boolean, errorTitle: string): CaseRoundsRead {
   const { config } = useServices();
   const client = useQueryClient();
   const query = useQuery({
@@ -217,6 +223,7 @@ export function useCaseRounds(snapshot: CaseSnapshot, isCurrent: boolean, errorT
   return {
     ...sectionData(query, errorTitle),
     onRetry: () => void retryFromCase(client, snapshot, (newest) => client.query(roundsQuery(config, newest))),
+    hasFailed: query.errorUpdateCount > 0,
   };
 }
 

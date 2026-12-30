@@ -30,6 +30,7 @@ import { caseDecision } from "./decisionText.ts";
 import { DisputeHistory, DisputeHistorySkeleton } from "./DisputeHistory.tsx";
 import { Evidence, EvidenceSkeleton } from "./Evidence.tsx";
 import { MissingCase } from "./MissingCase.tsx";
+import { FoundCaseHead } from "./PeriodAction.tsx";
 import { LESS_TIME, PeriodBand, PeriodBandSkeleton } from "./PeriodBand.tsx";
 import { rulingPill } from "./rulingPill.tsx";
 import { OwnVotes } from "./vote/OwnVotes.tsx";
@@ -77,11 +78,18 @@ function FoundCase(props: FoundCaseProps) {
   return (
     <>
       <StaleNotice reads={[read, lengths, path, ...labels.map((label) => label.address), evidence, losing, votes]} />
-      <CaseHead {...head} figure={<ViewerFigure snapshot={snapshot} />} resolved={dispute.ruled}>
+      <FoundCaseHead
+        {...head}
+        snapshot={snapshot}
+        rounds={rounds}
+        lengths={lengths}
+        figure={<ViewerFigure snapshot={snapshot} />}
+        onError={onError}
+      >
         <SectionBoundary failure="The periods of this case could not be shown." onError={onError}>
           <PeriodBand snapshot={snapshot} rounds={rounds} lengths={lengths} path={path} losing={losing} />
         </SectionBoundary>
-      </CaseHead>
+      </FoundCaseHead>
       <SectionBoundary failure="The details of this case could not be shown." onError={onError}>
         <CaseCard
           snapshot={snapshot}

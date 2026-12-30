@@ -33,6 +33,7 @@ export {
   type CasePeriods,
   type CaseRead,
   type CaseRounds,
+  type CaseRoundsRead,
   type CaseSnapshot,
   type CourtPath,
 } from "./caseReads.ts";

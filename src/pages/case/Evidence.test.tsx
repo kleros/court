@@ -652,6 +652,15 @@ describe("the text of evidence", () => {
     expect(opened).toEqual([]);
   });
 
+  it("has the line breaks its writer made", async () => {
+    submitFile("one", 210, { title: "One", description: "1 Example Street\nExample Town" });
+    await openEvidence();
+    await pass(1_000);
+    const words = within(item("One")).getByText(/Example Street/);
+    expect(words.textContent).toBe("1 Example Street\nExample Town");
+    expect(words.closest(".whitespace-pre-line")).not.toBeNull();
+  });
+
   it.each(["javascript:alert(1)", "https://site.invalid/a.pdf"])(
     "with %s for its file shows the address, with no link",
     async (fileURI) => {

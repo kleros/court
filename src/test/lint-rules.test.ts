@@ -306,6 +306,13 @@ const CASES: readonly RuleCase[] = [
     allowedAt: ["src/data/sends/useStakeSend.ts"],
   },
   {
+    name: "only src/data passes a period or executes a ruling: core's plan, its send and the lock it holds are its own",
+    fixture: "period-sends",
+    reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports"],
+    at: "src/pages/case/CasePage.tsx",
+    allowedAt: ["src/data/sends/usePeriodSend.ts"],
+  },
+  {
     name: "only src/data sends votes: core's vote send, its search for a committed vote and the session they lock are its own",
     fixture: "vote-sends",
     reports: ["no-restricted-imports", "no-restricted-imports", "no-restricted-imports"],
@@ -367,8 +374,8 @@ describe("lint rules of the import table", () => {
   }
 
   // A pair still counts when the pattern misses some of its relative imports, as long as it finds one.
-  it("checks the relative imports of the 19 fixture pairs that have any", () => {
-    expect(relativeChecks).toBe(19);
+  it("checks the relative imports of the 20 fixture pairs that have any", () => {
+    expect(relativeChecks).toBe(20);
   });
 
   it("judges core and test-support imports written from the project root as the relative ones", async () => {
