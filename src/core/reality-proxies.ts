@@ -1,4 +1,4 @@
-// Copied field for field from the previous app's src/temp/reality-proxies.js (commit 582ddb9) by script, never edited
+// Copied field for field from the previous app's src/temp/reality-proxies.js (commit 5e0e313) by script, never edited
 // by hand; reality-proxies.test.ts compares a digest of every field with one computed from the previous app's file.
 // Kleros-made and bundled, so trusted (A9).
 //
@@ -6,8 +6,9 @@
 // (the previous app's comments, as written, two of them reworded). The court looks up each dispute's Reality.eth
 // question on-chain instead of running the dispute's dynamic script. Every entry was verified on-chain: arbitrator,
 // deployment blocks, and the disputeID -> questionID mapping event (DisputeIDToQuestionID for single-chain proxies,
-// ArbitrationCreated for cross-chain foreign proxies). The last three fields reproduce the behaviour of the dynamic
-// script referenced by the arbitrable's MetaEvidence:
+// ArbitrationCreated for cross-chain foreign proxies). useNativeDisplay is set where the page a case file names would
+// search for the question over more blocks than the servers of its chain allow. The last three fields reproduce the
+// behaviour of the dynamic script referenced by the arbitrable's MetaEvidence:
 // - answeredTooSoon: whether the script offers the reserved "Answered Too Soon" answer (Reality.eth v2 has none).
 // - localizedLang: "es" when the script translates the bool labels and reserved answer for Spanish questions.
 // - questionOverride: whether the script replaces the MetaEvidence question with the question title ("title") or
@@ -15,8 +16,9 @@
 //
 // Exports and the screens that use them:
 // - getRealityProxy, RealityProxy: core/casefile.ts (case page 06.5 question line and options, notice 03.7; case
-//   cards 06.2 skip the lookup for these disputes), core/reality-question.ts (the lookup, 03.2).
-// - REALITY_PROXIES: the registry test only.
+//   cards 06.2 skip the lookup for these disputes), core/reality-question.ts (the lookup, 03.2),
+//   core/evidence-display.ts (the case card's link to the question).
+// - REALITY_PROXIES: tests only.
 
 export interface RealityProxy {
   /** The arbitrable (lowercase): the proxy the dispute's `arbitrated` names. */
@@ -30,6 +32,8 @@ export interface RealityProxy {
   readonly realityDeployBlock: number;
   /** Cross-chain proxies with `arbitrationCreatedBlock(uint256)`. */
   readonly hasArbitrationCreatedBlock: boolean;
+  /** The case page links to the question on reality.eth in the place of the case file's page. */
+  readonly useNativeDisplay?: true;
   readonly answeredTooSoon: boolean;
   readonly localizedLang: "es" | null;
   readonly questionOverride: "title" | "title-description" | null;
@@ -97,6 +101,7 @@ export const REALITY_PROXIES: Readonly<Record<string, RealityProxy>> = {
     proxyDeployBlock: 12330783,
     realityDeployBlock: 25029439,
     hasArbitrationCreatedBlock: true,
+    useNativeDisplay: true,
     answeredTooSoon: true,
     localizedLang: null,
     questionOverride: "title-description",
@@ -230,6 +235,20 @@ export const REALITY_PROXIES: Readonly<Record<string, RealityProxy>> = {
     answeredTooSoon: true,
     localizedLang: null,
     questionOverride: null,
+  },
+  // Base-Ethereum USDC Foreign Proxy (dynamic script QmeV8MD9C2DMYSu14HC3mv35vZAEzzA5w6hsoqCy27nfog)
+  "1:0x66b796b2b0b811b9a2ae6960546ac2806c158800": {
+    proxy: "0x66b796b2b0b811b9a2ae6960546ac2806c158800",
+    kind: "cross-chain",
+    realityChainId: 8453,
+    reality: "0xfa4fcbb87e21ab77ccdfa4d513247dea2be95321",
+    proxyDeployBlock: 26608393,
+    realityDeployBlock: 68001879,
+    hasArbitrationCreatedBlock: true,
+    useNativeDisplay: true,
+    answeredTooSoon: true,
+    localizedLang: null,
+    questionOverride: "title-description",
   },
   // Polygon-Ethereum Polkamarkets Foreign Proxy (dynamic script QmTtFgmyfNiWdde5pVa2h75rfesvSxp8i4wbSmuAieWx9o)
   "1:0x68c4cc21378301cfdd5702d66d58a036d7bafe28": {

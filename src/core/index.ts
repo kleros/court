@@ -158,7 +158,7 @@ export {
 export * from "./dispute.ts";
 export type { ScriptParameters, ScriptRun, ScriptRunner, ScriptRunResult } from "./dynamic-script.ts";
 export * from "./evidence.ts";
-export { evidenceDisplay } from "./evidence-display.ts";
+export { evidenceDisplay, questionPage } from "./evidence-display.ts";
 export * from "./ipfs.ts";
 export {
   JUSTIFICATION_TIMEOUT_MS,

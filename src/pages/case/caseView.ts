@@ -1,4 +1,10 @@
-import { evidenceDisplay, isSafeNavigationUrl, type CaseFileLoad, type CourtConfig } from "../../core/index.ts";
+import {
+  evidenceDisplay,
+  isSafeNavigationUrl,
+  questionPage,
+  type CaseFileLoad,
+  type CourtConfig,
+} from "../../core/index.ts";
 import type { CaseFileView, CaseSnapshot } from "../../data/index.ts";
 
 /** What the case card shows of a case file. A field the file does not have, or not in the right form, is undefined. */
@@ -6,6 +12,8 @@ interface CaseView {
   readonly title: string | undefined;
   readonly description: string | undefined;
   readonly display: ReturnType<typeof evidenceDisplay>;
+  /** The address of the case's question on reality.eth, whose link stands in the place of `display`. */
+  readonly questionPage: string | undefined;
   /** The address of the application the case comes from; https only. */
   readonly application: string | undefined;
   readonly document: { readonly uri: string; readonly fileType: string | undefined } | undefined;
@@ -53,6 +61,7 @@ export function caseView(
       textOf(file, "evidenceDisplayInterfaceURI") === undefined
         ? undefined
         : evidenceDisplay(config, { chainId, disputeId, arbitrated: dispute.arbitrated }, file),
+    questionPage: questionPage(chainId, dispute.arbitrated, file),
     application: application !== undefined && isSafeNavigationUrl(application) ? new URL(application).href : undefined,
     document: uri === undefined ? undefined : { uri, fileType: textOf(file, "fileTypeExtension") },
   };

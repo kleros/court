@@ -1,6 +1,6 @@
 import type { Hex } from "viem";
 
-// Copied field for field from the previous app's src/temp/reality-known-questions.js (commit 582ddb9; the previous app
+// Copied field for field from the previous app's src/temp/reality-known-questions.js (commit 5e0e313; the previous app
 // generates it with scripts/generate-reality-known-questions.js) by script, never edited by hand. Rows rather than the
 // previous app's "<chain>:<proxy>:<dispute id>" keys; reality-proxies.test.ts rebuilds those keys and compares a digest
 // of every field with one computed from the previous app's file. Kleros-made and bundled, so trusted (A9).
@@ -14,9 +14,9 @@ import type { Hex } from "viem";
 
 /** Arbitrator chain ID => last block covered by KNOWN_QUESTION_ROWS. */
 export const REGISTRY_SNAPSHOT_BLOCKS: Readonly<Record<number, number>> = {
-  1: 26644149,
-  100: 49821639,
-  11155111: 12350650,
+  1: 26734431,
+  100: 50034431,
+  11155111: 12435193,
 };
 
 export interface KnownQuestion {

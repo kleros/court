@@ -146,7 +146,15 @@ export function CaseCard(props: CaseCardProps) {
     title = <h2 className="text-lg font-semibold text-pretty wrap-anywhere sm:text-xl">{view.title}</h2>;
 
   let display: ReactNode;
-  if (view?.display?.kind === "frame")
+  if (view?.questionPage !== undefined)
+    display = (
+      <div>
+        <CaseLink href={view.questionPage} className={CARD_LINK}>
+          View on reality.eth
+        </CaseLink>
+      </div>
+    );
+  else if (view?.display?.kind === "frame")
     display = <EvidenceDisplayFrame src={view.display.src} reviewed={view.display.reviewed} />;
   else if (view?.display !== undefined)
     display = (

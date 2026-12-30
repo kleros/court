@@ -3,6 +3,8 @@ import type { CourtChainId } from "./chains.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 import { REVIEWED_DISPLAYS } from "./evidence-display-list.ts";
 import { isContentAddressed, isSafeNavigationUrl, toHttpUrl, toIpfsPath } from "./ipfs.ts";
+import { getRealityProxy } from "./reality-proxies.ts";
+import type { RealityQuestionInfo } from "./reality-ruling-options.ts";
 
 /**
  * The page a case file names to show what the dispute is about.
@@ -18,6 +20,9 @@ type EvidenceDisplay =
 const TOKEN_LIST = "0xebcf3bca271b26ae4b162ba560e243055af0e679";
 const TOKEN_LIST_DISPLAY = "QmYs17mAJTaQwYeXNTb6n4idoQXmRcAjREeUdjJShNSeKh/index.html";
 
+/** The Base-Ethereum Foreign Proxy: the registry gives it no useNativeDisplay, though the same holds for its pages. */
+const OLDER_BASE = "0xf0b37feda6cdf5f78b37e1fbccc24969059f2044";
+
 interface DisplayDispute {
   readonly chainId: CourtChainId;
   readonly disputeId: bigint;
@@ -31,6 +36,12 @@ interface DisplayFields {
   readonly arbitratorChainID?: number | string | null;
   readonly arbitrableChainID?: number | string | null;
   readonly _v?: unknown;
+}
+
+/** The question line and the notice inputs of a case file, as loadCaseFile leaves them. */
+interface QuestionFields {
+  readonly question?: string | null;
+  readonly realityQuestion?: Partial<RealityQuestionInfo>;
 }
 
 /**
@@ -55,6 +66,23 @@ export function evidenceDisplay(
     };
   // Without its slashes, "https:" and a path would be a link inside the court.
   return uri.startsWith("https://") && isSafeNavigationUrl(uri) ? { kind: "elsewhere", url: uri } : undefined;
+}
+
+/**
+ * The address on reality.eth of a dispute's question, for a contract whose evidence displays cannot look the question
+ * up. Only for a question that core verified on the chain and that the file's question line begins with, so the link
+ * leads to the question the page shows. The file is one that loadCaseFile returned: its `realityQuestion` is core's, but
+ * of a stored copy's only the status and the title are checked there.
+ */
+export function questionPage(chainId: CourtChainId, arbitrated: Address, caseFile: unknown): string | undefined {
+  const proxy = getRealityProxy(chainId, arbitrated);
+  if (proxy?.useNativeDisplay !== true && proxy?.proxy !== OLDER_BASE) return undefined;
+  const { question, realityQuestion } = caseFile as QuestionFields;
+  const { status, divergent, questionId, title } = realityQuestion ?? {};
+  if (status !== "verified" || divergent !== false) return undefined;
+  if (typeof questionId !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(questionId)) return undefined;
+  if (!title?.trim() || !question?.startsWith(title)) return undefined;
+  return `https://reality.eth.limo/#!/network/${proxy.realityChainId}/question/${proxy.reality}-${questionId}`;
 }
 
 /**

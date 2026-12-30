@@ -162,6 +162,70 @@ describe("the evidence display of a case", () => {
   });
 });
 
+describe("the question's page on reality.eth", () => {
+  const LINK = "View on reality.eth";
+  const ID = `0x${"5e".repeat(32)}`;
+  const PAGE = `https://reality.eth.limo/#!/network/8453/question/0xfa4fcbb87e21ab77ccdfa4d513247dea2be95321-${ID}`;
+  const QUESTION = { status: "verified", divergent: false, questionId: ID, title: "Did it happen?" };
+  const ASKED = { question: "Did it happen?. In May", realityQuestion: QUESTION };
+  const DERIVED: Partial<CaseFileLoad> = { reality: { outcome: "derived" } };
+  const DISPLAY = { evidenceDisplayInterfaceURI: `/ipfs/${REVIEWED_DISPLAYS[0]}` };
+  const contract = disputeAnswers(model({ arbitrated: "0x66b796B2b0b811b9a2Ae6960546AC2806C158800" }));
+  const link = () => screen.queryByRole("link", { name: LINK });
+
+  it.each([
+    ["a page that Kleros reviewed", DISPLAY],
+    ["a page that Kleros did not review", { evidenceDisplayInterfaceURI: fileUri("d", "index.html") }],
+    ["a page on another website", { evidenceDisplayInterfaceURI: "https://display.example.org/" }],
+    ["no page", {}],
+  ])("is one link in the place of the page, behind the leaving warning, for a file with %s", async (_name, page) => {
+    await openWith({ ...ASKED, ...page, arbitrableInterfaceURI: "https://app.example.org/" }, DERIVED, contract);
+    expect(screen.getAllByRole("link", { name: LINK })).toHaveLength(1);
+    expect(link()?.className).toBe(screen.getByRole("link", { name: "Go to the Arbitrable Application" }).className);
+    const card = screen.getByRole("heading", { name: "The case's title" }).closest(".overflow-clip")?.textContent;
+    expect(card).toMatch(/the rulesView on reality\.ethGo to the Arbitrable Application$/);
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(warningOf(LINK)).toContain(PAGE);
+  });
+
+  it("gives way to the file's page when the question is not verified", async () => {
+    await openWith({ ...ASKED, ...DISPLAY, realityQuestion: { ...QUESTION, divergent: true } }, DERIVED, contract);
+    expect(link()).toBeNull();
+    expect(frame()).not.toBeNull();
+  });
+
+  it("gives way to the file's page for a listed contract whose page can find the question", async () => {
+    const other = disputeAnswers(model({ arbitrated: "0xF72CfD1B34a91A64f9A98537fe63FBaB7530AdcA" }));
+    await openWith({ ...ASKED, ...DISPLAY }, DERIVED, other);
+    expect(link()).toBeNull();
+    expect(frame()).not.toBeNull();
+  });
+
+  it("is not there while the question is looked up, and after a lookup that failed the file's page is", async () => {
+    const held = deferred<CaseFileLoad>();
+    const failed = {
+      reality: { outcome: "unavailable", reason: "rpc-error" },
+      caseFile: { ...FILE, ...DISPLAY, realityQuestion: { status: "unavailable", reason: "rpc-error" } },
+    } as const;
+    serve();
+    core.loadCaseFile
+      .mockReset()
+      .mockReturnValueOnce(held.promise)
+      .mockReturnValue(new Promise(() => undefined));
+    await openCase(world([...contract, ...courts()]));
+    expect(link()).toBeNull();
+    expect(frame()).toBeNull();
+    held.resolve(loaded(failed));
+    await pass(0);
+    expect(link()).toBeNull();
+    expect(frame()).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await pass(0);
+    expect(link()).toBeNull();
+    expect(frame()).not.toBeNull();
+  });
+});
+
 describe("the links of a case", () => {
   it("to its court's policies is outlined, with the document icon", async () => {
     await openWith({});
