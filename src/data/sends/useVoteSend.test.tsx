@@ -10,10 +10,12 @@ import {
 } from "../../core/index.ts";
 import { justificationOracle } from "../../core/testing/justification-oracle.ts";
 import { castVoteData, memoryStorage, rejection } from "../../core/testing/vote-fixture.ts";
+import { caseLists } from "../../test/data/caseLists.tsx";
 import { KEY_STORED, REVERTED, TEXT, voteHash, VOTER, voteServices } from "../../test/data/voteServices.tsx";
 import { deferred } from "../../test/deferred.ts";
 import { heldAnswer } from "../../test/wallet/coreWalletDouble.ts";
 import type { CaseSnapshot } from "../caseReads.ts";
+import type { ReadSubject } from "../courtReads.ts";
 import { useVoteState } from "../voteReads.ts";
 import { OPEN_REQUEST_NOTICE, useVoteLock } from "./useSendLock.ts";
 import { useVoteSend, type VotePress } from "./useVoteSend.ts";
@@ -1817,6 +1819,90 @@ describe("the votes after a press", () => {
       });
       view.unmount();
     }
+  });
+});
+
+describe("the reads that say which votes are still to cast", () => {
+  const lists = (t: T, subject: ReadSubject = { chainId: 1, account: VOTER }, held?: number) =>
+    caseLists(t, () => t.chain.spec.seats.some(({ voted }) => !voted), subject, held);
+
+  /** A vote whose transaction request is in the wallet, after its case was left. */
+  async function left() {
+    const t = voteServices();
+    const seen = toasts();
+    const answer = heldAnswer();
+    t.answers.send = () => answer.promise;
+    const view = await opened(t);
+    await vote(t, view);
+    await waitFor(() => {
+      expect(sends(t)).toBe(1);
+    });
+    view.unmount();
+    const told = (sentence: string) =>
+      waitFor(() => {
+        expect(seen.flatMap(sentences)).toEqual([sentence]);
+      });
+    return { t, answer, told };
+  }
+
+  it.each([
+    ["shown", 0, [1, 1]],
+    ["still loading", 1, [undefined, undefined]],
+  ])("are read again once a vote is sent, when they were %s before it", async (_what, held, before) => {
+    const { t, answer, told } = await left();
+    const page = lists(t, undefined, held);
+    const others = [lists(t, { chainId: 1, account: OTHER }), lists(t, { chainId: 100, account: VOTER })];
+    await settled();
+    expect(page.toVote()).toEqual(before);
+    t.castAll(1n);
+    answer.resolve(voteHash(1));
+    await told("Vote sent.");
+    await settled();
+    expect([page.toVote(), page.reads()]).toEqual([
+      [0, 0],
+      [2, 2],
+    ]);
+    for (const other of others) expect(other.reads()).toEqual([1, 1]);
+  });
+
+  it("are read again once a vote is sent, also when an appeal began a new round before the votes were read", async () => {
+    const { t, answer, told } = await left();
+    const page = lists(t);
+    await settled();
+    t.castAll(1n);
+    let reads = 0;
+    t.node.before = () => {
+      reads += 1;
+      // The send's own read, which sees the vote cast, comes first.
+      if (reads !== 2) return;
+      t.node.block += 1n;
+      Object.assign(t.chain.spec, { period: 0, votesLengths: [3n, 7n], drawsInRound: 0n, seats: [] });
+      t.chain.refresh();
+    };
+    answer.resolve(voteHash(1));
+    await told("Vote sent.");
+    await settled();
+    expect(page.toVote()).toEqual([0, 0]);
+  });
+
+  it("are read again once an unanswered vote turns out to be cast", async () => {
+    const { t } = await left();
+    const page = lists(t);
+    await settled();
+    t.castAll(1n);
+    await whenRead(t, () => t.clock.fireLong());
+    await settled();
+    expect(page.toVote()).toEqual([0, 0]);
+  });
+
+  it("are not read again for a vote that the juror rejected", async () => {
+    const { t, answer, told } = await left();
+    const page = lists(t);
+    await settled();
+    answer.reject(rejection());
+    await told(REJECTED);
+    await settled();
+    expect(page.reads()).toEqual([1, 1]);
   });
 });
 

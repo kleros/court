@@ -2,6 +2,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { useEffect } from "react";
 import { Period, readVoteState, voteStatus, type VoteState } from "../core/index.ts";
 import { readCaseAgain, type CaseRounds, type CaseSnapshot } from "./caseReads.ts";
+import { readCaseListsAgain } from "./dashboardReads.ts";
 import { queryKey } from "./queryKeys.ts";
 import { LIVE, readableAccount, unlessCancelled } from "./readRules.ts";
 import { sectionData, type SectionData } from "./sectionData.ts";
@@ -59,6 +60,8 @@ export interface VotesRead {
  *
  * The case can move to its next period during the read, and a view read the votes there: the ones of the latest block
  * are returned.
+ *
+ * Once the votes are cast, the lists of the account's cases, which say which votes are still to cast, are read again.
  */
 export async function readVotesAgain(
   services: Services,
@@ -84,6 +87,7 @@ export async function readVotesAgain(
     .flatMap(([, held]) => held ?? [])
     .sort((a, b) => Number(b.blockNumber - a.blockNumber));
   if (votes !== undefined && !hasFailed && shown() === undefined) settleVotes(services, votes, false);
+  if (isCast || (votes !== undefined && voteStatus(votes).allVoted)) readCaseListsAgain(client, chainId, account);
   return { votes, hasFailed };
 }
 

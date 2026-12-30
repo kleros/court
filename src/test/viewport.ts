@@ -11,7 +11,7 @@ const listeners = new Set<{ readonly query: string; readonly listener: () => voi
  * setting), every other query no.
  */
 function matchesAt(query: string, at: number): boolean {
-  const minWidth = /^\(min-width: (\d+)rem\)$/.exec(query);
+  const minWidth = /^\(min-width: (\d+(?:\.\d+)?)rem\)$/.exec(query);
   return minWidth !== null && at >= Number(minWidth[1]) * 16;
 }
 

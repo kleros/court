@@ -1,4 +1,4 @@
-import { isAddressEqual, zeroHash, type Address } from "viem";
+import { isAddressEqual, type Address } from "viem";
 import { compareBigInt } from "./bigint-order.ts";
 import type { CourtChainId } from "./chains.ts";
 import type { Subcourt } from "./courts.ts";
@@ -18,22 +18,22 @@ import { voteStatus, type VoteAction } from "./vote-state.ts";
  * - Voting Performance (D-39, C3, C4): one count per (dispute, round) the account holds seats in and whose payout has
  *   run. Round r is paid when repartitionsInEachRound[r] reached its end: votesLengths[r] when the last round is not
  *   tied and round r gave the last round's winningChoice no vote (one pass), else 2 x votesLengths[r]
- *   (KlerosLiquid.sol:615-625, :672). A seat is coherent when it voted and its choice is the last round's
- *   winningChoice, or the last round is tied (KlerosLiquid.sol:628-631). A round counts as coherent only when every
+ *   (KlerosLiquid.sol:615-625, :672). A seat is coherent when it voted, and its choice is the last round's
+ *   winningChoice or the last round is tied (KlerosLiquid.sol:628-631). A round counts as coherent only when every
  *   seat of the account in it is coherent. COUNT_UNVOTED_ROUNDS: true counts every paid round (a round with no vote is
  *   not coherent); false counts only paid rounds where at least one seat of the account voted. The figure does not
  *   depend on the order rounds were paid in.
  * - Cases card (C23, C26, D-38): one entry per dispute; Closed in the execution period; in the commit and vote periods
  *   the case is judged by every seat of the account in the current round (highest round by number). Vote Pending when
- *   any of those seats still needs its step: in the commit period no commit (a committed seat is done, D-38), in the
- *   vote period no vote (a committed seat not revealed is Vote Pending); every other case is Active, so is a case where
+ *   voteStatus (core/vote-state.ts) gives commit, reveal or vote with a seat left to send: in the commit period one with
+ *   no commit (a committed seat is done, D-38), in the vote period one with no vote, and with hidden votes one whose
+ *   commit is not revealed (a seat never committed cannot vote any more); every other case is Active, so is a case where
  *   the account holds no seat of the current round. Next voting deadline = the soonest current-period deadline of the
- *   Vote Pending cases. Ongoing Cases judges the same seats (below).
- * - Ongoing Cases (D-48, C7): every case not in the execution period. A case needs action when voteStatus (core/vote-
- *   state.ts) gives commit, reveal or vote with a seat left to send; a commit sent counts as done in the commit period
- *   (D-38), and a hidden-court seat with no commit in the vote period cannot act. Order: the cases that need action
- *   first, then the others; inside each group the soonest current-period deadline first, a case without one last; equal
- *   deadlines: the higher case number first. The card shows the first ONGOING_CARD_LIMIT.
+ *   Vote Pending cases that is later than the time handed in; a case past its deadline stays Vote Pending, because the
+ *   contract takes its votes until somebody passes the period.
+ * - Ongoing Cases (D-48, C7): every case not in the execution period. Order: the Vote Pending cases first, then the
+ *   others; inside each group the soonest current-period deadline first, a case without one last; equal deadlines: the
+ *   higher case number first. The card shows the first ONGOING_CARD_LIMIT.
  * - Case results (D-40, C5): outside the execution period the previous app's figures: Coherence Reward = sum over
  *   rounds of seats x totalFeesForJurors / votesLengths (integer division per round), stake locked = sum of seats x
  *   tokensAtStakePerJuror. In the execution period: pending while the dispute has fewer shifts than seats of the
@@ -225,7 +225,7 @@ export function countRounds(
   return { coherentRounds, countedRounds };
 }
 
-/** The previous app's `(coherent / total).toFixed(2) * 100`, and 0 with nothing counted. */
+/** `(coherent / counted).toFixed(2) * 100`, and 0 with nothing counted. */
 export function performancePercent(coherentRounds: number, countedRounds: number): number {
   return countedRounds > 0 ? Number((coherentRounds / countedRounds).toFixed(2)) * 100 : 0;
 }
@@ -244,20 +244,16 @@ export interface OpenCase {
   /** Period.evidence .. Period.appeal. */
   readonly period: number;
   readonly lastPeriodChange: bigint;
-  readonly subcourtID: bigint;
   readonly arbitrated: Address;
-  readonly numberOfChoices: bigint;
-  readonly drawsInRound: bigint;
   readonly ruled: boolean;
   /** getDispute(id).votesLengths.length - 1. */
   readonly round: bigint;
-  /** votesLengths[round]. */
-  readonly roundSize: bigint;
-  /** courts(subcourtID).hiddenVotes. */
+  /** courts(subcourtID).hiddenVotes of its court. */
   readonly hiddenVotes: boolean;
-  /** getSubcourt(subcourtID).timesPerPeriod. */
+  /** getSubcourt(subcourtID).timesPerPeriod of its court. */
   readonly timesPerPeriod: Subcourt["timesPerPeriod"];
-  /** The account's seats of the current round with their votes; empty when it holds none there. */
+  /** The account's seats of the current round with their votes, read in the commit and vote periods only; empty when it
+   * holds none there. */
   readonly seats: readonly VoteSlot[];
 }
 
@@ -265,7 +261,7 @@ export type CaseFacts = ClosedCase | OpenCase;
 
 const isOpen = (facts: CaseFacts): facts is OpenCase => facts.period !== Period.execution;
 
-const committed = (seat: VoteSlot) => seat.commit.toLowerCase() !== zeroHash;
+type CaseGroup = "vote-pending" | "active" | "closed";
 
 export interface CasesCard {
   /** Cases the account was drawn in (the card's title figure). */
@@ -273,41 +269,45 @@ export interface CasesCard {
   readonly votePending: number;
   readonly active: number;
   readonly closed: number;
-  /** The soonest current-period deadline of the Vote Pending cases, ms; null when there is none. */
+  /** The soonest current-period deadline of the Vote Pending cases that is still ahead, ms; null when there is none. */
   readonly nextDeadlineMs: number | null;
 }
 
-/** Vote Pending (see the module comment): some seat of the current round still needs its step. */
-function votePending(facts: OpenCase): boolean {
-  if (facts.period === Period.commit) return facts.seats.some((seat) => !seat.voted && !committed(seat));
-  if (facts.period === Period.vote) return facts.seats.some((seat) => !seat.voted);
-  return false;
+/** The step that some seat of the current round still has to do in this period; null when none has. */
+function dueAction(facts: OpenCase): VoteAction | null {
+  const { action, sendList } = voteStatus(facts);
+  return sendList.length > 0 ? action : null;
 }
 
-export function casesCard(cases: readonly CaseFacts[]): CasesCard {
-  let votePendingCount = 0;
-  let active = 0;
-  let closed = 0;
+function caseGroup(facts: CaseFacts): CaseGroup {
+  if (!isOpen(facts)) return "closed";
+  return dueAction(facts) === null ? "active" : "vote-pending";
+}
+
+/** The Cases card at the time `nowMs`. */
+export function casesCard(cases: readonly CaseFacts[], nowMs: number): CasesCard {
+  const count: Record<CaseGroup, number> = { "vote-pending": 0, active: 0, closed: 0 };
   let nextDeadlineMs: number | null = null;
   for (const facts of cases) {
-    if (!isOpen(facts)) {
-      closed++;
-      continue;
-    }
-    if (!votePending(facts)) {
-      active++;
-      continue;
-    }
-    votePendingCount++;
+    const group = caseGroup(facts);
+    count[group]++;
+    if (!isOpen(facts) || group !== "vote-pending") continue;
     const deadline = periodDeadline(facts, facts.timesPerPeriod);
-    if (deadline !== null && (nextDeadlineMs === null || deadline < nextDeadlineMs)) nextDeadlineMs = deadline;
+    if (deadline !== null && deadline > nowMs && (nextDeadlineMs === null || deadline < nextDeadlineMs))
+      nextDeadlineMs = deadline;
   }
-  return { total: cases.length, votePending: votePendingCount, active, closed, nextDeadlineMs };
+  return {
+    total: cases.length,
+    votePending: count["vote-pending"],
+    active: count.active,
+    closed: count.closed,
+    nextDeadlineMs,
+  };
 }
 
 export interface OngoingEntry {
   readonly facts: OpenCase;
-  /** The previous app's status line: `voting` in the commit and vote periods with a seat of the current round,
+  /** Where the case stands for the account: `voting` in the commit and vote periods with a seat of the current round,
    * `appealed` in those periods with seats of earlier rounds only, `pending` in the evidence and appeal periods. */
   readonly stage: "voting" | "appealed" | "pending";
   /** The step the account must take now (D-48), null when there is none. */
@@ -317,32 +317,13 @@ export interface OngoingEntry {
 }
 
 /** Every open case, classified and in D-48 order (see the module comment). */
-export function ongoingOrder(
-  cases: readonly CaseFacts[],
-  subject: { readonly chainId: CourtChainId; readonly account: Address; readonly blockNumber: bigint },
-): OngoingEntry[] {
+export function ongoingOrder(cases: readonly CaseFacts[]): OngoingEntry[] {
   const entries = cases.filter(isOpen).map((facts): OngoingEntry => {
-    const status = voteStatus({
-      chainId: subject.chainId,
-      disputeId: facts.disputeId,
-      account: subject.account,
-      blockNumber: subject.blockNumber,
-      period: facts.period,
-      round: facts.round,
-      roundSize: facts.roundSize,
-      drawsInRound: facts.drawsInRound,
-      drawingComplete: facts.drawsInRound === facts.roundSize,
-      subcourtID: facts.subcourtID,
-      hiddenVotes: facts.hiddenVotes,
-      numberOfChoices: facts.numberOfChoices,
-      ruled: facts.ruled,
-      seats: facts.seats,
-    });
     const voting = facts.period === Period.commit || facts.period === Period.vote;
     return {
       facts,
       stage: !voting ? "pending" : facts.seats.length > 0 ? "voting" : "appealed",
-      action: status.action !== null && status.sendList.length > 0 ? status.action : null,
+      action: dueAction(facts),
       deadlineMs: periodDeadline(facts, facts.timesPerPeriod),
     };
   });

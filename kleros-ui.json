@@ -257,6 +257,7 @@
         "video icon",
         "link icon",
         "gavel icon",
+        "bell icon",
         "check mark",
         "skills icon",
         "alert icon",
@@ -541,6 +542,20 @@
       "createdWith": "3.11.0-beta.1"
     },
     {
+      "name": "TimeLeft",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "time left",
+        "countdown text",
+        "deadline",
+        "due in",
+        "how far away"
+      ],
+      "importPath": "./ui/TimeLeft",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
       "name": "TextButton",
       "status": "local",
       "kind": "ui",
@@ -565,6 +580,19 @@
         "icon tab card"
       ],
       "importPath": "./ui/CardFrame",
+      "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "CardRow",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "card row",
+        "divided row",
+        "row that is a link",
+        "list row"
+      ],
+      "importPath": "./ui/CardRow",
       "createdWith": "3.11.0-beta.1"
     },
     {

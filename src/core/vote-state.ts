@@ -213,9 +213,11 @@ const NO_STATUS: VoteStatus = {
   allVoted: false,
 };
 
-/** The panel's status from a state (pure). Every seat counts, not one (C22, S-A5). A value that is not a
- * readVoteState state: no seat, nothing to send. */
-export function voteStatus(state: VoteState): VoteStatus {
+type VotesOfPeriod = Pick<VoteState, "period" | "hiddenVotes" | "seats">;
+
+/** The status of the account's seats in a round (pure). Every seat counts, not one (C22, S-A5). Never throws: for a
+ * value it cannot read, no seat and nothing to send. */
+export function voteStatus(state: VotesOfPeriod): VoteStatus {
   try {
     return statusOf(state);
   } catch {
@@ -223,7 +225,7 @@ export function voteStatus(state: VoteState): VoteStatus {
   }
 }
 
-function statusOf(state: VoteState): VoteStatus {
+function statusOf(state: VotesOfPeriod): VoteStatus {
   const seats = [...state.seats].sort((a, b) => compareBigInt(a.voteID, b.voteID));
   const drawn = seats.length > 0;
   let action: VoteAction | null = null;

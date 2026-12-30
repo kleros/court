@@ -4,6 +4,7 @@ import {
   answerOptions,
   disputeExists,
   holdsDispute,
+  latestHeader,
   loadCaseFile,
   Period,
   periodDeadline,
@@ -54,13 +55,6 @@ interface CaseReading {
 
 const caseKey = (chainId: CourtChainId, disputeId: bigint) => queryKey("case", chainId, undefined, disputeId);
 
-/** The chain's latest block; a block without its number or its time rejects, because a read cannot be placed in it. */
-async function readLatestBlock(config: CourtConfig, chainId: CourtChainId) {
-  const { number, timestamp } = await readClient(config, chainId).getBlock();
-  if (number === null || timestamp === undefined) throw new Error(`Chain ${chainId} answered an incomplete block`);
-  return { number, timestamp };
-}
-
 /**
  * The case at the chain's latest block, whose time sets the chain clock as soon as it arrives. A node behind the one
  * that answered before changes nothing: what `client` holds is returned when the block is older than its state's, or
@@ -74,7 +68,7 @@ async function readCase(
   disputeId: bigint,
 ): Promise<CaseReading> {
   const { data: known, error } = client.getQueryState<CaseReading>(caseKey(chainId, disputeId)) ?? {};
-  const block = await readLatestBlock(config, chainId);
+  const block = await latestHeader(readClient(config, chainId));
   clock.sample(chainId, block);
   if (known?.state !== undefined && block.number < known.state.blockNumber) {
     if (error) throw error;
@@ -400,7 +394,7 @@ export type CaseFileOutcome =
 const MOST_RESERVED = 255;
 
 /** A field of an object read from outside. */
-const field = (value: unknown, name: string): unknown =>
+export const field = (value: unknown, name: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[name] : undefined;
 
 /** The answers of a case file: core's, or none when it has more reserved ones than the page lists. */
@@ -411,7 +405,7 @@ export function caseAnswerOptions({ caseFile, reality }: CaseFileLoad): AnswerOp
 }
 
 /** What a load came to. The options are judged last: core empties them after every failure before them. */
-function caseFileOutcome(load: CaseFileLoad): CaseFileOutcome {
+export function caseFileOutcome(load: CaseFileLoad): CaseFileOutcome {
   const { status, fallback, script, reality, caseFile } = load;
   // Not checked on the chain, the refused file may be another one than the case's own.
   if (fallback !== undefined)

@@ -294,6 +294,21 @@ describe("draws failures on every draws-based read (T03-draws-failure-spinner, P
     }
   });
 
+  it("gives not-configured, with no request, on every draws-based read without a read RPC or a KlerosLiquid address", async () => {
+    const { fetch } = serveSubgraph({});
+    const { config, calls } = setup([]);
+    for (const missing of [{ rpcUrls: {} }, { contracts: {} }])
+      for (const read of reads)
+        expect(await createDashboardSession({ ...config, ...missing })[read](100, juror), read).toEqual({
+          status: "error",
+          kind: "not-configured",
+          chainId: 100,
+          account: juror,
+        });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
   it("gives inconsistent for a draw row that does not parse", async () => {
     for (const read of reads) {
       serveSubgraph({ draws: { rows: [{ ...drawRow(juror, 5, 0, 0), voteID: "x" }] }, shifts: { rows: [] } });
@@ -606,12 +621,6 @@ describe("readVotingPerformance (D-39, C3, C4)", () => {
       status: "error",
       kind: "subgraph-failed",
     });
-    serveSubgraph({ draws: { rows: [] } });
-    const noRpc = { ...setup([]).config, rpcUrls: {} };
-    expect(await createDashboardSession(noRpc).readVotingPerformance(100, juror)).toMatchObject({
-      status: "error",
-      kind: "not-configured",
-    });
   });
 
   it("keeps a paid round's verdict per account: the next call reads only rounds not yet paid", async () => {
@@ -690,6 +699,9 @@ const openModel = (
   rounds: [{ seats: [...mine, them(false)] }],
 });
 
+/** A session told a time before the deadline of every case here. */
+const EARLY = { now: () => 0 };
+
 describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
   // Court 0 open, court 15 hidden. Deadlines: lastPeriodChange + timesPerPeriod[period].
   const models = [
@@ -707,12 +719,13 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
       [0n, false],
       [15n, true],
     ]);
-    const session = createDashboardSession(config);
+    const session = createDashboardSession(config, EARLY);
     expect(await session.readCasesCard(100, juror)).toEqual({
       status: "ok",
       chainId: 100,
       account: juror,
       blockNumber: 0x100n,
+      listedSeats: 7,
       card: { total: 7, votePending: 3, active: 3, closed: 1, nextDeadlineMs: 700_000 },
     });
     const ongoing = await session.readOngoingCases(100, juror);
@@ -723,7 +736,50 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
       [1050n, "vote", "voting", 1_300_000],
       [1052n, "vote", "voting", 1_400_000],
     ]);
-    expect(Object.isFrozen(ongoing.cards[0])).toBe(true);
+  });
+
+  it("finds the next deadline by the time it is given for the chain when the chain has answered", async () => {
+    const { config } = casesSetup(models, [
+      [0n, false],
+      [15n, true],
+    ]);
+    const gate = holding(config, (method) => method === "eth_blockNumber");
+    let time = 0;
+    const now = (chainId: number) => (chainId === 100 ? time : NaN);
+    const read = createDashboardSession(gate.config, { now }).readCasesCard(100, juror);
+    await vi.waitFor(() => expect(gate.held).toHaveLength(1));
+    time = 700_000;
+    gate.release();
+    expect(await read).toMatchObject({ card: { votePending: 3, nextDeadlineMs: 1_300_000 } });
+  });
+
+  it("finds the next deadline by the device's clock when it is given no time", async () => {
+    const { config } = casesSetup(models, [
+      [0n, false],
+      [15n, true],
+    ]);
+    const session = createDashboardSession(config);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (const [time, nextDeadlineMs] of [
+      [1_299_999, 1_300_000],
+      [1_400_000, null],
+    ] as const) {
+      vi.setSystemTime(time);
+      expect(await session.readCasesCard(100, juror)).toMatchObject({ card: { votePending: 3, nextDeadlineMs } });
+    }
+  });
+
+  it("says how many seats the subgraph lists for the account: each seat of every round, of closed cases too", async () => {
+    const appealed: DisputeModel = {
+      ...openModel(5n, 2, 10n, []),
+      rounds: [{ seats: [me(true, 1n), me(true, 1n), them(true, 1n)] }, { seats: [me(false), them(false)] }],
+    };
+    const closed = openModel(6n, 4, 10n, [me(true, 1n), me(true, 1n)]);
+    const { config } = casesSetup([appealed, closed], [[0n, false]]);
+    expect(await createDashboardSession(config).readCasesCard(100, juror)).toMatchObject({
+      listedSeats: 5,
+      card: { total: 2, votePending: 1, closed: 1 },
+    });
   });
 
   it("orders the other open cases by deadline with the higher case number first on a tie", async () => {
@@ -823,6 +879,7 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
         serveSubgraph({ draws: { rows: order.map((voteId) => drawRow(juror, 9, 0, voteId)) } });
         const session = createDashboardSession(
           setup([...disputeAnswers(model), ...courtAnswers(100, 0n, false, TIMES)]).config,
+          EARLY,
         );
         const allVoted = votedSeats.length === 2;
         expect(await session.readCasesCard(100, juror)).toMatchObject({
@@ -863,6 +920,7 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
         serveSubgraph({ draws: { rows: order.map((voteId) => drawRow(juror, 61, 0, voteId)) } });
         const session = createDashboardSession(
           setup([...disputeAnswers(model), ...courtAnswers(100, 2n, true, TIMES)]).config,
+          EARLY,
         );
         const allCommitted = committedSeats.length === 2;
         expect(await session.readCasesCard(100, juror)).toMatchObject({
@@ -888,6 +946,7 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
     serveSubgraph({ draws: { rows: [drawRow(juror, 7, 10, 0), drawRow(juror, 7, 2, 1)] } });
     const session = createDashboardSession(
       setup([...disputeAnswers(model), ...courtAnswers(100, 0n, false, TIMES)]).config,
+      EARLY,
     );
     expect(await session.readCasesCard(100, juror)).toMatchObject({
       status: "ok",

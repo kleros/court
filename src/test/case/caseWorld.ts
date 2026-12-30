@@ -1,11 +1,12 @@
 import { act } from "@testing-library/react";
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 import type { CaseFileLoad, CourtChainId, VoteStorage } from "../../core/index.ts";
 import { ARBITRABLE, courtAnswers, disputeAnswers, type DisputeModel } from "../../core/testing/dashboard-fixture.ts";
 import { logChain, type RawLog } from "../../core/testing/log-fixture.ts";
 import { addresses, calldata, fixtureConfig, words, type Answer, type Call } from "../../core/testing/rpc-fixture.ts";
 import { createQueryClient } from "../../data/queryClient.tsx";
 import { createServices } from "../../data/services.ts";
+import { deferred } from "../deferred.ts";
 import { coreWalletDouble, type CoreWalletAnswers } from "../wallet/coreWalletDouble.ts";
 
 // A case on a chain the test sets, for the tests of the case page and of its reads: the contracts' answers, the latest
@@ -177,6 +178,24 @@ export async function pass(ms: number) {
   for (let n = 0; n < 5; n++) await step(10);
 }
 
+/** Holds every call of `read` until the test answers it; an Error fails it. */
+export function hold(read: Mock) {
+  const held: ReturnType<typeof deferred<unknown>>[] = [];
+  read.mockImplementation(() => {
+    const next = deferred<unknown>();
+    held.push(next);
+    return next.promise;
+  });
+  return {
+    count: () => held.length,
+    async answer(call: number, value: unknown) {
+      if (value instanceof Error) held[call]?.reject(value);
+      else held[call]?.resolve(value);
+      await pass(0);
+    },
+  };
+}
+
 export const loaded = (changes: Partial<CaseFileLoad> = {}): CaseFileLoad => ({
   status: "verified",
   caseFile: { title: "Case", rulingOptions: { type: "single-select", titles: ["Yes", "No"] } },
@@ -185,3 +204,6 @@ export const loaded = (changes: Partial<CaseFileLoad> = {}): CaseFileLoad => ({
   ignoredLogs: 0,
   ...changes,
 });
+
+/** A load of a case file with this title. */
+export const titled = (title: unknown, load: Partial<CaseFileLoad> = {}) => loaded({ caseFile: { title }, ...load });

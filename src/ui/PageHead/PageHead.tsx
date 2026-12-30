@@ -9,7 +9,7 @@ export interface PageHeadProps {
   chain?: string;
   /** The page's description or lines under the title. */
   children?: ReactNode;
-  /** The page's actions, right of the title (under it on a phone). */
+  /** The page's actions, right of the title; under it on a phone, and on a tablet when both do not fit. */
   actions?: ReactNode;
   /** A row under the title at the head's full width. */
   below?: ReactNode;
@@ -38,7 +38,7 @@ export function PageHead({
     <Card fluid className={cn("relative min-w-0 overflow-hidden", className)}>
       <div
         className={cn(
-          "flex gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:p-6",
+          "flex gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:p-6 sm:max-lg:flex-wrap",
           compactOnPhone ? "max-sm:flex-wrap max-sm:items-center max-sm:gap-y-1" : "flex-col",
         )}
       >

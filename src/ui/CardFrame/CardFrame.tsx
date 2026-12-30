@@ -20,6 +20,8 @@ export interface CardFrameProps {
   children?: ReactNode;
   /** The body's id, for what controls it. */
   bodyId?: string;
+  /** The body edge to edge: rows with a line between them. */
+  rows?: boolean;
   /** A violet head: the reader can send something from this card now. */
   live?: boolean;
 }
@@ -31,6 +33,7 @@ export function CardFrame({
   headRow = (row) => <div {...row} />,
   children,
   bodyId,
+  rows = false,
   live = false,
 }: Readonly<CardFrameProps>) {
   const parts = Children.toArray(children);
@@ -55,7 +58,12 @@ export function CardFrame({
           ),
         })}
       </div>
-      {filled && (
+      {filled && rows && (
+        <div id={bodyId} className="divide-klerosUIComponentsStroke divide-y">
+          {parts}
+        </div>
+      )}
+      {filled && !rows && (
         <div id={bodyId} className="flex">
           {/* The space under the tab, so the body stands in line with the head. */}
           <span aria-hidden="true" className="hidden w-16 flex-none xl:block" />

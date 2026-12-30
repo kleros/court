@@ -48,6 +48,7 @@ export interface Services {
 
 /** Called once per document, outside render. `storage` undefined: nothing is stored or read back. */
 export function createServices(config: CourtConfig, storage: VoteStorage | undefined, wallet: CoreWallet): Services {
+  const clock = createChainClock();
   return {
     config,
     wallet,
@@ -57,10 +58,10 @@ export function createServices(config: CourtConfig, storage: VoteStorage | undef
     claims: createClaimSession({ storage }),
     atlas: createAtlasSession({ storage }),
     notifications: createNotificationSession(config, { storage }),
-    dashboard: createDashboardSession(config),
+    dashboard: createDashboardSession(config, { now: (chainId) => Date.now() + (clock.offset(chainId) ?? 0) }),
     appeal: createAppealSession(),
     evidenceReloads: createEvidenceReloads(),
-    clock: createChainClock(),
+    clock,
     runScript,
   };
 }

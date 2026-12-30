@@ -12,13 +12,14 @@ function formatDecimal(value: bigint, options: Intl.NumberFormatOptions): string
 
 /**
  * An 18-decimal amount as text: with `fractionDigits` digits, rounded half away from zero, or whole and truncated when
- * `fractionDigits` is 0; grouped, in the browser's locale.
+ * `fractionDigits` is 0; grouped, in the browser's locale. No sign on what shows as 0.
  */
 export function formatAmountText(value: bigint, fractionDigits: number): string {
   return formatDecimal(value, {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
     roundingMode: fractionDigits === 0 ? "trunc" : "halfExpand",
+    signDisplay: "negative",
   });
 }
 

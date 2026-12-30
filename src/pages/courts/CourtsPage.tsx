@@ -26,7 +26,6 @@ import {
   AmountText,
   Button,
   Card,
-  ConnectButton,
   EmptyCard,
   ErrorState,
   FailedFigure,
@@ -47,7 +46,14 @@ import {
   withUnit,
 } from "../../ui/index.ts";
 import { useConnect, useWallet } from "../../wallet/index.ts";
-import { numberedCourt, RouterLink, useCourtLabels, type CourtLabel } from "../../widgets/index.ts";
+import {
+  BuyPnkButton,
+  ConnectCard,
+  numberedCourt,
+  RouterLink,
+  useCourtLabels,
+  type CourtLabel,
+} from "../../widgets/index.ts";
 import { BalanceBand } from "./BalanceBand.tsx";
 import { CourtCard } from "./CourtCard.tsx";
 import { useStakePress } from "./stakePress.tsx";
@@ -59,9 +65,6 @@ export interface CourtsPageProps extends PageProps {
   /** Reports a section that failed to draw, once; injected, so pages import no reporting code. */
   readonly onError: (error: unknown, errorInfo: ErrorInfo) => void;
 }
-
-/** The chains PNK can be bought on through the app. */
-const BUY_PNK_CHAINS: ReadonlySet<CourtChainId> = new Set([1, 100]);
 
 const STAKED_HELP = "The more you stake, the higher your chances of being drawn as a juror.";
 const LOCKED_HELP = [
@@ -406,16 +409,7 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
 
   const actions = (
     <>
-      {BUY_PNK_CHAINS.has(chainId) && (
-        <Button
-          variant="secondary"
-          text="Buy PNK"
-          className="max-sm:flex-1"
-          onPress={() => {
-            void navigate(paths.tokens(chainId));
-          }}
-        />
-      )}
+      <BuyPnkButton chainId={chainId} className="max-sm:flex-1" />
       <Button
         text="Join a Court"
         className="max-sm:flex-1"
@@ -489,18 +483,7 @@ export function CourtsPage({ chainLabel, onError }: Readonly<CourtsPageProps>) {
   } else if (connect.waiting) {
     band = <BandLoading />;
     body = <CourtsLoading />;
-  } else if (wallet.kind !== "connected")
-    body = (
-      <EmptyCard
-        icon="wallet"
-        title="Connect your wallet"
-        action={
-          <div className="pt-2">
-            <ConnectButton busy={connect.busy} isDisabled={connect.disabled} onPress={() => connect.press(chainId)} />
-          </div>
-        }
-      />
-    );
+  } else if (wallet.kind !== "connected") body = <ConnectCard chainId={chainId} />;
 
   return (
     <Page gap={4} className={SCREEN_PAGE}>

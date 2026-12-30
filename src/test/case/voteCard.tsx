@@ -25,6 +25,7 @@ import { NO_ANSWERS, useAnswers } from "../../pages/case/answers.ts";
 import { shownFile } from "../../pages/case/caseView.ts";
 import { VoteCard } from "../../pages/case/vote/VoteCard.tsx";
 import { createAppRoutes, useSubject, type CasePageProps } from "../../routing/index.ts";
+import { PLACEHOLDERS } from "../routing/placeholderRoutes.tsx";
 import type { CoreWalletAnswers } from "../wallet/coreWalletDouble.ts";
 import { createConnectedTestWallet, createTestWallet } from "../wallet/testWallet.ts";
 import { A, B, world as caseWorld, LENGTHS, loaded, model, pass } from "./caseWorld.ts";
@@ -82,18 +83,8 @@ function Case({ caseId }: CasePageProps) {
   if (read.data?.dispute === undefined) return null;
   return <FoundCase snapshot={read.data} isCurrent={read.isCurrent} />;
 }
-const None = () => null;
 /** The app's routes, whose case page is the vote card alone. */
-export const Routes = createAppRoutes({
-  Home: None,
-  EmailConfirmation: None,
-  Courts: None,
-  JoinCourt: None,
-  Cases: None,
-  Case,
-  Tokens: None,
-  ConvertPnk: None,
-});
+export const Routes = createAppRoutes({ ...PLACEHOLDERS, Case });
 
 /** A's seats: open, committed, voted, revealed; the votes are for the case's second answer. */
 const SEATS: Readonly<Record<string, SeatModel>> = {

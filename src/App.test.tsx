@@ -1,12 +1,13 @@
 import { act, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { createAppServices, createQueryClient } from "./data/index.ts";
 import { courtConfig } from "./env.ts";
 import { boot } from "./shell/boot.ts";
 import { createThemeStore } from "./shell/theme.ts";
+import { stubOfflineFetch } from "./test/wallet/appKitEnvironment.ts";
 import { readOnlyWallet } from "./wallet/index.ts";
 
 /** Every `services` the app's ServicesProvider was given, so a test sees what the screens get. */
@@ -25,11 +26,15 @@ vi.mock("./data/ServicesProvider.tsx", async (importOriginal) => {
 
 let mounted: Root | undefined;
 
+beforeEach(() => {
+  stubOfflineFetch();
+});
 afterEach(() => {
   act(() => {
     mounted?.unmount();
   });
   mounted = undefined;
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
   document.body.innerHTML = "";
 });
@@ -50,7 +55,7 @@ function renderApp() {
 describe("App", () => {
   it("opened at / without a wallet shows the frame and Home on Ethereum Mainnet", async () => {
     renderApp();
-    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "My Dashboard" })).toBeTruthy();
     expect(screen.getByRole("main").textContent).toContain("Ethereum Mainnet");
     expect(window.location.pathname).toBe("/1/");
     const brand = screen.getByRole("link", { name: "Kleros Court home" });
@@ -87,7 +92,7 @@ describe("App", () => {
         });
       },
     });
-    expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "My Dashboard" })).toBeTruthy();
     expect(created).toHaveBeenCalledTimes(1);
     expect(created.mock.results[0]?.value.getDefaultOptions()).toEqual({
       queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },

@@ -1,32 +1,12 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAddress } from "viem";
-import { createCaseFileSession } from "./binding.ts";
-import type { CaseFileLoad } from "./casefile.ts";
-import { loadCaseFile } from "./casefile.ts";
 import type { CourtConfig } from "./config.ts";
-import {
-  createDashboardSession,
-  DASHBOARD_POLICY_TIMEOUT_MS,
-  DASHBOARD_TITLE_TIMEOUT_MS,
-  type OngoingCard,
-} from "./dashboard.ts";
-import {
-  ARBITRABLE,
-  E18,
-  courtAnswers,
-  courtsCardAnswers,
-  disputeAnswers,
-  drawRowsOf,
-  serveSubgraph,
-  type DisputeModel,
-} from "./testing/dashboard-fixture.ts";
+import { createDashboardSession, DASHBOARD_POLICY_TIMEOUT_MS } from "./dashboard.ts";
+import { E18, courtsCardAnswers } from "./testing/dashboard-fixture.ts";
 import { fixtureConfig, type Answer } from "./testing/rpc-fixture.ts";
 
-vi.mock("./casefile.ts", () => ({ loadCaseFile: vi.fn() }));
-
 const juror = getAddress("0x00000000000000000000000000000000000a11ce");
-const other = getAddress("0x0000000000000000000000000000000000000b0b");
 const CID = "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG";
 const GATEWAY = "http://gateway.invalid";
 
@@ -53,10 +33,6 @@ function serveFiles(files: Readonly<Record<string, FileAnswer>>) {
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
-
-beforeEach(() => {
-  vi.mocked(loadCaseFile).mockReset();
-});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -148,148 +124,5 @@ describe("readCourtsCard (the Courts card, P27)", () => {
       status: "error",
       kind: "not-configured",
     });
-  });
-});
-
-const TIMES = [100n, 200n, 300n, 400n] as const;
-
-function ongoingSetup(count: number) {
-  const models: DisputeModel[] = Array.from({ length: count }, (_, i) => ({
-    chainId: 100,
-    disputeId: BigInt(2000 + i),
-    period: 0,
-    lastPeriodChange: BigInt(1000 + i),
-    ruled: false,
-    rounds: [{ seats: [{ account: juror }, { account: other }] }],
-  }));
-  serveSubgraph({ draws: { rows: models.flatMap((model) => drawRowsOf(model, juror)) } });
-  return setup([...models.flatMap((model) => disputeAnswers(model)), ...courtAnswers(100, 0n, false, TIMES)]);
-}
-
-const loaded = (caseFile: unknown, fields: Partial<CaseFileLoad> = {}): CaseFileLoad => ({
-  status: "verified",
-  caseFile,
-  problems: [],
-  fromCache: false,
-  ignoredLogs: 0,
-  ...fields,
-});
-
-describe("loadOngoingTitle (S-B-bind, C17, P36)", () => {
-  it("loads titles only for the cards shown, through loadCaseFile in the card context with the read's dispute facts", async () => {
-    const config = ongoingSetup(5);
-    const session = createDashboardSession(config);
-    const ongoing = await session.readOngoingCases(100, juror);
-    if (ongoing.status !== "ok") throw new Error("expected ok");
-    expect(ongoing.openCount).toBe(5);
-    expect(ongoing.cards.map((card) => card.disputeId)).toEqual([2000n, 2001n, 2002n]);
-    const caseFiles = createCaseFileSession();
-    vi.mocked(loadCaseFile).mockResolvedValue(loaded({ title: "Is this item compliant?" }));
-    const card = ongoing.cards[1] as OngoingCard;
-    expect(await session.loadOngoingTitle(caseFiles, card)).toEqual({
-      status: "ok",
-      chainId: 100,
-      account: juror,
-      disputeId: 2001n,
-      title: "Is this item compliant?",
-      load: loaded({ title: "Is this item compliant?" }),
-    });
-    expect(vi.mocked(loadCaseFile).mock.calls).toEqual([
-      [
-        config,
-        caseFiles,
-        {
-          chainId: 100,
-          disputeId: 2001n,
-          dispute: { arbitrated: getAddress(ARBITRABLE), ruled: false },
-          context: "card",
-        },
-      ],
-    ]);
-  });
-
-  it("refuses a card this session did not return, with no case file read", async () => {
-    const config = ongoingSetup(1);
-    const session = createDashboardSession(config);
-    const ongoing = await session.readOngoingCases(100, juror);
-    if (ongoing.status !== "ok") throw new Error("expected ok");
-    const card = ongoing.cards[0] as OngoingCard;
-    const caseFiles = createCaseFileSession();
-    expect(await session.loadOngoingTitle(caseFiles, { ...card })).toEqual({
-      status: "error",
-      kind: "invalid-request",
-    });
-    expect(await session.loadOngoingTitle(caseFiles, { ...card, disputeId: 1n })).toEqual({
-      status: "error",
-      kind: "invalid-request",
-    });
-    expect(await createDashboardSession(config).loadOngoingTitle(caseFiles, card)).toEqual({
-      status: "error",
-      kind: "invalid-request",
-    });
-    expect(await session.loadOngoingTitle(caseFiles, null as never)).toEqual({
-      status: "error",
-      kind: "invalid-request",
-    });
-    expect(loadCaseFile).not.toHaveBeenCalled();
-  });
-
-  it("drops a title for an account no longer named: before the load and when it comes back late", async () => {
-    const config = ongoingSetup(1);
-    const session = createDashboardSession(config);
-    const ongoing = await session.readOngoingCases(100, juror);
-    if (ongoing.status !== "ok") throw new Error("expected ok");
-    const card = ongoing.cards[0] as OngoingCard;
-    const caseFiles = createCaseFileSession();
-    let finish: (load: CaseFileLoad) => void = () => undefined;
-    vi.mocked(loadCaseFile).mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    const late = session.loadOngoingTitle(caseFiles, card);
-    serveSubgraph({ shifts: { rows: [] } });
-    await session.readRewards(100, other);
-    finish(loaded({ title: "late" }));
-    expect(await late).toEqual({ status: "superseded", chainId: 100, account: juror });
-    expect(await session.loadOngoingTitle(caseFiles, card)).toEqual({
-      status: "superseded",
-      chainId: 100,
-      account: juror,
-    });
-    expect(loadCaseFile).toHaveBeenCalledTimes(1);
-  });
-
-  it("gives unavailable once the case file load takes longer than DASHBOARD_TITLE_TIMEOUT_MS", async () => {
-    const config = ongoingSetup(1);
-    const session = createDashboardSession(config);
-    const ongoing = await session.readOngoingCases(100, juror);
-    if (ongoing.status !== "ok") throw new Error("expected ok");
-    const card = ongoing.cards[0] as OngoingCard;
-    vi.useFakeTimers();
-    vi.mocked(loadCaseFile).mockReturnValue(new Promise(() => undefined));
-    let result: unknown = "not settled";
-    void session.loadOngoingTitle(createCaseFileSession(), card).then((title) => (result = title));
-    await vi.advanceTimersByTimeAsync(DASHBOARD_TITLE_TIMEOUT_MS - 1);
-    expect(result).toBe("not settled");
-    await vi.advanceTimersByTimeAsync(1);
-    expect(result).toEqual({ status: "error", kind: "unavailable", chainId: 100, account: juror });
-    expect(DASHBOARD_TITLE_TIMEOUT_MS).toBeGreaterThan(120_000);
-  });
-
-  it("gives not-configured when loadCaseFile cannot load on this config, and no title for a file without a text title", async () => {
-    const config = ongoingSetup(1);
-    const session = createDashboardSession(config);
-    const ongoing = await session.readOngoingCases(100, juror);
-    if (ongoing.status !== "ok") throw new Error("expected ok");
-    const card = ongoing.cards[0] as OngoingCard;
-    const caseFiles = createCaseFileSession();
-    vi.mocked(loadCaseFile).mockRejectedValueOnce(new Error("No case file service configured"));
-    expect(await session.loadOngoingTitle(caseFiles, card)).toEqual({
-      status: "error",
-      kind: "not-configured",
-      chainId: 100,
-      account: juror,
-    });
-    for (const caseFile of [{ title: 7 }, "text", null, {}]) {
-      vi.mocked(loadCaseFile).mockResolvedValueOnce(loaded(caseFile, { status: "unverifiable", reason: "failed" }));
-      expect(await session.loadOngoingTitle(caseFiles, card)).toMatchObject({ status: "ok", title: undefined });
-    }
   });
 });

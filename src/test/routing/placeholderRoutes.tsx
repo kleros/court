@@ -1,4 +1,4 @@
-import { createAppRoutes, type CasePageProps, type PageProps } from "../../routing/index.ts";
+import { createAppRoutes, type AppPages, type CasePageProps, type PageProps } from "../../routing/index.ts";
 import { Page, PageHead, SCREEN_PAGE } from "../../ui/index.ts";
 
 // The app's routes with every page a placeholder that shows its name and chain, for tests of
@@ -29,7 +29,8 @@ function CasePlaceholder({ chainLabel, caseId, followedFromLabel }: CasePageProp
   );
 }
 
-export const PlaceholderRoutes = createAppRoutes({
+/** The pages themselves, for a test that puts one real page among them. */
+export const PLACEHOLDERS: AppPages = {
   Home: placeholder("Home"),
   EmailConfirmation: placeholder("Email confirmation"),
   Courts: placeholder("Courts"),
@@ -38,4 +39,6 @@ export const PlaceholderRoutes = createAppRoutes({
   Case: CasePlaceholder,
   Tokens: placeholder("Buy PNK"),
   ConvertPnk: placeholder("Convert PNK"),
-});
+};
+
+export const PlaceholderRoutes = createAppRoutes(PLACEHOLDERS);

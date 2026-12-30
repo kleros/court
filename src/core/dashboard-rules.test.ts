@@ -238,19 +238,18 @@ function open(disputeId: bigint, fields: Partial<OpenCase>): OpenCase {
     disputeId,
     period: 0,
     lastPeriodChange: 1_000n,
-    subcourtID: 0n,
     arbitrated: other,
-    numberOfChoices: 2n,
-    drawsInRound: 3n,
     ruled: false,
     round: 0n,
-    roundSize: 3n,
     hiddenVotes: false,
     timesPerPeriod: [100n, 200n, 300n, 400n],
     seats: [],
     ...fields,
   };
 }
+
+/** A time before the deadline of every case here. */
+const EARLY = 0;
 
 describe("casesCard (with D-38)", () => {
   it("counts Closed, Active and Vote Pending, with the soonest Vote Pending deadline", () => {
@@ -263,7 +262,7 @@ describe("casesCard (with D-38)", () => {
       open(6n, { period: 2, seats: [slot(1n, { voted: true, choice: 1n })] }),
       open(7n, { period: 1, seats: [] }),
     ];
-    expect(casesCard(cases)).toEqual({
+    expect(casesCard(cases, EARLY)).toEqual({
       total: 7,
       votePending: 2,
       active: 4,
@@ -275,8 +274,14 @@ describe("casesCard (with D-38)", () => {
   it("D-38: in the commit period a committed seat is done (Active, out of the deadline); uncommitted is Vote Pending", () => {
     const committed = open(8n, { period: 1, hiddenVotes: true, seats: [slot(0n, { commit: COMMIT })] });
     const uncommitted = open(9n, { period: 1, hiddenVotes: true, seats: [slot(0n)], lastPeriodChange: 9_000n });
-    expect(casesCard([committed])).toEqual({ total: 1, votePending: 0, active: 1, closed: 0, nextDeadlineMs: null });
-    expect(casesCard([committed, uncommitted])).toEqual({
+    expect(casesCard([committed], EARLY)).toEqual({
+      total: 1,
+      votePending: 0,
+      active: 1,
+      closed: 0,
+      nextDeadlineMs: null,
+    });
+    expect(casesCard([committed, uncommitted], EARLY)).toEqual({
       total: 2,
       votePending: 1,
       active: 1,
@@ -285,10 +290,27 @@ describe("casesCard (with D-38)", () => {
     });
   });
 
-  it("from the vote period on, a committed seat not revealed is Vote Pending again, and so is one never committed", () => {
-    const revealDue = open(10n, { period: 2, hiddenVotes: true, seats: [slot(0n, { commit: COMMIT })] });
-    const neverCommitted = open(11n, { period: 2, hiddenVotes: true, seats: [slot(1n)] });
-    expect(casesCard([revealDue, neverCommitted]).votePending).toBe(2);
+  it("in the vote period of a hidden-vote court, a seat is pending when it is committed and not revealed; one never committed cannot vote, so it is Active and out of the deadline", () => {
+    const none = slot(0n);
+    const committed = slot(1n, { commit: COMMIT });
+    const revealed = slot(2n, { commit: COMMIT, voted: true, choice: 1n });
+    for (const [seats, votePending] of [
+      [[none], 0],
+      [[committed], 1],
+      [[revealed], 0],
+      [[none, committed], 1],
+      [[committed, none], 1],
+      [[none, revealed], 0],
+      [[committed, revealed], 1],
+      [[none, slot(3n)], 0],
+    ] as const)
+      expect(casesCard([open(10n, { period: 2, hiddenVotes: true, seats })], EARLY)).toEqual({
+        total: 1,
+        votePending,
+        active: 1 - votePending,
+        closed: 0,
+        nextDeadlineMs: votePending === 1 ? (1_000 + 300) * 1000 : null,
+      });
   });
 
   it("C26: Vote Pending while any seat of the current round still needs its vote, whichever seat is listed last; Active once every seat is done", () => {
@@ -296,7 +318,7 @@ describe("casesCard (with D-38)", () => {
     const lastDone = open(12n, { period: 2, seats: [slot(0n), slot(1n, voted)], lastPeriodChange: 4_000n });
     const firstDone = open(13n, { period: 2, seats: [slot(0n, voted), slot(1n)], lastPeriodChange: 4_000n });
     for (const split of [lastDone, firstDone])
-      expect(casesCard([split])).toEqual({
+      expect(casesCard([split], EARLY)).toEqual({
         total: 1,
         votePending: 1,
         active: 0,
@@ -304,37 +326,49 @@ describe("casesCard (with D-38)", () => {
         nextDeadlineMs: (4_000 + 300) * 1000,
       });
     const allDone = open(14n, { period: 2, seats: [slot(2n, voted), slot(10n, voted)] });
-    expect(casesCard([allDone])).toEqual({ total: 1, votePending: 0, active: 1, closed: 0, nextDeadlineMs: null });
+    expect(casesCard([allDone], EARLY)).toEqual({
+      total: 1,
+      votePending: 0,
+      active: 1,
+      closed: 0,
+      nextDeadlineMs: null,
+    });
     // The same every-seat rule as Ongoing Cases (C7).
-    expect(ongoingOrder([lastDone], { chainId: 100, account: juror, blockNumber: 1n })[0]?.action).toBe("vote");
+    expect(ongoingOrder([lastDone])[0]?.action).toBe("vote");
   });
 
-  it("C26 with D-38 per seat: a commit period case is Vote Pending while any seat has no commit, a vote period case while any seat is unrevealed", () => {
+  it("C26 with D-38 per seat: a commit period case is Vote Pending while any seat has no commit", () => {
     const hidden = { period: 1, hiddenVotes: true, lastPeriodChange: 6_000n };
     const lastCommitted = open(15n, { ...hidden, seats: [slot(0n), slot(1n, { commit: COMMIT })] });
-    expect(casesCard([lastCommitted])).toMatchObject({
+    expect(casesCard([lastCommitted], EARLY)).toMatchObject({
       votePending: 1,
       active: 0,
       nextDeadlineMs: (6_000 + 200) * 1000,
     });
     const allCommitted = open(16n, { ...hidden, seats: [slot(0n, { commit: COMMIT }), slot(1n, { commit: COMMIT })] });
-    expect(casesCard([allCommitted])).toMatchObject({ votePending: 0, active: 1, nextDeadlineMs: null });
-    const revealDue = open(17n, {
-      period: 2,
-      hiddenVotes: true,
-      seats: [slot(0n, { commit: COMMIT }), slot(1n, { commit: COMMIT, voted: true, choice: 1n })],
-    });
-    expect(casesCard([revealDue])).toMatchObject({ votePending: 1, active: 0 });
+    expect(casesCard([allCommitted], EARLY)).toMatchObject({ votePending: 0, active: 1, nextDeadlineMs: null });
+  });
+
+  it("gives the soonest deadline later than the time handed in; a case past its deadline is still Vote Pending", () => {
+    // Each in its vote period, which ends 300 s after it began.
+    const endsAt = (disputeId: bigint, seconds: bigint) =>
+      open(disputeId, { period: 2, seats: [slot(0n)], lastPeriodChange: seconds - 300n });
+    const cases = [endsAt(22n, 1_000n), endsAt(23n, 3_000n), endsAt(24n, 2_000n)];
+    for (const [now, nextDeadlineMs] of [
+      [999_999, 1_000_000],
+      [1_000_000, 2_000_000],
+      [2_999_999, 3_000_000],
+      [3_000_000, null],
+    ] as const)
+      expect(casesCard(cases, now)).toEqual({ total: 3, votePending: 3, active: 0, closed: 0, nextDeadlineMs });
   });
 
   it("counts nothing for no case", () => {
-    expect(casesCard([])).toEqual({ total: 0, votePending: 0, active: 0, closed: 0, nextDeadlineMs: null });
+    expect(casesCard([], EARLY)).toEqual({ total: 0, votePending: 0, active: 0, closed: 0, nextDeadlineMs: null });
   });
 });
 
 describe("ongoingOrder (D-48)", () => {
-  const subject = { chainId: 100 as const, account: juror, blockNumber: 7n };
-
   it("puts the cases needing action first, soonest deadline first, then the others by deadline", () => {
     // Deadlines (s): 1001 vote ends 1000+300; 1002 vote ends 900+300 (older case, nearer deadline: first);
     // 1003 evidence ends 100+100; 1004 appeal ends 500+400; 1005 closed.
@@ -345,7 +379,7 @@ describe("ongoingOrder (D-48)", () => {
       open(1004n, { period: 3, lastPeriodChange: 500n }),
       { disputeId: 1005n, period: 4 },
     ];
-    const order = ongoingOrder(cases, subject);
+    const order = ongoingOrder(cases);
     expect(order.map((entry) => entry.facts.disputeId)).toEqual([1002n, 1001n, 1003n, 1004n]);
     expect(order.map((entry) => entry.action)).toEqual(["vote", "vote", null, null]);
     expect(order.map((entry) => entry.deadlineMs)).toEqual([1_200_000, 1_300_000, 200_000, 900_000]);
@@ -361,13 +395,7 @@ describe("ongoingOrder (D-48)", () => {
       open(1030n, { period: 2, lastPeriodChange: 50n, seats: [slot(0n)] }),
       open(1031n, { period: 2, lastPeriodChange: 50n, seats: [slot(1n)] }),
     ];
-    expect(ongoingOrder(cases, subject).map((entry) => entry.facts.disputeId)).toEqual([
-      1031n,
-      1030n,
-      1038n,
-      1042n,
-      1041n,
-    ]);
+    expect(ongoingOrder(cases).map((entry) => entry.facts.disputeId)).toEqual([1031n, 1030n, 1038n, 1042n, 1041n]);
   });
 
   it("classifies commit, reveal and vote by the dispute's period, with D-38 and C7", () => {
@@ -382,7 +410,7 @@ describe("ongoingOrder (D-48)", () => {
       open(7n, { period: 2, seats: [] }),
       open(8n, { period: 0, seats: [] }),
     ];
-    const byId = new Map(ongoingOrder(cases, subject).map((entry) => [entry.facts.disputeId, entry]));
+    const byId = new Map(ongoingOrder(cases).map((entry) => [entry.facts.disputeId, entry]));
     expect(byId.size).toBe(8);
     expect(byId.get(1n)).toMatchObject({ action: "commit", stage: "voting" });
     expect(byId.get(2n)).toMatchObject({ action: null, stage: "voting" });
@@ -394,17 +422,16 @@ describe("ongoingOrder (D-48)", () => {
     expect(byId.get(8n)).toMatchObject({ action: null, stage: "pending" });
   });
 
-  it("puts a hidden-court seat never committed in the vote period with the other cases, while the Cases card counts it Vote Pending", () => {
+  it("puts a hidden-court seat never committed in the vote period with the other cases", () => {
     const neverCommitted = open(20n, { hiddenVotes: true, period: 2, lastPeriodChange: 10n, seats: [slot(0n)] });
     const voteDue = open(21n, { period: 2, lastPeriodChange: 5_000n, seats: [slot(0n)] });
-    expect(ongoingOrder([neverCommitted, voteDue], subject).map((entry) => entry.facts.disputeId)).toEqual([21n, 20n]);
-    expect(casesCard([neverCommitted]).votePending).toBe(1);
+    expect(ongoingOrder([neverCommitted, voteDue]).map((entry) => entry.facts.disputeId)).toEqual([21n, 20n]);
   });
 
   it("keeps a case whose court has no length for its period after the others of its group", () => {
     const noLength = open(30n, { period: 0, timesPerPeriod: [] as unknown as OpenCase["timesPerPeriod"] });
     const later = open(31n, { period: 0, lastPeriodChange: 9_999_999n });
-    expect(ongoingOrder([noLength, later], subject).map((entry) => [entry.facts.disputeId, entry.deadlineMs])).toEqual([
+    expect(ongoingOrder([noLength, later]).map((entry) => [entry.facts.disputeId, entry.deadlineMs])).toEqual([
       [31n, (9_999_999 + 100) * 1000],
       [30n, null],
     ]);

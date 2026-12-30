@@ -1,6 +1,7 @@
 import { CasePage } from "./pages/case/index.ts";
 import { CourtsPage, JoinCourtPage } from "./pages/courts/index.ts";
 import { EmailConfirmationPage } from "./pages/email-confirmation/index.ts";
+import { HomePage } from "./pages/home/index.ts";
 import {
   createAppRoutes,
   type CasePageProps,
@@ -23,6 +24,10 @@ function placeholder(name: string) {
 }
 
 // The pages get the shell's reporter here, for their section boundaries, because pages never import the shell.
+function Home(props: PageProps) {
+  return <HomePage {...props} onError={reportRenderError} />;
+}
+
 function Courts(props: PageProps) {
   return <CourtsPage {...props} onError={reportRenderError} />;
 }
@@ -40,7 +45,7 @@ function EmailConfirmation(props: EmailConfirmationPageProps) {
 }
 
 export const AppRoutes = createAppRoutes({
-  Home: placeholder("Home"),
+  Home,
   EmailConfirmation,
   Courts,
   JoinCourt,

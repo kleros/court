@@ -22,6 +22,11 @@ describe("the page head", () => {
     expect(text.indexOf("Field")).toBeLessThan(text.indexOf("Lower"));
   });
 
+  it("moves the actions under the title on a tablet when both do not fit on one line", () => {
+    render(<PageHead title="My Dashboard" actions={<span>Act</span>} />);
+    expect(screen.getByText("Act").parentElement?.parentElement?.classList).toContain("sm:max-lg:flex-wrap");
+  });
+
   it("draws only the title and the chain when given nothing else", () => {
     render(<PageHead title="Courts" chain="Ethereum Mainnet" />);
     expect(document.body.textContent).toBe("CourtsEthereum Mainnet");

@@ -73,4 +73,31 @@ describe("the chain clock", () => {
     clock.sample(1, { number: 4n, timestamp: BLOCK_TIME - 12n });
     expect(clock.offset(1)).toBe(-THREE_HOURS);
   });
+
+  it("takes a chain's block for recent while the device's clock is less than a minute, either way, from its arrival", () => {
+    const clock = createChainClock();
+    deviceClock(0);
+    expect(clock.isRecent(1)).toBe(false);
+    clock.sample(1, { number: 1n, timestamp: BLOCK_TIME });
+    expect(clock.isRecent(1)).toBe(true);
+    expect(clock.isRecent(100)).toBe(false);
+    for (const [ms, isRecent] of [
+      [59_999, true],
+      [60_000, false],
+      [-60_000, false],
+      [-THREE_HOURS, false],
+    ] as const) {
+      deviceClock(ms);
+      expect(clock.isRecent(1)).toBe(isRecent);
+    }
+  });
+
+  it("gives a time of the chain as the moment the device's clock shows then; unchanged before a chain's first block", () => {
+    const clock = createChainClock();
+    const time = Number(BLOCK_TIME) * 1000 + 5_000;
+    deviceClock(THREE_HOURS);
+    clock.sample(1, { number: 1n, timestamp: BLOCK_TIME });
+    expect(clock.onDevice(1, time)).toBe(time + THREE_HOURS);
+    expect(clock.onDevice(100, time)).toBe(time);
+  });
 });

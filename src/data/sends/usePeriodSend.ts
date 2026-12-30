@@ -12,6 +12,7 @@ import {
 } from "../../core/index.ts";
 import { isUserRejection, observeSend } from "../../wallet/index.ts";
 import { readCaseAgain, type CaseSnapshot } from "../caseReads.ts";
+import { readCaseListsAgain } from "../dashboardReads.ts";
 import { queryKey } from "../queryKeys.ts";
 import type { Services } from "../services.ts";
 import { useServices } from "../ServicesProvider.tsx";
@@ -100,6 +101,7 @@ async function follow(
   });
   const tell = (code: PeriodResultCode) => {
     deliverPeriod(id, code, wallet.account);
+    if (code === "advanced" || code === "ruled") readCaseListsAgain(client, chainId, account);
   };
   const tellAndRead = (code: PeriodResultCode) => {
     tell(code);

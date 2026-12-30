@@ -125,7 +125,6 @@ export {
 } from "./dashboard-rules.ts";
 export {
   DASHBOARD_POLICY_TIMEOUT_MS,
-  DASHBOARD_TITLE_TIMEOUT_MS,
   PAID_ROUNDS_KEPT,
   createDashboardSession,
   type CaseHeaderResult,
@@ -140,7 +139,6 @@ export {
   type DashboardSession,
   type OngoingCard,
   type OngoingResult,
-  type OngoingTitleResult,
   type RewardsResult,
   type VotingPerformanceResult,
 } from "./dashboard.ts";

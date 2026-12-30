@@ -9,6 +9,7 @@ export interface PageLinkComponentProps {
   readonly to: string;
   readonly className: string;
   readonly "aria-label"?: string;
+  readonly onClick?: () => void;
   readonly children: ReactNode;
 }
 

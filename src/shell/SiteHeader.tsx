@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { cn } from "../ui/index.ts";
-import { useMediaQuery } from "./useMediaQuery.ts";
+import { cn, useMediaQuery } from "../ui/index.ts";
 
 interface SiteHeaderProps {
   /** The brand: the logo as a link home. */

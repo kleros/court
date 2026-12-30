@@ -11,6 +11,10 @@ export interface ChainClock {
   /** What to add to the device's clock to get the chain's, in ms: 0 when the chain's last block says nothing against that
    * clock (LATE_NODE_MS); undefined before the first one. */
   offset(chainId: number): number | undefined;
+  /** Whether the device's clock is less than a minute, either way, from where it stood when the chain's last block came. */
+  isRecent(chainId: number): boolean;
+  /** A time of the chain, in ms, as the moment the device's clock shows then; unchanged before the chain's first block. */
+  onDevice(chainId: number, time: number): number;
 }
 
 /**
@@ -19,16 +23,19 @@ export interface ChainClock {
  */
 const LATE_NODE_MS = 5 * 60_000;
 
-/** Each chain's time, from the blocks the app reads anyway: it sends no request of its own. */
+/** Each chain's time, from the blocks that reads of the chain hand in: it sends no request of its own. */
 export function createChainClock(): ChainClock {
-  const samples = new Map<number, { readonly number: bigint; readonly offset: number }>();
+  const samples = new Map<number, { readonly number: bigint; readonly offset: number; readonly at: number }>();
   return {
     sample(chainId, { number, timestamp }) {
       const last = samples.get(chainId);
       if (last !== undefined && number <= last.number) return;
-      const ahead = Number(timestamp) * 1000 - Date.now();
-      samples.set(chainId, { number, offset: ahead < 0 && ahead >= -LATE_NODE_MS ? 0 : ahead });
+      const at = Date.now();
+      const ahead = Number(timestamp) * 1000 - at;
+      samples.set(chainId, { number, offset: ahead < 0 && ahead >= -LATE_NODE_MS ? 0 : ahead, at });
     },
     offset: (chainId) => samples.get(chainId)?.offset,
+    isRecent: (chainId) => Math.abs(Date.now() - (samples.get(chainId)?.at ?? -Infinity)) < 60_000,
+    onDevice: (chainId, time) => time - (samples.get(chainId)?.offset ?? 0),
   };
 }

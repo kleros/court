@@ -34,3 +34,38 @@ describe("a card frame's head", () => {
     expect(headClasses({ children: "Body" })).toEqual(["border-klerosUIComponentsStroke border-b", ...tab]);
   });
 });
+
+describe("a card frame's body", () => {
+  /** The classes of the box that holds the body's two parts, and of what stands beside it. */
+  function bodyClasses(props: { rows?: boolean }) {
+    const { getByText } = render(
+      <CardFrame icon={<svg />} head="Head" bodyId="body" {...props}>
+        <p>First</p>
+        <p>Second</p>
+      </CardFrame>,
+    );
+    const box = getByText("First").parentElement;
+    expect(getByText("Second").parentElement).toBe(box);
+    expect(box?.closest("#body")).not.toBeNull();
+    return [box?.previousElementSibling, box].map((element) => element?.getAttribute("class"));
+  }
+
+  it("is padded and in line with the head, its parts apart", () => {
+    expect(bodyClasses({})).toEqual([
+      "hidden w-16 flex-none xl:block",
+      "flex min-w-0 flex-1 flex-col gap-4 p-4 sm:p-6",
+    ]);
+  });
+
+  it("reaches the card's edges with a line between its rows, and no padding of its own", () => {
+    expect(bodyClasses({ rows: true })).toEqual([
+      "border-klerosUIComponentsStroke border-b",
+      "divide-klerosUIComponentsStroke divide-y",
+    ]);
+  });
+
+  it("is left out when there are no rows", () => {
+    const { container } = render(<CardFrame rows icon={<svg />} head="Head" />);
+    expect(container.firstElementChild?.children).toHaveLength(1);
+  });
+});

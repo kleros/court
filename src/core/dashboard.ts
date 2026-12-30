@@ -1,9 +1,7 @@
 import { getAddress, isAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem";
 import { klerosLiquidAbi } from "./abis.ts";
-import type { CaseFileSession } from "./binding.ts";
-import { loadCaseFile, type CaseFileLoad } from "./casefile.ts";
 import { isCourtChainId, type CourtChainId } from "./chains.ts";
-import { readClient } from "./client.ts";
+import { latestBlock, readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 import { readPolicyUri } from "./courts.ts";
 import { MAX_TALLY_SEATS, readSeatTally, type SeatTally } from "./decision.ts";
@@ -70,9 +68,7 @@ import type { VoteAction } from "./vote-state.ts";
  * - Cases card and Ongoing Cases share one read: disputes(id) of every case, then getDispute(id) of the cases not in
  *   the execution period with courts(c).hiddenVotes and getSubcourt(c).timesPerPeriod of their courts, then getVote of
  *   the account's current-round seats in the commit and vote periods; both cards judge every one of those seats. The
- *   Ongoing result holds only the cards shown (ONGOING_CARD_LIMIT) and the open count; titles come from
- *   loadOngoingTitle, for those cards only (C17), through core/casefile.ts loadCaseFile in the card context (S-B-bind;
- *   the card budget of core/binding.ts).
+ *   Ongoing result holds only the cards shown (ONGOING_CARD_LIMIT) and the open count.
  * - Case results (D-40): My Cases cards from the subgraph lists and disputes(id) + getDispute(id) of every case; the
  *   case header from the chain's seats (readAccountVoteSlots "all") at one block and the subgraph's shifts. A dispute
  *   with more than CASE_HEADER_SLOT_LIMIT vote slots over its rounds gives the header `unreadable` (too-many-seats)
@@ -81,8 +77,7 @@ import type { VoteAction } from "./vote-state.ts";
  *   (core/policy.ts loadPolicy, abandoned after DASHBOARD_POLICY_TIMEOUT_MS) and stakeOf(account, id), each with its
  *   own result.
  * Time limits: subgraph requests SUBGRAPH_TIMEOUT_MS each (core/subgraph.ts); chain requests the read transport's
- * (viem http: 10 s per request); an Ongoing title load DASHBOARD_TITLE_TIMEOUT_MS (then `unavailable`; the case file
- * GET it started is not cancelled); policy files DASHBOARD_POLICY_TIMEOUT_MS.
+ * (viem http: 10 s per request); policy files DASHBOARD_POLICY_TIMEOUT_MS.
  */
 
 /** Paid-round verdicts a session keeps (T09#5). */
@@ -93,10 +88,6 @@ export const CASE_HEADER_SLOT_LIMIT = 4096;
 
 /** Time limit of one policy file load for the Courts card (T01#8). */
 export const DASHBOARD_POLICY_TIMEOUT_MS = 20_000;
-
-/** Time limit of one Ongoing Cases title load (T01#8): above core/casefile.ts's 120 s retry window and its last
- * attempt, so a load that ends inside the window keeps its own result. */
-export const DASHBOARD_TITLE_TIMEOUT_MS = 180_000;
 
 /** getVoteCounter is not called above this numberOfChoices. */
 const MAX_COUNTER_CHOICES = 512n;
@@ -142,9 +133,16 @@ export type VotingPerformanceResult =
   | DashboardFailure;
 
 export type CasesCardResult =
-  ({ readonly status: "ok"; readonly blockNumber: bigint; readonly card: CasesCard } & Named) | DashboardFailure;
+  | ({
+      readonly status: "ok";
+      readonly blockNumber: bigint;
+      /** Seats the display subgraph lists for the account, over every case and round. A draw is final, so a smaller
+       * number than an earlier answer's means that the subgraph fell behind: `card` may then lack a vote still due. */
+      readonly listedSeats: number;
+      readonly card: CasesCard;
+    } & Named)
+  | DashboardFailure;
 
-/** One Ongoing Cases card (frozen; loadOngoingTitle takes only cards this session returned). */
 export interface OngoingCard extends Named {
   readonly disputeId: bigint;
   readonly period: number;
@@ -168,22 +166,6 @@ export type OngoingResult =
       readonly cards: readonly OngoingCard[];
     } & Named)
   | DashboardFailure;
-
-export type OngoingTitleResult =
-  | ({
-      readonly status: "ok";
-      readonly disputeId: bigint;
-      /** The case file's `title` when it is a string (the tamper notice's when `load.fallback` is set). */
-      readonly title: string | undefined;
-      /** loadCaseFile's result: its status (verified, mismatch, no-pointer, unverifiable) and fallback. */
-      readonly load: CaseFileLoad;
-    } & Named)
-  /** `invalid-request`: not a card of this session's Ongoing results; `not-configured`: loadCaseFile cannot load one
-   * on this config (no case file service, gateway, KlerosLiquid address or read RPC); `unavailable`: the load did not
-   * end within DASHBOARD_TITLE_TIMEOUT_MS (retry). */
-  | { readonly status: "error"; readonly kind: "invalid-request" }
-  | ({ readonly status: "error"; readonly kind: "not-configured" | "unavailable" } & Named)
-  | { readonly status: "superseded"; readonly chainId: CourtChainId; readonly account: Address };
 
 export interface CaseResult {
   readonly disputeId: bigint;
@@ -244,7 +226,6 @@ export interface DashboardSession {
   readVotingPerformance(chainId: unknown, account: unknown): Promise<VotingPerformanceResult>;
   readCasesCard(chainId: unknown, account: unknown): Promise<CasesCardResult>;
   readOngoingCases(chainId: unknown, account: unknown): Promise<OngoingResult>;
-  loadOngoingTitle(caseFiles: CaseFileSession, card: OngoingCard): Promise<OngoingTitleResult>;
   readCaseResults(chainId: unknown, account: unknown): Promise<CaseResultsResult>;
   readCaseHeader(chainId: unknown, account: unknown, disputeId: unknown): Promise<CaseHeaderResult>;
   readCourtsCard(chainId: unknown, account: unknown): Promise<CourtsCardResult>;
@@ -341,7 +322,6 @@ interface DisputeState {
   readonly numberOfChoices: bigint;
   readonly period: number;
   readonly lastPeriodChange: bigint;
-  readonly drawsInRound: bigint;
   readonly ruled: boolean;
 }
 
@@ -359,7 +339,7 @@ const disputeState = ([
   numberOfChoices,
   period,
   lastPeriodChange,
-  drawsInRound,
+  ,
   ,
   ruled,
 ]: DisputeTuple): DisputeState => ({
@@ -368,7 +348,6 @@ const disputeState = ([
   numberOfChoices,
   period,
   lastPeriodChange,
-  drawsInRound,
   ruled,
 });
 
@@ -400,18 +379,27 @@ function seatsInRange(rounds: ReadonlyMap<bigint, readonly bigint[]>, votesLengt
   return true;
 }
 
-/** `paidRoundsKept`: the paid-round bound, a non-negative integer (anything else: PAID_ROUNDS_KEPT). */
-export function createDashboardSession(
-  config: CourtConfig,
-  options: { readonly paidRoundsKept?: number } = {},
-): DashboardSession {
+/** What the Cases card and Ongoing Cases are made of. */
+interface CasesFound {
+  readonly blockNumber: bigint;
+  readonly listedSeats: number;
+  readonly cases: readonly CaseFacts[];
+}
+
+interface DashboardOptions {
+  /** The paid-round bound, a non-negative integer (anything else: PAID_ROUNDS_KEPT). */
+  readonly paidRoundsKept?: number;
+  /** The time on a chain, ms: the Cases card's next deadline is later. By default the device's. */
+  readonly now?: (chainId: CourtChainId) => number;
+}
+
+export function createDashboardSession(config: CourtConfig, options: DashboardOptions = {}): DashboardSession {
   let current: string | null = null;
   const flights = new Map<string, Promise<Step<unknown>>>();
-  const limit = options.paidRoundsKept;
+  const { paidRoundsKept: limit, now = () => Date.now() } = options;
   const paid = new Kept<KeptRound>(
     Number.isSafeInteger(limit) && (limit as number) >= 0 ? (limit as number) : PAID_ROUNDS_KEPT,
   );
-  const issued = new WeakSet<object>();
 
   /** Names the session's chain and account; undefined (and nothing named) for an invalid pair. */
   function begin(chainId: unknown, account: unknown): Subject | undefined {
@@ -508,9 +496,11 @@ export function createDashboardSession(
     return step.value;
   }
 
-  async function head(subject: Subject): Promise<bigint> {
+  /** The latest block's number; `own`: from a request of its own, else it can join one under way (latestBlock). */
+  async function head(subject: Subject, own = false): Promise<bigint> {
     try {
-      return await readClient(config, subject.chainId).getBlockNumber({ cacheTime: 0 });
+      const client = readClient(config, subject.chainId);
+      return await (own ? latestBlock(client) : client.getBlockNumber({ cacheTime: 0 }));
     } catch {
       throw new Stop("read-failed");
     }
@@ -766,13 +756,10 @@ export function createDashboardSession(
 
   // Cases card and Ongoing Cases
 
-  /** `close` is called before the block number is asked: no call joins the read after that. */
-  async function caseFacts(subject: Subject, close: () => void): Promise<{ blockNumber: bigint; cases: CaseFacts[] }> {
-    chainConfigured(subject);
-    const list = await seatsOf(subject);
+  /** The cases of `list`'s seats. */
+  async function caseFacts(subject: Subject, list: readonly Seat[]): Promise<CasesFound> {
     const seats = groupSeats(list);
-    close();
-    const blockNumber = await head(subject);
+    const blockNumber = await head(subject, true);
     const ids = [...seats.keys()];
     const disputes = await disputesAt(subject, ids, blockNumber, (state) => state.period !== Period.execution);
     const courts = [
@@ -832,27 +819,26 @@ export function createDashboardSession(
         disputeId,
         period: state.period,
         lastPeriodChange: state.lastPeriodChange,
-        subcourtID: state.subcourtID,
         arbitrated: state.arbitrated,
-        numberOfChoices: state.numberOfChoices,
-        drawsInRound: state.drawsInRound,
         ruled: state.ruled,
         round,
-        roundSize: rounds.votesLengths[Number(round)] as bigint,
         hiddenVotes: court.hiddenVotes,
         timesPerPeriod: court.timesPerPeriod,
         seats: mine,
       };
     });
-    return { blockNumber, cases };
+    return { blockNumber, listedSeats: list.length, cases };
   }
 
-  function sharedCaseFacts(subject: Subject): Promise<Step<{ blockNumber: bigint; cases: CaseFacts[] }>> {
+  function sharedCaseFacts(subject: Subject): Promise<Step<CasesFound>> {
     return share(`cases:${subject.key}`, async (close) => {
       try {
-        return { ok: true, value: await caseFacts(subject, close) };
-      } catch (error) {
+        chainConfigured(subject);
+        const list = await seatsOf(subject);
+        // No call joins this read once it asks for its block number.
         close();
+        return { ok: true, value: await caseFacts(subject, list) };
+      } catch (error) {
         return { ok: false, stop: error instanceof Stop ? error : new Stop("read-failed") };
       }
     });
@@ -869,7 +855,8 @@ export function createDashboardSession(
         chainId: subject.chainId,
         account: subject.account,
         blockNumber: step.value.blockNumber,
-        card: casesCard(step.value.cases),
+        listedSeats: step.value.listedSeats,
+        card: casesCard(step.value.cases, now(subject.chainId)),
       });
     } catch (error) {
       return stopped(subject, error);
@@ -883,21 +870,17 @@ export function createDashboardSession(
       const step = await sharedCaseFacts(subject);
       if (!step.ok) throw step.stop;
       const { blockNumber, cases } = step.value;
-      const entries = ongoingOrder(cases, { chainId: subject.chainId, account: subject.account, blockNumber });
-      const cards = entries.slice(0, ONGOING_CARD_LIMIT).map((entry) => {
-        const card: OngoingCard = Object.freeze({
-          chainId: subject.chainId,
-          account: subject.account,
-          disputeId: entry.facts.disputeId,
-          period: entry.facts.period,
-          stage: entry.stage,
-          action: entry.action,
-          deadlineMs: entry.deadlineMs,
-          dispute: Object.freeze({ arbitrated: entry.facts.arbitrated, ruled: entry.facts.ruled }),
-        });
-        issued.add(card);
-        return card;
-      });
+      const entries = ongoingOrder(cases);
+      const cards = entries.slice(0, ONGOING_CARD_LIMIT).map((entry): OngoingCard => ({
+        chainId: subject.chainId,
+        account: subject.account,
+        disputeId: entry.facts.disputeId,
+        period: entry.facts.period,
+        stage: entry.stage,
+        action: entry.action,
+        deadlineMs: entry.deadlineMs,
+        dispute: { arbitrated: entry.facts.arbitrated, ruled: entry.facts.ruled },
+      }));
       return settle(subject, {
         status: "ok",
         chainId: subject.chainId,
@@ -909,56 +892,6 @@ export function createDashboardSession(
     } catch (error) {
       return stopped(subject, error);
     }
-  }
-
-  async function loadOngoingTitle(caseFiles: CaseFileSession, card: OngoingCard): Promise<OngoingTitleResult> {
-    if (typeof card !== "object" || card === null || !issued.has(card)) return INVALID as OngoingTitleResult;
-    const subject: Subject = { chainId: card.chainId, account: card.account, key: `${card.chainId}:${card.account}` };
-    if (stale(subject)) return superseded(subject);
-    let load: CaseFileLoad | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      load = await Promise.race([
-        loadCaseFile(config, caseFiles, {
-          chainId: card.chainId,
-          disputeId: card.disputeId,
-          dispute: card.dispute,
-          context: "card",
-        }),
-        new Promise<undefined>((resolve) => {
-          timer = setTimeout(() => resolve(undefined), DASHBOARD_TITLE_TIMEOUT_MS);
-        }),
-      ]);
-    } catch {
-      return settle(subject, {
-        status: "error",
-        kind: "not-configured",
-        chainId: subject.chainId,
-        account: subject.account,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-    if (load === undefined)
-      return settle(subject, {
-        status: "error",
-        kind: "unavailable",
-        chainId: subject.chainId,
-        account: subject.account,
-      });
-    const file: unknown = load.caseFile;
-    const title =
-      typeof file === "object" && file !== null && typeof (file as { title?: unknown }).title === "string"
-        ? (file as { title: string }).title
-        : undefined;
-    return settle(subject, {
-      status: "ok",
-      chainId: subject.chainId,
-      account: subject.account,
-      disputeId: card.disputeId,
-      title,
-      load,
-    });
   }
 
   // Case results (D-40)
@@ -1141,7 +1074,6 @@ export function createDashboardSession(
     readVotingPerformance,
     readCasesCard,
     readOngoingCases,
-    loadOngoingTitle,
     readCaseResults,
     readCaseHeader,
     readCourtsCard,

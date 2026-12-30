@@ -4,14 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendPeriodAction, stakeInFlight } from "../../core/index.ts";
 import { locked } from "../../core/staking-send.ts";
 import { executeRulingData, passPeriodData } from "../../core/testing/decision-fixture.ts";
+import { drawRowsOf, serveSubgraph } from "../../core/testing/dashboard-fixture.ts";
 import { addresses } from "../../core/testing/rpc-fixture.ts";
 import { rejection } from "../../core/testing/vote-fixture.ts";
-import { A, B, MINUTE, pass, PERIOD_START } from "../../test/case/caseWorld.ts";
+import { A, B, MINUTE, model, pass, PERIOD_START } from "../../test/case/caseWorld.ts";
+import { caseLists } from "../../test/data/caseLists.tsx";
 import { NOW, periodServices, type PeriodServices } from "../../test/data/periodServices.tsx";
 import { txHash } from "../../test/data/stakeServices.tsx";
 import { deferred } from "../../test/deferred.ts";
 import { heldAnswer } from "../../test/wallet/coreWalletDouble.ts";
 import { useCase, useCasePeriods, type CaseSnapshot } from "../caseReads.ts";
+import type { ReadSubject } from "../courtReads.ts";
+import { useCases } from "../dashboardReads.ts";
 import { dismissPeriodResult, usePeriodOutcomes, usePeriodToasts, type PeriodResultEntry } from "./periodOutcomes.ts";
 import { periodProgressWords, periodResultWords } from "./periodWords.ts";
 import { usePeriodSend } from "./usePeriodSend.ts";
@@ -29,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const short = () => "0x…";
@@ -431,6 +436,100 @@ describe("the page after a press", () => {
     expect(card.lines()).toEqual([]);
     await pass(100);
     expect([card.period(), card.lines()]).toEqual([0, [PASSED]]);
+  });
+});
+
+describe("the home page, after a press whose case was left", () => {
+  const lists = (t: PeriodServices, subject: ReadSubject = { chainId: 1, account: A }, held?: number) =>
+    caseLists(t, () => t.chain.state.period === 1, subject, held);
+
+  it.each([
+    ["shown", 0, [0, 0]],
+    ["still loading", 1, [undefined, undefined]],
+  ])("are read again for the press's account and chain, when they were %s before it", async (_what, held, before) => {
+    const t = periodServices({}, [], 100);
+    const seen = toasts();
+    const card = await open(t);
+    const answer = heldAnswer();
+    t.answers.send = () => answer.promise;
+    card.press();
+    await pass(0);
+    card.leave();
+    const page = lists(t, { chainId: 100, account: A }, held);
+    const others = [lists(t, { chainId: 100, account: B }), lists(t, { chainId: 1, account: A })];
+    await pass(0);
+    expect(page.toVote()).toEqual(before);
+    t.switchAccount(B);
+    t.passes();
+    t.mined(txHash(1));
+    answer.resolve(txHash(1));
+    await pass(4_000);
+    expect(seen.lines()).toEqual([PASSED]);
+    expect([page.toVote(), page.reads()]).toEqual([
+      [1, 1],
+      [2, 2],
+    ]);
+    for (const other of others) expect(other.reads()).toEqual([1, 1]);
+  });
+
+  it("show the new period though the block their reads asked for before it has not come", async () => {
+    const t = periodServices();
+    const rows = drawRowsOf(model({ disputeId: t.disputeId }), A);
+    serveSubgraph({ draws: { rows }, shifts: { rows: [] } });
+    const seen = toasts();
+    const card = await open(t);
+    const answer = heldAnswer();
+    t.answers.send = () => answer.promise;
+    card.press();
+    await pass(0);
+    card.leave();
+    const old = deferred<undefined>();
+    t.node.before = ({ method }) => (method === "eth_blockNumber" ? old.promise : undefined);
+    const page = renderHook(() => useCases({ chainId: 1, account: A }, "Cases").data?.card.votePending, {
+      wrapper: t.Wrapper,
+    });
+    await pass(0);
+    expect(page.result.current).toBeUndefined();
+    t.node.before = undefined;
+    t.passes();
+    t.mined(txHash(1));
+    answer.resolve(txHash(1));
+    await pass(4_000);
+    expect(seen.lines()).toEqual([PASSED]);
+    expect(page.result.current).toBe(1);
+  });
+
+  it("are read again once a ruling whose send had ended is executed, before their own minute is over", async () => {
+    const t = periodServices(EXECUTION);
+    const seen = toasts();
+    t.answers.send = async () => txHash(1);
+    const card = await open(t);
+    card.press();
+    await pass(MINUTES(10));
+    card.leave();
+    await pass(MINUTES(0.5));
+    const page = lists(t);
+    await pass(0);
+    t.moves({ ruled: true });
+    t.mined(txHash(1));
+    await pass(MINUTES(0.5));
+    expect([seen.lines(), page.reads()]).toEqual([[EXECUTED], [2, 2]]);
+  });
+
+  it("are not read again for a press that the visitor rejected", async () => {
+    const t = periodServices();
+    const seen = toasts();
+    const card = await open(t);
+    const answer = heldAnswer();
+    t.answers.send = () => answer.promise;
+    card.press();
+    await pass(0);
+    card.leave();
+    const page = lists(t);
+    await pass(0);
+    answer.reject(rejection());
+    await pass(0);
+    expect([seen.lines(), page.reads()]).toEqual([[REJECTED], [1, 1]]);
   });
 });
 

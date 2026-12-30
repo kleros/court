@@ -309,7 +309,7 @@ describe("the email confirmation page, with no wallet connected", () => {
     const { state } = first.view.current();
     first.view.unmount();
     const reloaded = await openDocument("/1/", { entry: { pathname: "/1/", state } });
-    expect(pageHeading()).toBe("Home");
+    expect(pageHeading()).toBe("My Dashboard");
     expect(operations(reloaded)).toEqual([]);
   });
 

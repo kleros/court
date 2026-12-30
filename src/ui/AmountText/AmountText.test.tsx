@@ -42,6 +42,13 @@ describe("amount text", () => {
     expect(formatAmountText(9_007_199_254_740_993n * ETH, 0)).toBe("9,007,199,254,740,993");
   });
 
+  it("show a loss with its sign, and none on one that shows as zero", () => {
+    expect(formatAmountText(-1_234_500_000_000_000_000n, 3)).toBe("-1.235");
+    expect(formatAmountText(-2_000n * ETH, 0)).toBe("-2,000");
+    expect(formatAmountText(1n - ETH, 0)).toBe("0");
+    expect(formatAmountText(-499_999_999_999_999n, 3)).toBe("0.000");
+  });
+
   it("show an amount up to its digits, truncated, with no trailing zeros", () => {
     expect(formatAmountUpTo(460_275n * ETH, 10)).toBe("460,275");
     expect(formatAmountUpTo(205_356_123_456_789_012_345_678n, 10)).toBe("205,356.123456789");

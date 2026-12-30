@@ -58,13 +58,9 @@ function facts(dispute: DisputeVector): CaseFacts {
     disputeId,
     period,
     lastPeriodChange: BigInt(dispute.lastPeriodChange),
-    subcourtID: BigInt(dispute.subcourtID),
     arbitrated: juror,
-    numberOfChoices: 2n,
-    drawsInRound: BigInt(dispute.votesLengths[round] ?? 0),
     ruled: dispute.ruled,
     round: BigInt(round),
-    roundSize: BigInt(dispute.votesLengths[round] ?? 0),
     hiddenVotes: dispute.hidden,
     timesPerPeriod: times(dispute.subcourtID),
     seats,
@@ -124,10 +120,13 @@ describe("oracle: the token symbol", () => {
   });
 });
 
+/** A time before every deadline of the oracle, which also names one that has passed. */
+const EARLY = 0;
+
 describe("oracle: the cases list card", () => {
   for (const vector of plain)
     it(`counts as the oracle does: ${vector.name}`, () => {
-      const card = casesCard(factsOf(vector));
+      const card = casesCard(factsOf(vector), EARLY);
       const master = vector.master.cases;
       expect(card).toEqual({
         total: master.total,
@@ -140,7 +139,7 @@ describe("oracle: the cases list card", () => {
 
   it("D-38: a committed seat in the commit period counts as done: Active, not Vote Pending, no deadline", () => {
     const vector = named("D-38");
-    const card = casesCard(factsOf(vector));
+    const card = casesCard(factsOf(vector), EARLY);
     const committed = vector.disputes.length;
     expect(vector.master.cases.votePending).toBe(committed);
     expect(card.votePending).toBe(0);
@@ -149,19 +148,21 @@ describe("oracle: the cases list card", () => {
     expect(vector.master.cases.deadline).not.toBeNull();
   });
 
-  it("C7 changes nothing on the Cases card: a hidden-court seat never committed is Vote Pending in the vote period", () => {
+  it("C7: a hidden-court seat never committed cannot vote in the vote period: Active, not Vote Pending, no deadline", () => {
     const vector = named("C7");
-    const card = casesCard(factsOf(vector));
-    expect([card.votePending, card.nextDeadlineMs]).toEqual([
-      vector.master.cases.votePending,
-      vector.master.cases.deadline,
-    ]);
+    const card = casesCard(factsOf(vector), EARLY);
+    const neverCommitted = vector.disputes.length;
+    expect(vector.master.cases.votePending).toBe(neverCommitted);
+    expect(card.votePending).toBe(0);
+    expect(card.active).toBe(vector.master.cases.active + neverCommitted);
+    expect(card.nextDeadlineMs).toBeNull();
+    expect(vector.master.cases.deadline).not.toBeNull();
   });
 
   it("P22: takes the current round by number: a round 10 seat with no vote is Vote Pending", () => {
     const vector = named("P22");
     expect(vector.master.cases).toMatchObject({ votePending: 0, active: 1 });
-    expect(casesCard(factsOf(vector))).toMatchObject({ votePending: 1, active: 0 });
+    expect(casesCard(factsOf(vector), EARLY)).toMatchObject({ votePending: 1, active: 0 });
   });
 
   it("C26: judges every seat of the juror in the current round: a seat with no vote is Vote Pending", () => {
@@ -178,7 +179,7 @@ describe("oracle: the cases list card", () => {
     expect(vector.master.cases).toMatchObject({ votePending: 0, active: 1, deadline: null });
     const period = Number(dispute.period);
     const deadline = (Number(dispute.lastPeriodChange) + Number(times(dispute.subcourtID)[period])) * 1000;
-    expect(casesCard(factsOf(vector))).toEqual({
+    expect(casesCard(factsOf(vector), EARLY)).toEqual({
       total: 1,
       votePending: 1,
       active: 0,
@@ -186,18 +187,16 @@ describe("oracle: the cases list card", () => {
       nextDeadlineMs: deadline,
     });
     // The same every-seat rule as Ongoing Cases (C7).
-    const subject = { chainId: 100 as const, account: juror, blockNumber: 1n };
-    expect(ongoingOrder(factsOf(vector), subject)[0]).toMatchObject({ action: "vote" });
+    expect(ongoingOrder(factsOf(vector))[0]).toMatchObject({ action: "vote" });
   });
 });
 
 describe("oracle: the ongoing cases card", () => {
-  const subject = { chainId: 100 as const, account: juror, blockNumber: 1n };
   const stageOf = { Voting: "voting", Appealed: "appealed", Pending: "pending" } as const;
 
   for (const vector of plain)
     it(`lists the oracle's open cases with its status and its Vote Pending set as the ones needing action: ${vector.name}`, () => {
-      const entries = ongoingOrder(factsOf(vector), subject);
+      const entries = ongoingOrder(factsOf(vector));
       const master = vector.master.ongoing;
       const ids = (list: readonly (string | bigint)[]) => [...list].map(String).sort();
       expect(ids(entries.map((entry) => entry.facts.disputeId))).toEqual(ids(master.all.map((entry) => entry.ID)));
@@ -211,7 +210,7 @@ describe("oracle: the ongoing cases card", () => {
 
   it("D-48: orders the same cases by need, then deadline (named difference)", () => {
     const differing = plain.filter((vector) => {
-      const ours = ongoingOrder(factsOf(vector), subject)
+      const ours = ongoingOrder(factsOf(vector))
         .slice(0, 3)
         .map((entry) => String(entry.facts.disputeId));
       return JSON.stringify(ours) !== JSON.stringify(vector.master.ongoing.shown);
@@ -222,7 +221,7 @@ describe("oracle: the ongoing cases card", () => {
   it("D-38 and C7: a committed seat in the commit period, and a hidden-court seat never committed in the vote period, need no action", () => {
     for (const name of ["D-38", "C7"]) {
       const vector = named(name);
-      const entries = ongoingOrder(factsOf(vector), subject);
+      const entries = ongoingOrder(factsOf(vector));
       expect(vector.master.ongoing.votePending).toHaveLength(vector.disputes.length);
       expect(entries.filter((entry) => entry.action !== null)).toEqual([]);
     }
@@ -231,7 +230,7 @@ describe("oracle: the ongoing cases card", () => {
   it("P22: a round 10 seat with no vote is Voting with a vote to cast", () => {
     const vector = named("P22");
     expect(vector.master.ongoing.all[0]?.statusDiv).toBe("Appealed");
-    expect(ongoingOrder(factsOf(vector), subject)[0]).toMatchObject({ stage: "voting", action: "vote" });
+    expect(ongoingOrder(factsOf(vector))[0]).toMatchObject({ stage: "voting", action: "vote" });
   });
 });
 
