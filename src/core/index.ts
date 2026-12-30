@@ -120,6 +120,7 @@ export {
   ONGOING_CARD_LIMIT,
   nativeCoin,
   type CaseFigures,
+  type CaseGroup,
   type CasesCard,
   type RewardTotals,
 } from "./dashboard-rules.ts";

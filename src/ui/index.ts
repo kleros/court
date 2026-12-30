@@ -13,6 +13,7 @@ export {
   PushMessage,
   RadioIndicator,
   StandardPagination,
+  Tabs,
   Tag,
   TextArea,
   TextField,

@@ -5,8 +5,6 @@ import { useSubject } from "../../routing/index.ts";
 import {
   FailedFigure,
   formatAmountText,
-  formatAmountUpTo,
-  nativeUnit,
   PageHead,
   Skeleton,
   StatusBadge,
@@ -14,6 +12,7 @@ import {
   withUnit,
 } from "../../ui/index.ts";
 import { useConnect } from "../../wallet/index.ts";
+import { CaseResult } from "../../widgets/index.ts";
 
 export interface CaseHeadProps {
   readonly chainLabel: string;
@@ -75,24 +74,12 @@ export function CaseHead({
 
 /** The figure's words; undefined for an account without a seat in a closed case, which has no figure. */
 function figureWords({ chainId }: CaseSnapshot, { figures }: CaseHeader): ReactNode {
-  const token = stakeTokenId(chainId);
   switch (figures.kind) {
     case "estimate":
-      return withUnit(formatAmountText(figures.atStake, 0), `${token} Locked`);
+      return withUnit(formatAmountText(figures.atStake, 0), `${stakeTokenId(chainId)} Locked`);
     case "pending":
-      return "Payout pending";
-    case "result": {
-      const eth = withUnit(formatAmountUpTo(figures.eth, 4, true), nativeUnit(chainId).symbol);
-      const pnk = withUnit(formatAmountUpTo(figures.pnk, 0, true), token);
-      return (
-        <>
-          Result:{" "}
-          <b className="text-klerosUIComponentsPrimaryText font-semibold">
-            {eth}, {pnk}
-          </b>
-        </>
-      );
-    }
+    case "result":
+      return <CaseResult chainId={chainId} figures={figures} />;
     case "not-drawn":
       return undefined;
   }

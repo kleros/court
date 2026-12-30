@@ -25,7 +25,7 @@ export function rowWords(row: NotificationRow): string {
     case "appeal":
       return `Case #${id} has been appealed.`;
     case "payout": {
-      // The figures of the case's own result, as its page shows them.
+      // The figures of the case's own result (CaseResult).
       const coin = `${nativeUnit(row.chainId).symbol}: ${formatAmountUpTo(row.ethAmount, 4, true)}`;
       const token = `${stakeTokenId(row.chainId)}: ${formatAmountUpTo(row.tokenAmount, 0, true)}`;
       return `Case #${id} was executed. ${coin}, ${token}.`;

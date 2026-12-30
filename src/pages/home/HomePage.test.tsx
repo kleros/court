@@ -192,6 +192,7 @@ describe("the order of the cards", () => {
   // CSS hides the arrow, which the kit's link always has.
   const HEAD = ["Buy PNK", "Staking Rewards ↗", "See Courts"];
   const ONGOING = ["Case #12, Title of 12", "Case #9, Title of 9"];
+  const COUNTS = ["Vote Pending", "Active", "Closed"];
   const COURTS = ["About the APY", "Token Listing", "Corte General en Español"];
   const EVENTS = [
     "Mark all as read",
@@ -199,8 +200,8 @@ describe("the order of the cards", () => {
     "Case #7 has been appealed.",
   ];
   it.each([
-    [768, [...HEAD, ...ONGOING, ...COURTS, ...EVENTS]],
-    [1024, [...HEAD, ...ONGOING, ...COURTS, ...EVENTS]],
+    [768, [...HEAD, ...ONGOING, ...COUNTS, ...COURTS, ...EVENTS]],
+    [1024, [...HEAD, ...ONGOING, ...COURTS, ...EVENTS, ...COUNTS]],
   ])("at %i px is the one the Tab key goes, through every link and button", async (width, order) => {
     notifications.readNotifications.mockResolvedValue(notified([appealed(7)]));
     setViewportWidth(width);

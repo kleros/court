@@ -1,4 +1,4 @@
-import { courtChainIds, isCourtChainId, type CourtChainId } from "../core/index.ts";
+import { courtChainIds, isCourtChainId, type CaseGroup, type CourtChainId } from "../core/index.ts";
 
 /** The largest case number a contract can hold: 2^256 - 1. */
 const MAX_CASE_ID = 2n ** 256n - 1n;
@@ -78,6 +78,12 @@ function courtSegment(courtId: bigint): string {
   return courtId.toString();
 }
 
+/** The tab of My Cases that `search` names; Vote Pending when it names none. */
+export function casesTab(search: string): CaseGroup {
+  const tab = new URLSearchParams(search).get("tab");
+  return tab === "active" || tab === "closed" ? tab : "vote-pending";
+}
+
 /** The app's pages, built from a court chain, a parsed case number and a parsed court id only. */
 export const paths = Object.freeze({
   home: (chainId: CourtChainId) => `/${chainSegment(chainId)}/`,
@@ -85,7 +91,9 @@ export const paths = Object.freeze({
   /** Join a Court, on `courtId` when one is given. */
   joinCourt: (chainId: CourtChainId, courtId?: bigint) =>
     `/${chainSegment(chainId)}/courts/join${courtId === undefined ? "" : withCourtParam("", courtId)}`,
-  cases: (chainId: CourtChainId) => `/${chainSegment(chainId)}/cases`,
+  /** My Cases, on `tab` when one is given. */
+  cases: (chainId: CourtChainId, tab?: CaseGroup) =>
+    `/${chainSegment(chainId)}/cases${tab === undefined ? "" : `?tab=${tab}`}`,
   case: (chainId: CourtChainId, caseId: bigint) => `/${chainSegment(chainId)}/cases/${caseSegment(caseId)}`,
   tokens: (chainId: CourtChainId) => `/${chainSegment(chainId)}/tokens`,
   convertPnk: (chainId: CourtChainId) => `/${chainSegment(chainId)}/convert-pnk`,

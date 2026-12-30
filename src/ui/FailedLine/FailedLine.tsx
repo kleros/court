@@ -10,7 +10,7 @@ export interface FailedLineProps {
   onRetry: () => void;
   /** That read runs now: Retry shows busy but stays enabled. */
   retrying?: boolean;
-  /** Not announced, because the page announces this failure elsewhere: the shown sentence is read instead. */
+  /** Not announced, because the page says it elsewhere or shows many of them: the shown sentence is read instead. */
   quiet?: boolean;
   /** Extra classes, merged last. */
   className?: string;

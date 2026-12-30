@@ -58,11 +58,13 @@ export {
   useApy,
   useCases,
   useCaseTitle,
+  useMyCases,
   useRewards,
   useVotingPerformance,
   type CaseTitleRead,
   type DashboardCases,
   type DashboardRead,
+  type MyCases,
   type RewardsRead,
   type VotingPerformanceRead,
 } from "./dashboardReads.ts";

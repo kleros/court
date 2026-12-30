@@ -15,7 +15,7 @@ import { deferred } from "../../test/deferred.ts";
 import { heldAnswer } from "../../test/wallet/coreWalletDouble.ts";
 import { useCase, useCasePeriods, type CaseSnapshot } from "../caseReads.ts";
 import type { ReadSubject } from "../courtReads.ts";
-import { useCases } from "../dashboardReads.ts";
+import { useCases, useMyCases } from "../dashboardReads.ts";
 import { dismissPeriodResult, usePeriodOutcomes, usePeriodToasts, type PeriodResultEntry } from "./periodOutcomes.ts";
 import { periodProgressWords, periodResultWords } from "./periodWords.ts";
 import { usePeriodSend } from "./usePeriodSend.ts";
@@ -439,13 +439,13 @@ describe("the page after a press", () => {
   });
 });
 
-describe("the home page, after a press whose case was left", () => {
+describe("the home page and My Cases, after a press whose case was left", () => {
   const lists = (t: PeriodServices, subject: ReadSubject = { chainId: 1, account: A }, held?: number) =>
     caseLists(t, () => t.chain.state.period === 1, subject, held);
 
   it.each([
-    ["shown", 0, [0, 0]],
-    ["still loading", 1, [undefined, undefined]],
+    ["shown", 0, [0, 0, 0]],
+    ["still loading", 1, [undefined, undefined, undefined]],
   ])("are read again for the press's account and chain, when they were %s before it", async (_what, held, before) => {
     const t = periodServices({}, [], 100);
     const seen = toasts();
@@ -466,10 +466,10 @@ describe("the home page, after a press whose case was left", () => {
     await pass(4_000);
     expect(seen.lines()).toEqual([PASSED]);
     expect([page.toVote(), page.reads()]).toEqual([
-      [1, 1],
-      [2, 2],
+      [1, 1, 1],
+      [2, 2, 2],
     ]);
-    for (const other of others) expect(other.reads()).toEqual([1, 1]);
+    for (const other of others) expect(other.reads()).toEqual([1, 1, 1]);
   });
 
   it("show the new period though the block their reads asked for before it has not come", async () => {
@@ -485,18 +485,22 @@ describe("the home page, after a press whose case was left", () => {
     card.leave();
     const old = deferred<undefined>();
     t.node.before = ({ method }) => (method === "eth_blockNumber" ? old.promise : undefined);
-    const page = renderHook(() => useCases({ chainId: 1, account: A }, "Cases").data?.card.votePending, {
-      wrapper: t.Wrapper,
-    });
+    const page = renderHook(
+      () => [
+        useCases({ chainId: 1, account: A }, "Cases").data?.card.votePending,
+        useMyCases({ chainId: 1, account: A }, "My Cases").data?.cases.map(({ group }) => group),
+      ],
+      { wrapper: t.Wrapper },
+    );
     await pass(0);
-    expect(page.result.current).toBeUndefined();
+    expect(page.result.current).toEqual([undefined, undefined]);
     t.node.before = undefined;
     t.passes();
     t.mined(txHash(1));
     answer.resolve(txHash(1));
     await pass(4_000);
     expect(seen.lines()).toEqual([PASSED]);
-    expect(page.result.current).toBe(1);
+    expect(page.result.current).toEqual([1, ["vote-pending"]]);
   });
 
   it("are read again once a ruling whose send had ended is executed, before their own minute is over", async () => {
@@ -513,7 +517,7 @@ describe("the home page, after a press whose case was left", () => {
     t.moves({ ruled: true });
     t.mined(txHash(1));
     await pass(MINUTES(0.5));
-    expect([seen.lines(), page.reads()]).toEqual([[EXECUTED], [2, 2]]);
+    expect([seen.lines(), page.reads()]).toEqual([[EXECUTED], [2, 2, 2]]);
   });
 
   it("are not read again for a press that the visitor rejected", async () => {
@@ -529,7 +533,7 @@ describe("the home page, after a press whose case was left", () => {
     await pass(0);
     answer.reject(rejection());
     await pass(0);
-    expect([seen.lines(), page.reads()]).toEqual([[REJECTED], [1, 1]]);
+    expect([seen.lines(), page.reads()]).toEqual([[REJECTED], [1, 1, 1]]);
   });
 });
 

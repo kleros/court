@@ -30,14 +30,16 @@ import { voteStatus, type VoteAction } from "./vote-state.ts";
  *   commit is not revealed (a seat never committed cannot vote any more); every other case is Active, so is a case where
  *   the account holds no seat of the current round. Next voting deadline = the soonest current-period deadline of the
  *   Vote Pending cases that is later than the time handed in; a case past its deadline stays Vote Pending, because the
- *   contract takes its votes until somebody passes the period.
+ *   contract takes its votes until somebody passes the period. My Cases lists a case in the group (caseGroup) it is
+ *   counted in here.
  * - Ongoing Cases (D-48, C7): every case not in the execution period. Order: the Vote Pending cases first, then the
  *   others; inside each group the soonest current-period deadline first, a case without one last; equal deadlines: the
  *   higher case number first. The card shows the first ONGOING_CARD_LIMIT.
- * - Case results (D-40, C5): outside the execution period the previous app's figures: Coherence Reward = sum over
- *   rounds of seats x totalFeesForJurors / votesLengths (integer division per round), stake locked = sum of seats x
- *   tokensAtStakePerJuror. In the execution period: pending while the dispute has fewer shifts than seats of the
- *   account, else the result: the sum of its shifts' ETHAmount and tokenAmount (a shift of 0 and 0 counts as paid).
+ * - Case results (D-40, C5): outside the execution period an estimate: Coherence Reward = sum over rounds of seats x
+ *   totalFeesForJurors / votesLengths (integer division per round), stake locked = sum of seats x
+ *   tokensAtStakePerJuror. In the execution period: not-drawn when the account has no seat in the dispute, pending while
+ *   the dispute has fewer shifts than seats of the account, else the result: the sum of its shifts' ETHAmount and
+ *   tokenAmount (a shift of 0 and 0 counts as paid).
  * parseDraws, parseShifts and caseFigures take unchecked input: they return undefined for an input that breaks their
  * rules and never throw. The other functions take the values those return and core/dashboard.ts's decoded chain
  * reads, and do not check them again.
@@ -259,9 +261,9 @@ export interface OpenCase {
 
 export type CaseFacts = ClosedCase | OpenCase;
 
-const isOpen = (facts: CaseFacts): facts is OpenCase => facts.period !== Period.execution;
+export const isOpen = (facts: CaseFacts): facts is OpenCase => facts.period !== Period.execution;
 
-type CaseGroup = "vote-pending" | "active" | "closed";
+export type CaseGroup = "vote-pending" | "active" | "closed";
 
 export interface CasesCard {
   /** Cases the account was drawn in (the card's title figure). */
@@ -279,7 +281,7 @@ function dueAction(facts: OpenCase): VoteAction | null {
   return sendList.length > 0 ? action : null;
 }
 
-function caseGroup(facts: CaseFacts): CaseGroup {
+export function caseGroup(facts: CaseFacts): CaseGroup {
   if (!isOpen(facts)) return "closed";
   return dueAction(facts) === null ? "active" : "vote-pending";
 }
@@ -353,7 +355,8 @@ export interface CaseRounds {
 }
 
 export type CaseFigures =
-  /** Before the execution period: the previous app's figures. `coherenceReward` is the least a coherent seat gets. */
+  /** Before the execution period, over every seat of the account: `coherenceReward` estimates the least these
+   * seats are paid when all of them are coherent. */
   | { readonly kind: "estimate"; readonly coherenceReward: bigint; readonly atStake: bigint }
   /** Execution period, some seat of the account has no shift yet. */
   | { readonly kind: "pending"; readonly seats: number; readonly shifts: number }
@@ -364,7 +367,8 @@ export type CaseFigures =
 
 /**
  * A dispute's figures for the account: `seatRounds` lists the round of each of its seats in the dispute, `shifts` its
- * shifts of this dispute. undefined when a seat names a round getDispute does not have, or a round with no seats.
+ * shifts of this dispute. Before the execution period, undefined when a seat names a round getDispute does not have, or a
+ * round with no seats.
  */
 export function caseFigures(
   period: number,

@@ -6,6 +6,7 @@ import {
   readClient,
   type ApyResult,
   type CaseFileRequest,
+  type CaseResult,
   type CasesCard,
   type CourtChainId,
   type OngoingResult,
@@ -21,7 +22,7 @@ import { sectionData, type SectionData } from "./sectionData.ts";
 import type { Services } from "./services.ts";
 import { useServices } from "./ServicesProvider.tsx";
 
-/** What a card of the home page is given of one read. */
+/** What the home page and My Cases are given of one read. */
 export interface DashboardRead<T> extends SectionData<T> {
   /** The read runs now, so the Retry of a failure shows busy. */
   readonly retrying: boolean;
@@ -81,11 +82,11 @@ async function onChainClock<T>(
 }
 
 /** The reads that say where an account's cases stand and which votes it has still to cast. */
-const CASE_LIST_KINDS: readonly QueryKind[] = ["cases", "notifications"];
+const CASE_LIST_KINDS: readonly QueryKind[] = ["cases", "my-cases", "notifications"];
 
 /**
- * The home page, after a send changed one of the account's cases: its lists of them are read again. A read under way is
- * cancelled first, because it can be from before the change.
+ * The home page and My Cases, after a send changed one of the account's cases: their lists of its cases are read again.
+ * A read under way is cancelled first, because it can be from before the change.
  */
 export function readCaseListsAgain(client: QueryClient, chainId: CourtChainId, account: `0x${string}`): void {
   for (const kind of CASE_LIST_KINDS) {
@@ -130,6 +131,42 @@ export function useCases(subject: ReadSubject, errorTitle: string): DashboardRea
   return dashboardRead(query, errorTitle);
 }
 
+/** Every case the account was drawn in. */
+export interface MyCases {
+  readonly listedSeats: number;
+  /** Ascending by number, each with the tab of My Cases it belongs to. */
+  readonly cases: readonly CaseResult[];
+  /** The soonest end of a case's period that was still ahead when they were read, in ms on the device's clock; Infinity
+   * without one. */
+  readonly nextDeadlineMs: number;
+}
+
+/** The account's cases with their figures and periods, read again when the next period ends; none without an account. */
+export function useMyCases(subject: ReadSubject, errorTitle: string): DashboardRead<MyCases> {
+  const services = useServices();
+  const { clock, dashboard } = services;
+  const account = readableAccount(subject.account);
+  const key = queryKey("my-cases", subject.chainId, account);
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async ({ signal, client }): Promise<MyCases> => {
+      const { cases, listedSeats } = answered(
+        await onChainClock(services, subject.chainId, signal, () =>
+          dashboard.readCaseResults(subject.chainId, account),
+        ),
+      );
+      const now = Date.now();
+      const ahead = cases
+        .map(({ step }) => clock.onDevice(subject.chainId, step?.deadlineMs ?? 0))
+        .filter((end) => end > now);
+      return unlessOlder(client, key, { cases, listedSeats, nextDeadlineMs: Math.min(...ahead) });
+    },
+    enabled: account !== undefined,
+    ...followWithDeadline<MyCases>(({ nextDeadlineMs }) => nextDeadlineMs),
+  });
+  return dashboardRead(query, errorTitle);
+}
+
 export type RewardsRead = DashboardRead<Answered<RewardsResult>>;
 
 /** What the account gained and lost by its coherence; no read without an account. */
@@ -166,12 +203,12 @@ export function useVotingPerformance(subject: ReadSubject, errorTitle: string): 
   return dashboardRead(query, errorTitle);
 }
 
-/** The most characters of a title that reach the page: its case file may be megabytes long. */
+/** The most characters of a text of a case file that reach the page: the file may be megabytes long. */
 const SHOWN_LENGTH = 200;
 
-/** The title of a case file, cut when it is long; "" when the file has none. */
-function shownTitle(caseFile: unknown): string {
-  const value = field(caseFile, "title");
+/** A text of a case file, cut when it is long; "" when the file has none there. */
+function shownText(caseFile: unknown, name: "title" | "category"): string {
+  const value = field(caseFile, name);
   const text = typeof value === "string" ? value.trim() : "";
   return text.length > SHOWN_LENGTH ? `${text.slice(0, SHOWN_LENGTH)}…` : text;
 }
@@ -179,6 +216,8 @@ function shownTitle(caseFile: unknown): string {
 interface CaseTitle {
   /** The case file's title, cut when it is long; "" when the file has none or is `flagged`. */
   readonly title: string;
+  /** Its category, cut alike; "" without a title too, because the page marks an `unchecked` file at the title. */
+  readonly category: string;
   /** The case file or its script is malformed or not what it was when the case was created. */
   readonly flagged: boolean;
   /** The case file could not be checked on the chain, so it may be another case's. */
@@ -188,7 +227,7 @@ interface CaseTitle {
 export type CaseTitleRead = DashboardRead<CaseTitle>;
 
 /**
- * The title of a case in a list, from its case file, whose script is not run. Kept once the file is known
+ * The title and category of a case in a list, from its case file, whose script is not run. Kept once the file is known
  * to be the case's own; else the next visit loads it again. The query takes no signal, so a load outlives its card and a
  * return joins it.
  */
@@ -204,8 +243,10 @@ export function useCaseTitle(
       const outcome = caseFileOutcome(load);
       if (outcome === "not-loaded") throw new Error("The case file could not be loaded");
       const flagged = outcome === "flagged";
+      const title = flagged ? "" : shownText(load.caseFile, "title");
       return {
-        title: flagged ? "" : shownTitle(load.caseFile),
+        title,
+        category: title === "" ? "" : shownText(load.caseFile, "category"),
         flagged,
         unchecked: load.status === "unverifiable",
       };

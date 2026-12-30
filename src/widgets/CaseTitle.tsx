@@ -1,13 +1,17 @@
 import { showsFailure, type CaseTitleRead } from "../data/index.ts";
-import { FailedLine, Skeleton } from "../ui/index.ts";
+import { cn, FailedLine, Skeleton } from "../ui/index.ts";
 
 interface CaseTitleProps {
   readonly read: CaseTitleRead;
   readonly disputeId: bigint;
+  /** Extra classes for the title itself, merged last. */
+  readonly className?: string;
+  /** A title that did not load is read where it stands, not announced: a list may hold hundreds of cases. */
+  readonly quiet?: boolean;
 }
 
 /** The title of a case in a list, or what stands for it: while it loads, when it did not load, and of a flagged file. */
-export function CaseTitle({ read, disputeId }: CaseTitleProps) {
+export function CaseTitle({ read, disputeId, className, quiet }: CaseTitleProps) {
   const title = read.data?.title ?? "";
   return (
     <>
@@ -16,6 +20,7 @@ export function CaseTitle({ read, disputeId }: CaseTitleProps) {
         <FailedLine
           className="mt-1"
           text={read.errorTitle}
+          quiet={quiet}
           retryLabel={`Retry the title of case #${disputeId}`}
           onRetry={read.onRetry}
           retrying={read.retrying}
@@ -23,7 +28,7 @@ export function CaseTitle({ read, disputeId }: CaseTitleProps) {
       )}
       {read.data?.flagged === true && <p className="mt-1 text-base">Invalid or tampered case data.</p>}
       {title !== "" && (
-        <p className="text-klerosUIComponentsPrimaryBlue mt-1 line-clamp-2 text-base font-semibold">
+        <p className={cn("text-klerosUIComponentsPrimaryBlue mt-1 line-clamp-2 text-base font-semibold", className)}>
           {/* A creator's text: isolated, so its own direction cannot reorder what is around it. */}
           <bdi>{title}</bdi>
         </p>

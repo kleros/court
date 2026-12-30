@@ -1,13 +1,14 @@
 import { showsFailure, useServices, type DashboardCases, type DashboardRead } from "../../data/index.ts";
-import { useSubject } from "../../routing/index.ts";
-import { CardRow, Skeleton, StrokeIcon, TimeLeft } from "../../ui/index.ts";
+import { paths, useSubject } from "../../routing/index.ts";
+import { CardRow, CardRowLink, Skeleton, StrokeIcon, TimeLeft } from "../../ui/index.ts";
+import { RouterLink } from "../../widgets/index.ts";
 import { FailedRow, HomeCard } from "./HomeCard.tsx";
 
-/** The groups of the juror's cases: each one's words and its count. */
+/** The groups of the juror's cases: each one's words, its tab of My Cases and its count. */
 const GROUPS = [
-  ["Vote Pending", "votePending"],
-  ["Active", "active"],
-  ["Closed", "closed"],
+  ["Vote Pending", "vote-pending", "votePending"],
+  ["Active", "active", "active"],
+  ["Closed", "closed", "closed"],
 ] as const;
 
 interface CasesCardProps {
@@ -15,7 +16,7 @@ interface CasesCardProps {
   readonly read: DashboardRead<DashboardCases> | undefined;
 }
 
-/** How many cases the juror has in each group, and the next deadline of a vote. */
+/** How many cases the juror has in each tab of My Cases, and the next deadline of a vote. */
 export function CasesCard({ read }: CasesCardProps) {
   const { chainId } = useSubject();
   const { clock } = useServices();
@@ -28,9 +29,9 @@ export function CasesCard({ read }: CasesCardProps) {
       )}
       {read !== undefined &&
         !showsFailure(read) &&
-        GROUPS.map(([words, group]) => (
+        GROUPS.map(([words, tab, group]) => (
           <CardRow
-            key={group}
+            key={tab}
             className="text-base"
             end={
               counts === undefined ? (
@@ -40,7 +41,9 @@ export function CasesCard({ read }: CasesCardProps) {
               )
             }
           >
-            {words}
+            <CardRowLink to={paths.cases(chainId, tab)} linkAs={RouterLink}>
+              {words}
+            </CardRowLink>
           </CardRow>
         ))}
       {deadline !== null && (

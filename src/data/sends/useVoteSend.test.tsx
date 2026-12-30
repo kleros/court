@@ -1846,8 +1846,8 @@ describe("the reads that say which votes are still to cast", () => {
   }
 
   it.each([
-    ["shown", 0, [1, 1]],
-    ["still loading", 1, [undefined, undefined]],
+    ["shown", 0, [1, 1, 1]],
+    ["still loading", 1, [undefined, undefined, undefined]],
   ])("are read again once a vote is sent, when they were %s before it", async (_what, held, before) => {
     const { t, answer, told } = await left();
     const page = lists(t, undefined, held);
@@ -1859,10 +1859,10 @@ describe("the reads that say which votes are still to cast", () => {
     await told("Vote sent.");
     await settled();
     expect([page.toVote(), page.reads()]).toEqual([
-      [0, 0],
-      [2, 2],
+      [0, 0, 0],
+      [2, 2, 2],
     ]);
-    for (const other of others) expect(other.reads()).toEqual([1, 1]);
+    for (const other of others) expect(other.reads()).toEqual([1, 1, 1]);
   });
 
   it("are read again once a vote is sent, also when an appeal began a new round before the votes were read", async () => {
@@ -1882,7 +1882,7 @@ describe("the reads that say which votes are still to cast", () => {
     answer.resolve(voteHash(1));
     await told("Vote sent.");
     await settled();
-    expect(page.toVote()).toEqual([0, 0]);
+    expect(page.toVote()).toEqual([0, 0, 0]);
   });
 
   it("are read again once an unanswered vote turns out to be cast", async () => {
@@ -1892,7 +1892,7 @@ describe("the reads that say which votes are still to cast", () => {
     t.castAll(1n);
     await whenRead(t, () => t.clock.fireLong());
     await settled();
-    expect(page.toVote()).toEqual([0, 0]);
+    expect(page.toVote()).toEqual([0, 0, 0]);
   });
 
   it("are not read again for a vote that the juror rejected", async () => {
@@ -1902,7 +1902,7 @@ describe("the reads that say which votes are still to cast", () => {
     answer.reject(rejection());
     await told(REJECTED);
     await settled();
-    expect(page.reads()).toEqual([1, 1]);
+    expect(page.reads()).toEqual([1, 1, 1]);
   });
 });
 

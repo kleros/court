@@ -20,6 +20,7 @@ import { stockRender } from "../../test/ui/libraryLook.tsx";
 import { isBusy } from "../../test/ui/loadingButtons.ts";
 import { OTHER_ACCOUNT } from "../../test/wallet/testWallet.ts";
 import { StrokeIcon } from "../../ui/index.ts";
+import { CaseResult } from "../../widgets/index.ts";
 
 vi.mock("../../core/index.ts", async (importOriginal) =>
   (await import("../../test/home/homeMocks.ts")).mockedHomeCore(await importOriginal<object>()),
@@ -116,6 +117,15 @@ describe("a row", () => {
     expect(links().map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       [words, `/${row.chainId}/cases/7`],
     ]);
+  });
+
+  it("of a payout has the figures of the case's result", async () => {
+    const [eth, pnk] = [15_999_990_000_000_000_000n, -2_200_999_990_000_000_000_000n];
+    read.mockImplementation(async () => notified([paid(eth, pnk)]));
+    await openHome();
+    const result = stockRender(<CaseResult chainId={1} figures={{ kind: "result", eth, pnk }} />).textContent;
+    expect(result).toBe("+15.9999\u00A0ETH, -2,200\u00A0PNK");
+    expect(links()[0]?.textContent).toBe("Case #7 was executed. ETH: +15.9999, PNK: -2,200.");
   });
 
   it.each([

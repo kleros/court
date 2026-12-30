@@ -5,6 +5,7 @@ import { hold, pass, titled } from "../../test/case/caseWorld.ts";
 import { loadCaseFile } from "../../test/home/homeMocks.ts";
 import {
   card,
+  counts,
   dashboard,
   FAILED,
   homePerTest,
@@ -75,7 +76,7 @@ describe("the rows", () => {
     expect(badge.className).toBe(stockRender(<StatusBadge tone={tone}>{word}</StatusBadge>).className);
   });
 
-  it("with their case files stay on the chain of the page", async () => {
+  it("with their case files and the link to the rest stay on the chain of the page", async () => {
     dashboard.readOngoingCases.mockImplementation(async () =>
       list(
         [1n, 2n, 3n].map((id) => openCase(id, { chainId: 100 })),
@@ -83,12 +84,12 @@ describe("the rows", () => {
       ),
     );
     await openHome({ chainId: 100 });
-    expect(links().map(([, href]) => href)).toEqual(["/100/cases/1", "/100/cases/2", "/100/cases/3"]);
+    expect(links().map(([, href]) => href)).toEqual(["/100/cases/1", "/100/cases/2", "/100/cases/3", "/100/cases"]);
     expect(fileChains()).toEqual([100, 100, 100]);
   });
 });
 
-describe("the count and the violet head", () => {
+describe("the count, the violet head and the link to the rest", () => {
   it("draws the title in its head's own colour, so it can be read on the violet one", async () => {
     await openHome();
     expect(within(card("Ongoing Cases")).getByRole("heading").classList).toContain("text-inherit");
@@ -96,28 +97,52 @@ describe("the count and the violet head", () => {
 
   const waiting = openCase(1n);
   const later = openCase(2n, { action: null });
-  it.each<[string, readonly OngoingCard[], number, string, boolean]>([
-    ["no open case", [], 0, "Ongoing Cases|You have no ongoing cases", false],
-    ["one that waits for the juror", [waiting], 1, "Ongoing Cases|1|Case #1|Voting|T", true],
-    ["one in its vote that asks nothing of the juror", [later], 1, "Ongoing Cases|1|Case #2|Voting|T", false],
+  const idle = [later, openCase(4n, { action: null }), openCase(5n, { action: null })];
+  it.each<[string, readonly OngoingCard[], number, string, boolean, number, string?]>([
+    ["no open case", [], 0, "Ongoing Cases|You have no ongoing cases", false, 0],
+    ["one that waits for the juror", [waiting], 1, "Ongoing Cases|1|Case #1|Voting|T", true, 1],
+    ["one in its vote that asks nothing of the juror", [later], 1, "Ongoing Cases|1|Case #2|Voting|T", false, 0],
     [
       "a commit to make in a later card",
       [later, openCase(3n, { stage: "pending", action: "commit" })],
       2,
       "Ongoing Cases|2|Case #2|Voting|T|Case #3|Pending|T",
       true,
+      1,
     ],
     [
       "more than the cards shown",
       [later, openCase(4n, { action: "reveal" }), openCase(5n, { action: null })],
       4,
-      "Ongoing Cases|4|Case #2|Voting|T|Case #4|Voting|T|Case #5|Voting|T",
+      "Ongoing Cases|4|Case #2|Voting|T|Case #4|Voting|T|Case #5|Voting|T|See all in My Cases",
       true,
+      1,
+      "/1/cases",
     ],
-  ])("with %s", async (_name, cards, openCount, all, live) => {
+    [
+      "more than the cards shown and no vote to give",
+      idle,
+      4,
+      "Ongoing Cases|4|Case #2|Voting|T|Case #4|Voting|T|Case #5|Voting|T|See all in My Cases",
+      false,
+      0,
+      "/1/cases?tab=active",
+    ],
+    [
+      "more than the cards shown and a pending vote that no card asks for",
+      idle,
+      4,
+      "Ongoing Cases|4|Case #2|Voting|T|Case #4|Voting|T|Case #5|Voting|T|See all in My Cases",
+      false,
+      1,
+      "/1/cases",
+    ],
+  ])("with %s", async (_name, cards, openCount, all, live, votePending, rest) => {
+    dashboard.readCasesCard.mockResolvedValue(counts({ votePending }));
     await openWith(cards, titled("T"), openCount);
     expect(shown()).toBe(all);
     expect(violet()).toBe(live);
+    expect(links().find(([text]) => text === "See all in My Cases")?.[1]).toBe(rest);
   });
 });
 

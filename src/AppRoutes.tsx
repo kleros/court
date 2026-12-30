@@ -1,4 +1,5 @@
 import { CasePage } from "./pages/case/index.ts";
+import { CasesPage } from "./pages/cases/index.ts";
 import { CourtsPage, JoinCourtPage } from "./pages/courts/index.ts";
 import { EmailConfirmationPage } from "./pages/email-confirmation/index.ts";
 import { HomePage } from "./pages/home/index.ts";
@@ -36,6 +37,10 @@ function JoinCourt(props: JoinCourtPageProps) {
   return <JoinCourtPage {...props} onError={reportRenderError} />;
 }
 
+function Cases(props: PageProps) {
+  return <CasesPage {...props} onError={reportRenderError} />;
+}
+
 function Case(props: CasePageProps) {
   return <CasePage {...props} onError={reportRenderError} />;
 }
@@ -49,7 +54,7 @@ export const AppRoutes = createAppRoutes({
   EmailConfirmation,
   Courts,
   JoinCourt,
-  Cases: placeholder("My Cases"),
+  Cases,
   Case,
   Tokens: placeholder("Buy PNK"),
   ConvertPnk: placeholder("Convert PNK"),

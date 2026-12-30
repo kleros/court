@@ -1,15 +1,26 @@
 import { getAddress, isAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem";
 import { klerosLiquidAbi } from "./abis.ts";
+import { ascending } from "./bigint-order.ts";
 import { isCourtChainId, type CourtChainId } from "./chains.ts";
 import { latestBlock, readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 import { readPolicyUri } from "./courts.ts";
 import { MAX_TALLY_SEATS, readSeatTally, type SeatTally } from "./decision.ts";
-import { MULTICALL3, Period, readAccountVoteSlots, readDispute, readDisputeRounds, type VoteSlot } from "./dispute.ts";
+import {
+  MULTICALL3,
+  Period,
+  periodDeadline,
+  readAccountVoteSlots,
+  readDispute,
+  readDisputeRounds,
+  type VoteSlot,
+} from "./dispute.ts";
 import {
   caseFigures,
+  caseGroup,
   casesCard,
   countRounds,
+  isOpen,
   ONGOING_CARD_LIMIT,
   ongoingOrder,
   parseDraws,
@@ -21,6 +32,7 @@ import {
   seatsBelongTo,
   type CaseFacts,
   type CaseFigures,
+  type CaseGroup,
   type CasesCard,
   type LastRoundOutcome,
   type RewardTotals,
@@ -69,10 +81,10 @@ import type { VoteAction } from "./vote-state.ts";
  *   the execution period with courts(c).hiddenVotes and getSubcourt(c).timesPerPeriod of their courts, then getVote of
  *   the account's current-round seats in the commit and vote periods; both cards judge every one of those seats. The
  *   Ongoing result holds only the cards shown (ONGOING_CARD_LIMIT) and the open count.
- * - Case results (D-40): My Cases cards from the subgraph lists and disputes(id) + getDispute(id) of every case; the
- *   case header from the chain's seats (readAccountVoteSlots "all") at one block and the subgraph's shifts. A dispute
- *   with more than CASE_HEADER_SLOT_LIMIT vote slots over its rounds gives the header `unreadable` (too-many-seats)
- *   and no getVote is read.
+ * - Case results (D-40): My Cases cards from the subgraph lists and the chain reads of the Cases card, with
+ *   getDispute(id) of every case; the case header from the chain's seats (readAccountVoteSlots "all") at one block and
+ *   the subgraph's shifts. A dispute with more than CASE_HEADER_SLOT_LIMIT vote slots over its rounds gives the header
+ *   `unreadable` (too-many-seats) and no getVote is read.
  * - Courts card (P27): getJuror's courts (core/juror.ts readJuror), then per court policies(id) with its policy file
  *   (core/policy.ts loadPolicy, abandoned after DASHBOARD_POLICY_TIMEOUT_MS) and stakeOf(account, id), each with its
  *   own result.
@@ -170,6 +182,16 @@ export type OngoingResult =
 export interface CaseResult {
   readonly disputeId: bigint;
   readonly period: number;
+  readonly group: CaseGroup;
+  /** disputes(id).arbitrated and ruled at the read's block: the case file is loaded with these. */
+  readonly dispute: { readonly arbitrated: Address; readonly ruled: boolean };
+  /** The current period of an open case whose current round has a seat of the account, else null. */
+  readonly step: {
+    readonly round: bigint;
+    readonly hiddenVotes: boolean;
+    /** The period's deadline, ms; null when the court has no length for it. */
+    readonly deadlineMs: number | null;
+  } | null;
   readonly figures: CaseFigures;
 }
 
@@ -177,6 +199,9 @@ export type CaseResultsResult =
   | ({
       readonly status: "ok";
       readonly blockNumber: bigint;
+      /** Seats the display subgraph lists for the account, over every case and round. A draw is final, so a smaller
+       * number than an earlier answer's means that the subgraph fell behind: `cases` may then lack a vote still due. */
+      readonly listedSeats: number;
       /** One per case the account was drawn in, ascending case number. */
       readonly cases: readonly CaseResult[];
     } & Named)
@@ -379,10 +404,12 @@ function seatsInRange(rounds: ReadonlyMap<bigint, readonly bigint[]>, votesLengt
   return true;
 }
 
-/** What the Cases card and Ongoing Cases are made of. */
+/** The account's cases read at one block, ascending by number. */
 interface CasesFound {
   readonly blockNumber: bigint;
   readonly listedSeats: number;
+  readonly seats: SeatMap;
+  readonly disputes: ReadonlyMap<bigint, { readonly state: DisputeState; readonly rounds?: RoundsState }>;
   readonly cases: readonly CaseFacts[];
 }
 
@@ -756,15 +783,22 @@ export function createDashboardSession(config: CourtConfig, options: DashboardOp
 
   // Cases card and Ongoing Cases
 
-  /** The cases of `list`'s seats. */
-  async function caseFacts(subject: Subject, list: readonly Seat[]): Promise<CasesFound> {
+  /** The cases of `list`'s seats. getDispute(id) is read of the open ones, and of the others when `closedRounds`. */
+  async function caseFacts(subject: Subject, list: readonly Seat[], closedRounds: boolean): Promise<CasesFound> {
     const seats = groupSeats(list);
     const blockNumber = await head(subject, true);
-    const ids = [...seats.keys()];
-    const disputes = await disputesAt(subject, ids, blockNumber, (state) => state.period !== Period.execution);
+    const ids = ascending([...seats.keys()]);
+    const disputes = await disputesAt(
+      subject,
+      ids,
+      blockNumber,
+      (state) => closedRounds || state.period !== Period.execution,
+    );
     const courts = [
       ...new Set(
-        [...disputes.values()].filter((entry) => entry.rounds !== undefined).map((entry) => entry.state.subcourtID),
+        [...disputes.values()]
+          .filter((entry) => entry.state.period !== Period.execution)
+          .map((entry) => entry.state.subcourtID),
       ),
     ];
     const courtResults = await bundle(
@@ -810,7 +844,7 @@ export function createDashboardSession(config: CourtConfig, options: DashboardOp
     });
     const cases: CaseFacts[] = ids.map((disputeId) => {
       const { state, rounds } = disputes.get(disputeId) as { state: DisputeState; rounds?: RoundsState };
-      if (rounds === undefined) return { disputeId, period: Period.execution };
+      if (rounds === undefined || state.period === Period.execution) return { disputeId, period: Period.execution };
       const round = roundOf.get(disputeId) as bigint;
       const court = courtFacts.get(state.subcourtID) as { hiddenVotes: boolean; timesPerPeriod: CaseTimes };
       const mine = seatsByDispute.get(disputeId) ?? [];
@@ -827,7 +861,7 @@ export function createDashboardSession(config: CourtConfig, options: DashboardOp
         seats: mine,
       };
     });
-    return { blockNumber, listedSeats: list.length, cases };
+    return { blockNumber, listedSeats: list.length, seats, disputes, cases };
   }
 
   function sharedCaseFacts(subject: Subject): Promise<Step<CasesFound>> {
@@ -837,7 +871,7 @@ export function createDashboardSession(config: CourtConfig, options: DashboardOp
         const list = await seatsOf(subject);
         // No call joins this read once it asks for its block number.
         close();
-        return { ok: true, value: await caseFacts(subject, list) };
+        return { ok: true, value: await caseFacts(subject, list, false) };
       } catch (error) {
         return { ok: false, stop: error instanceof Stop ? error : new Stop("read-failed") };
       }
@@ -901,15 +935,12 @@ export function createDashboardSession(config: CourtConfig, options: DashboardOp
     if (subject === undefined) return INVALID;
     try {
       chainConfigured(subject);
-      const [seatList, shifts] = await Promise.all([seatsOf(subject), shiftsOf(subject)]);
-      const seats = groupSeats(seatList);
-      const blockNumber = await head(subject);
-      const ids = [...seats.keys()].sort((a, b) => (a < b ? -1 : 1));
-      const disputes = await disputesAt(subject, ids, blockNumber, () => true);
-      const cases = ids.map((disputeId): CaseResult => {
+      const [list, shifts] = await Promise.all([seatsOf(subject), shiftsOf(subject)]);
+      const { blockNumber, listedSeats, seats, disputes, cases: found } = await caseFacts(subject, list, true);
+      const cases = found.map((facts): CaseResult => {
+        const { disputeId } = facts;
         const { state, rounds } = disputes.get(disputeId) as { state: DisputeState; rounds: RoundsState };
         const mine = seats.get(disputeId) as Map<bigint, bigint[]>;
-        if (!seatsInRange(mine, rounds.votesLengths)) throw new Stop("inconsistent");
         const seatRounds = [...mine].flatMap(([round, voteIds]) => voteIds.map(() => round));
         const figures = caseFigures(
           state.period,
@@ -918,13 +949,28 @@ export function createDashboardSession(config: CourtConfig, options: DashboardOp
           shifts.filter((shift) => shift.disputeId === disputeId),
         );
         if (figures === undefined) throw new Stop("inconsistent");
-        return { disputeId, period: state.period, figures };
+        return {
+          disputeId,
+          period: state.period,
+          group: caseGroup(facts),
+          dispute: { arbitrated: state.arbitrated, ruled: state.ruled },
+          step:
+            isOpen(facts) && mine.has(facts.round)
+              ? {
+                  round: facts.round,
+                  hiddenVotes: facts.hiddenVotes,
+                  deadlineMs: periodDeadline(facts, facts.timesPerPeriod),
+                }
+              : null,
+          figures,
+        };
       });
       return settle(subject, {
         status: "ok",
         chainId: subject.chainId,
         account: subject.account,
         blockNumber,
+        listedSeats,
         cases,
       });
     } catch (error) {

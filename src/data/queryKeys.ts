@@ -13,6 +13,7 @@ export type QueryKind =
   | "staking"
   | "tokens"
   | "cases"
+  | "my-cases"
   | "rewards"
   | "voting-performance"
   | "notifications"

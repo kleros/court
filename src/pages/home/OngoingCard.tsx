@@ -1,7 +1,7 @@
 import type { OngoingCard as OngoingCase } from "../../core/index.ts";
 import { showsFailure, useCaseTitle, type DashboardCases, type DashboardRead } from "../../data/index.ts";
-import { paths } from "../../routing/index.ts";
-import { CardRow, CardRowLink, cn, Skeleton, StatusBadge, StrokeIcon } from "../../ui/index.ts";
+import { paths, useSubject } from "../../routing/index.ts";
+import { CARD_LINK, CardRow, CardRowLink, cn, Skeleton, StatusBadge, StrokeIcon } from "../../ui/index.ts";
 import { caseLinkName, CaseTitle, RouterLink } from "../../widgets/index.ts";
 import { FailedRow, HomeCard } from "./HomeCard.tsx";
 
@@ -44,6 +44,7 @@ interface OngoingCardProps {
 
 /** The juror's open cases that press most; its head is violet while one of them waits for the juror. */
 export function OngoingCard({ read }: OngoingCardProps) {
+  const { chainId } = useSubject();
   const cases = read?.data?.ongoing;
   return (
     <HomeCard
@@ -65,6 +66,18 @@ export function OngoingCard({ read }: OngoingCardProps) {
       {cases?.cards.map((card) => (
         <CaseRow key={card.disputeId.toString()} card={card} />
       ))}
+      {cases !== undefined && cases.openCount > cases.cards.length && (
+        <CardRow>
+          <span className={CARD_LINK}>
+            <CardRowLink
+              to={paths.cases(chainId, read?.data?.card.votePending === 0 ? "active" : undefined)}
+              linkAs={RouterLink}
+            >
+              See all in My Cases
+            </CardRowLink>
+          </span>
+        </CardRow>
+      )}
     </HomeCard>
   );
 }

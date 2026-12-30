@@ -2,6 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { hold, pass } from "../../test/case/caseWorld.ts";
 import { card, counts, dashboard, FAILED, homePerTest, NOW, openHome, text } from "../../test/home/homeWorld.tsx";
+import { urlOf } from "../../test/routing/renderRouting.tsx";
 import { isBusy } from "../../test/ui/loadingButtons.ts";
 
 vi.mock("../../core/index.ts", async (importOriginal) =>
@@ -37,6 +38,22 @@ describe("the counts", () => {
     dashboard.readCasesCard.mockResolvedValue(counts({ total: 0, votePending: 0, active: 0, closed: 0 }));
     await openHome();
     expect(shown()).toBe("0|Cases|0|Vote Pending|0|Active|0|Closed|0");
+  });
+
+  it("each open My Cases on their tab", async () => {
+    const view = await openHome({ chainId: 100 });
+    expect(
+      inCard()
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      ["Vote Pending", "/100/cases?tab=vote-pending"],
+      ["Active", "/100/cases?tab=active"],
+      ["Closed", "/100/cases?tab=closed"],
+    ]);
+    fireEvent.click(inCard().getByRole("link", { name: "Closed" }));
+    await pass(0);
+    expect(urlOf(view.current())).toBe("/100/cases?tab=closed");
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CourtChainId } from "../core/index.ts";
 import {
+  casesTab,
   courtChainOfSegment,
   courtParam,
   legacyChainParam,
@@ -69,6 +70,30 @@ describe("paths", () => {
       paths.convertPnk(100),
     ]).toEqual(["/1/", "/100/courts", "/10200/cases", "/11155111/cases/5", "/1/tokens", "/100/convert-pnk"]);
     expect(paths.case(1, MAX)).toBe(`/1/cases/${MAX.toString()}`);
+  });
+
+  it("names the tab of My Cases in the query", () => {
+    expect([paths.cases(1, "vote-pending"), paths.cases(100, "active"), paths.cases(100, "closed")]).toEqual([
+      "/1/cases?tab=vote-pending",
+      "/100/cases?tab=active",
+      "/100/cases?tab=closed",
+    ]);
+  });
+
+  it.each([
+    ["?tab=vote-pending", "vote-pending"],
+    ["?tab=active", "active"],
+    ["?tab=closed", "closed"],
+    ["?x=1&tab=closed", "closed"],
+    ["", "vote-pending"],
+    ["?tab=all", "vote-pending"],
+    ["?tab=Active", "vote-pending"],
+    ["?tab=active%20", "vote-pending"],
+    ["?tab=toString", "vote-pending"],
+    ["?tab=junk&tab=active", "vote-pending"],
+    ["?tab=closed&tab=active", "closed"],
+  ])("reads the tab of My Cases in %j as %s", (search, tab) => {
+    expect(casesTab(search)).toBe(tab);
   });
 
   it("throws for a chain that is not a court chain", () => {

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readVoteState, type CourtConfig } from "../core/index.ts";
 import {
@@ -21,15 +21,18 @@ import { createQueryClient, createServices } from "../data/index.ts";
 import { createAppRoutes } from "../routing/index.ts";
 import { LENGTHS, pass, SUBGRAPH, titled } from "../test/case/caseWorld.ts";
 import { openCase } from "../test/case/openCase.tsx";
+import { numbers, panel, press } from "../test/cases/casesWorld.tsx";
 import { card, text } from "../test/home/homeWorld.tsx";
 import { PLACEHOLDERS } from "../test/routing/placeholderRoutes.tsx";
+import { shownText } from "../test/ui/shownText.ts";
 import { coreWalletDouble } from "../test/wallet/coreWalletDouble.ts";
 import { createConnectedTestWallet, OTHER_ACCOUNT, TEST_ACCOUNT } from "../test/wallet/testWallet.ts";
 import { voteCardRow, type VoteCardRow } from "./case/vote/voteCardRow.ts";
+import { CasesPage } from "./cases/index.ts";
 import { HomePage } from "./home/index.ts";
 
-// Whether a juror has a vote to cast, from one case on the chain: what Home's Cases and Notifications cards show
-// of it, the step core gives for Ongoing Cases, and the row the case page's vote card takes for the same votes.
+// Whether a juror has a vote to cast, from one case on the chain: what Home's Cases and Notifications cards and My Cases
+// show of it, the step core gives for Ongoing Cases, and the row the case page's vote card takes for the same votes.
 
 vi.mock("../core/index.ts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -46,6 +49,7 @@ const COURT = 2n;
 const Routes = createAppRoutes({
   ...PLACEHOLDERS,
   Home: (props) => <HomePage {...props} onError={vi.fn()} />,
+  Cases: (props) => <CasesPage {...props} onError={vi.fn()} />,
 });
 
 beforeEach(() => {
@@ -128,26 +132,42 @@ async function open({ config, draws }: ReturnType<typeof chainWith>, path = "/10
   };
 }
 
-/** What the cards show, then the step of Ongoing Cases and the vote card's row, from core's reads. */
+/** What the cards show, read by their pages, then the step of Ongoing Cases and the vote card's row, from core's reads. */
 async function told(period: number, court: Court, kinds: string) {
   const chain = chainWith(period, court, kinds, 600);
-  const { services } = await open(chain);
+  const { services, go } = await open(chain);
   const counted = text("Cases");
   const unread = text("Notifications");
-  fireEvent.click(screen.getByRole("button", { name: "Still to vote on" }));
-  await pass(0);
+  await press("button", "Still to vote on");
   const toVote = text("Notifications");
+  await go("/100/cases");
+  const tabs = [];
+  for (const tab of ["Vote Pending", "In Progress", "Closed"]) {
+    await press("tab", tab);
+    if (numbers().length > 0) tabs.push(tab, found(shownText(panel()), FOOT));
+  }
   const votes = await readVoteState(chain.config, 100, CASE, TEST_ACCOUNT);
   const ongoing = await services.dashboard.readOngoingCases(100, TEST_ACCOUNT);
   if (!votes.ok || ongoing.status !== "ok") throw new Error("expected ok");
   return [
     found(counted, ["Vote Pending|1", "Active|1", "Closed|1", "Next voting deadline"]),
     ongoing.cards[0]?.action ?? "",
+    ...tabs,
     found(unread, ["You have been drawn", "Vote missed"]),
     found(toVote, ["You have been drawn"]),
     voteCardRow({ account: TEST_ACCOUNT, waiting: false, period }, { data: votes.state, isError: false }),
   ];
 }
+
+/** What a card of My Cases can say of the case's period. */
+const FOOT = [
+  "Committed",
+  "Evidence Deadline",
+  "Commit Deadline",
+  "Voting Deadline",
+  "Reveal Deadline",
+  "Appeal Deadline",
+];
 
 const DUE = "Vote Pending|1, Next voting deadline";
 const DRAWN = "You have been drawn";
@@ -155,9 +175,9 @@ const MISSED = "You have been drawn, Vote missed";
 
 /**
  * By period, court and the juror's seats in the case's last round: what Home's Cases card counts; the step for which
- * Ongoing Cases puts the case first; the draw among the unread notifications; the draw among those still to vote on,
- * which stays there while a seat can be committed, voted or revealed, now or later; the row of the case page's vote
- * card.
+ * Ongoing Cases puts the case first; the tab of My Cases and what the card there says; the draw among the unread
+ * notifications; the draw among those still to vote on, which stays there while a seat can be committed, voted or
+ * revealed, now or later; the row of the case page's vote card.
  */
 const ROWS: readonly (readonly [
   period: number,
@@ -165,51 +185,53 @@ const ROWS: readonly (readonly [
   seats: string,
   counted: string,
   step: string,
+  tab: string,
+  card: string,
   unread: string,
   toVote: string,
   row: VoteCardRow,
 ])[] = [
-  [0, "open", "", "Active|1", "", "", "", "evidence-not-drawn"],
-  [0, "open", "-", "Active|1", "", DRAWN, DRAWN, "evidence-drawn"],
-  [0, "hidden", "", "Active|1", "", "", "", "evidence-not-drawn"],
-  [0, "hidden", "-", "Active|1", "", DRAWN, DRAWN, "evidence-drawn"],
+  [0, "open", "", "Active|1", "", "In Progress", "", "", "", "evidence-not-drawn"],
+  [0, "open", "-", "Active|1", "", "In Progress", "Evidence Deadline", DRAWN, DRAWN, "evidence-drawn"],
+  [0, "hidden", "", "Active|1", "", "In Progress", "", "", "", "evidence-not-drawn"],
+  [0, "hidden", "-", "Active|1", "", "In Progress", "Evidence Deadline", DRAWN, DRAWN, "evidence-drawn"],
 
-  [1, "hidden", "", "Active|1", "", "", "", "commit-not-drawn"],
-  [1, "hidden", "-", DUE, "commit", DRAWN, DRAWN, "commit"],
-  [1, "hidden", "c", "Active|1", "", "", DRAWN, "committed"],
-  [1, "hidden", "-c", DUE, "commit", DRAWN, DRAWN, "commit"],
+  [1, "hidden", "", "Active|1", "", "In Progress", "", "", "", "commit-not-drawn"],
+  [1, "hidden", "-", DUE, "commit", "Vote Pending", "Commit Deadline", DRAWN, DRAWN, "commit"],
+  [1, "hidden", "c", "Active|1", "", "In Progress", "Committed, Commit Deadline", "", DRAWN, "committed"],
+  [1, "hidden", "-c", DUE, "commit", "Vote Pending", "Commit Deadline", DRAWN, DRAWN, "commit"],
 
-  [2, "open", "", "Active|1", "", "", "", "vote-not-drawn"],
-  [2, "open", "-", DUE, "vote", DRAWN, DRAWN, "vote"],
-  [2, "open", "v", "Active|1", "", "", "", "voted"],
-  [2, "open", "-v", DUE, "vote", DRAWN, DRAWN, "vote"],
+  [2, "open", "", "Active|1", "", "In Progress", "", "", "", "vote-not-drawn"],
+  [2, "open", "-", DUE, "vote", "Vote Pending", "Voting Deadline", DRAWN, DRAWN, "vote"],
+  [2, "open", "v", "Active|1", "", "In Progress", "Voting Deadline", "", "", "voted"],
+  [2, "open", "-v", DUE, "vote", "Vote Pending", "Voting Deadline", DRAWN, DRAWN, "vote"],
 
-  [2, "hidden", "", "Active|1", "", "", "", "vote-not-drawn"],
-  [2, "hidden", "-", "Active|1", "", MISSED, "", "vote-not-committed"],
-  [2, "hidden", "c", DUE, "reveal", "", DRAWN, "reveal"],
-  [2, "hidden", "v", "Active|1", "", "", "", "voted"],
-  [2, "hidden", "-c", DUE, "reveal", DRAWN, DRAWN, "reveal"],
-  [2, "hidden", "-v", "Active|1", "", MISSED, "", "voted"],
-  [2, "hidden", "cv", DUE, "reveal", "", DRAWN, "reveal"],
-  [2, "hidden", "-cv", DUE, "reveal", DRAWN, DRAWN, "reveal"],
+  [2, "hidden", "", "Active|1", "", "In Progress", "", "", "", "vote-not-drawn"],
+  [2, "hidden", "-", "Active|1", "", "In Progress", "Voting Deadline", MISSED, "", "vote-not-committed"],
+  [2, "hidden", "c", DUE, "reveal", "Vote Pending", "Reveal Deadline", "", DRAWN, "reveal"],
+  [2, "hidden", "v", "Active|1", "", "In Progress", "Voting Deadline", "", "", "voted"],
+  [2, "hidden", "-c", DUE, "reveal", "Vote Pending", "Reveal Deadline", DRAWN, DRAWN, "reveal"],
+  [2, "hidden", "-v", "Active|1", "", "In Progress", "Voting Deadline", MISSED, "", "voted"],
+  [2, "hidden", "cv", DUE, "reveal", "Vote Pending", "Reveal Deadline", "", DRAWN, "reveal"],
+  [2, "hidden", "-cv", DUE, "reveal", "Vote Pending", "Reveal Deadline", DRAWN, DRAWN, "reveal"],
 
-  [3, "open", "", "Active|1", "", "", "", "ended-not-drawn"],
-  [3, "open", "-", "Active|1", "", MISSED, "", "ended-not-cast"],
-  [3, "open", "v", "Active|1", "", "", "", "ended-voted"],
-  [3, "hidden", "-", "Active|1", "", MISSED, "", "ended-not-committed"],
-  [3, "hidden", "c", "Active|1", "", "", "", "ended-not-revealed"],
-  [3, "hidden", "v", "Active|1", "", "", "", "ended-voted"],
+  [3, "open", "", "Active|1", "", "In Progress", "", "", "", "ended-not-drawn"],
+  [3, "open", "-", "Active|1", "", "In Progress", "Appeal Deadline", MISSED, "", "ended-not-cast"],
+  [3, "open", "v", "Active|1", "", "In Progress", "Appeal Deadline", "", "", "ended-voted"],
+  [3, "hidden", "-", "Active|1", "", "In Progress", "Appeal Deadline", MISSED, "", "ended-not-committed"],
+  [3, "hidden", "c", "Active|1", "", "In Progress", "Appeal Deadline", "", "", "ended-not-revealed"],
+  [3, "hidden", "v", "Active|1", "", "In Progress", "Appeal Deadline", "", "", "ended-voted"],
 
-  [4, "open", "", "Closed|1", "", "", "", "ended-not-drawn"],
-  [4, "open", "-", "Closed|1", "", MISSED, "", "ended-not-cast"],
-  [4, "open", "v", "Closed|1", "", "", "", "ended-voted"],
-  [4, "hidden", "-", "Closed|1", "", MISSED, "", "ended-not-committed"],
-  [4, "hidden", "c", "Closed|1", "", "", "", "ended-not-revealed"],
-  [4, "hidden", "v", "Closed|1", "", "", "", "ended-voted"],
+  [4, "open", "", "Closed|1", "", "Closed", "", "", "", "ended-not-drawn"],
+  [4, "open", "-", "Closed|1", "", "Closed", "", MISSED, "", "ended-not-cast"],
+  [4, "open", "v", "Closed|1", "", "Closed", "", "", "", "ended-voted"],
+  [4, "hidden", "-", "Closed|1", "", "Closed", "", MISSED, "", "ended-not-committed"],
+  [4, "hidden", "c", "Closed|1", "", "Closed", "", "", "", "ended-not-revealed"],
+  [4, "hidden", "v", "Closed|1", "", "Closed", "", "", "", "ended-voted"],
 ];
 
 it.each(ROWS)(
-  "period %s, %s votes, seats '%s': the cards and the vote card's row agree",
+  "period %s, %s votes, seats '%s': the lists and the vote card's row agree",
   async (period, court, kinds, ...expected) => {
     expect(await told(period, court, kinds)).toEqual(expected);
   },
@@ -232,16 +254,19 @@ const times = (place: HTMLElement, deadline: number) =>
 it.each([
   ["3 hours fast", 3 * HOUR],
   ["3 hours slow", -3 * HOUR],
-])("on a device %s Home tells the time left by the chain's clock", async (_device, skew) => {
+])("on a device %s Home and My Cases tell the time left by the chain's clock", async (_device, skew) => {
   vi.setSystemTime((timeOf(HEAD) + skew) * 1000);
-  for (const [seconds, onHome] of [
-    [600, ["in 2 hours"]],
-    [4 * HOUR, []],
+  for (const [seconds, onHome, onMyCases] of [
+    [600, ["in 2 hours"], ["in 2 hours"]],
+    [4 * HOUR, [], ["1 hour ago"]],
   ] as const) {
-    await open(chainWith(2, "open", "-", seconds));
+    const { go } = await open(chainWith(2, "open", "-", seconds));
     const deadline = timeOf(HEAD) - seconds + 3 * HOUR;
     expect(text("Cases")).toContain("Vote Pending|1");
     expect(times(card("Cases"), deadline)).toEqual(onHome);
+    await go("/100/cases");
+    await press("tab", "Vote Pending");
+    expect(times(panel(), deadline)).toEqual(onMyCases);
     cleanup();
   }
   // In the last minute, 55 seconds from the end, it goes on between two reads.
@@ -254,15 +279,18 @@ it.each([
   expect(text("Cases")).toBe("1|Cases|1|Vote Pending|1|Active|0|Closed|0");
 });
 
-it("Home gives no time back when the node falls 3 minutes behind between two reads", async () => {
+it("Home and My Cases give no time back when the node falls 3 minutes behind between two reads", async () => {
   // The vote period ends in 10 minutes.
   const opened = chainWith(2, "open", "-", 3 * HOUR - 600);
-  await open(opened);
+  const { go } = await open(opened);
   expect(text("Cases")).toMatch(/in 9 minutes$/);
   await pass(180_000);
   opened.chain.latest = HEAD + 60 / SECONDS_PER_BLOCK;
   await pass(60_000);
   expect(text("Cases")).toMatch(/in 5 minutes$/);
+  await go("/100/cases");
+  await press("tab", "Vote Pending");
+  expect(times(panel(), timeOf(HEAD) + 600)).toEqual(["in 5 minutes"]);
 });
 
 it("Home tells the next deadline by the device's clock while the chain's latest block cannot be read", async () => {
@@ -289,14 +317,17 @@ it.each([
   const second = chainWith(2, "open", "-", 4 * HOUR, ahead, later);
   type Transport = NonNullable<CourtConfig["transport"]>;
   const transport: Transport = (url, id) => ((id === ahead ? second : first).config.transport as Transport)(url, id);
-  const { go, wallet } = await open({ ...first, config: { ...first.config, transport } }, `/${ahead}/`);
-  const visit = async (chainId: 1 | 100) => {
+  const { go, wallet } = await open({ ...first, config: { ...first.config, transport } }, `/${ahead}/cases`);
+  const visit = async (chainId: 1 | 100, page: "home" | "cases") => {
     act(() => wallet.changeChain(chainId));
-    await go(`/${chainId}/`);
-    return times(card("Cases"), chainId === ahead ? timeOf(later) - HOUR : timeOf(HEAD) - 600 + 3 * HOUR);
+    await go(page === "home" ? `/${chainId}/` : `/${chainId}/cases?tab=vote-pending`);
+    const deadline = chainId === ahead ? timeOf(later) - HOUR : timeOf(HEAD) - 600 + 3 * HOUR;
+    return times(page === "home" ? card("Cases") : panel(), deadline);
   };
-  expect(await visit(ahead)).toEqual([]);
+  expect(await visit(ahead, "cases")).toEqual(["1 hour ago"]);
+  expect(await visit(onTime, "cases")).toEqual(["in 2 hours"]);
+  expect(await visit(ahead, "home")).toEqual([]);
   expect(text("Cases")).toContain("Vote Pending|1");
-  expect(await visit(onTime)).toEqual(["in 2 hours"]);
-  expect(await visit(ahead)).toEqual([]);
+  expect(await visit(onTime, "home")).toEqual(["in 2 hours"]);
+  expect(await visit(ahead, "cases")).toEqual(["1 hour ago"]);
 });

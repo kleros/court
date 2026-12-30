@@ -6,6 +6,7 @@ import { CASE_HEADER_SLOT_LIMIT, createDashboardSession, PAID_ROUNDS_KEPT } from
 import { MAX_TALLY_SEATS } from "./decision.ts";
 import { SUBGRAPH_PAGE_LIMIT, SUBGRAPH_TIMEOUT_MS } from "./subgraph.ts";
 import {
+  ARBITRABLE,
   E18,
   SOME_COMMIT,
   courtAnswers,
@@ -19,7 +20,7 @@ import {
   type RoundModel,
   type SeatModel,
 } from "./testing/dashboard-fixture.ts";
-import { fixtureConfig, type Answer, type FixtureOptions } from "./testing/rpc-fixture.ts";
+import { calldata, fixtureConfig, type Answer, type FixtureOptions } from "./testing/rpc-fixture.ts";
 
 const juror = getAddress("0x00000000000000000000000000000000000a11ce");
 const other = getAddress("0x0000000000000000000000000000000000000b0b");
@@ -1035,9 +1036,190 @@ describe("readCasesCard and readOngoingCases (D-38, D-48)", () => {
 // Case results (D-40)
 
 describe("readCaseResults (My Cases cards, D-40)", () => {
+  // The account's seats 0 and 2 of a 3-seat current round: "-" nothing done, "c" committed, "v" voted (a vote in a court
+  // that hides them keeps its commit), "" no seat there; then the case's group in the evidence, commit, vote, appeal and
+  // execution periods, and last in the vote period of a court that hides its votes.
+  const groups = [
+    ["", "active", "active", "active", "active", "closed", "active"],
+    ["-", "active", "vote-pending", "vote-pending", "active", "closed", "active"],
+    ["c", "active", "active", "vote-pending", "active", "closed", "vote-pending"],
+    ["v", "active", "active", "active", "active", "closed", "active"],
+    ["-c", "active", "vote-pending", "vote-pending", "active", "closed", "vote-pending"],
+    ["c-", "active", "vote-pending", "vote-pending", "active", "closed", "vote-pending"],
+    ["cc", "active", "active", "vote-pending", "active", "closed", "vote-pending"],
+    ["-v", "active", "vote-pending", "vote-pending", "active", "closed", "active"],
+    ["v-", "active", "vote-pending", "vote-pending", "active", "closed", "active"],
+    ["cv", "active", "active", "vote-pending", "active", "closed", "vote-pending"],
+    ["vc", "active", "active", "vote-pending", "active", "closed", "vote-pending"],
+    ["vv", "active", "active", "active", "active", "closed", "active"],
+  ] as const;
+
+  it("gives every case the group the Cases card counts it in, ascending by number, whatever the order of the Draw rows", async () => {
+    const seat = (state: string | undefined, hidden: boolean): SeatModel =>
+      state === undefined
+        ? them(false)
+        : me(state === "v", 0n, state === "c" || (state === "v" && hidden) ? { commit: SOME_COMMIT } : {});
+    // Each in a court that shows its votes (0) and in one that hides them (15), after a round where the account missed
+    // its vote.
+    const cases = groups.flatMap(([seats, evidence, commit, vote, appeal, execution, hiddenVote]) =>
+      [evidence, commit, vote, appeal, execution].flatMap((group, period) => [
+        { seats, group, period, subcourtID: 0n },
+        { seats, group: period === 2 ? hiddenVote : group, period, subcourtID: 15n },
+      ]),
+    );
+    const models = cases.map(({ seats, period, subcourtID }, index): DisputeModel => ({
+      chainId: 100,
+      disputeId: BigInt(index + 1),
+      subcourtID,
+      period,
+      rounds: [
+        { seats: [me(false), them(true)] },
+        { seats: [seat(seats[0], subcourtID === 15n), them(false), seat(seats[1], subcourtID === 15n)] },
+      ],
+    }));
+    const { config } = setup([
+      ...models.flatMap((model) => disputeAnswers(model)),
+      ...courtAnswers(100, 0n, false, TIMES),
+      ...courtAnswers(100, 15n, true, TIMES),
+    ]);
+    const rows = models.flatMap((model) => drawRowsOf(model, juror));
+    const shuffled = [2, 0, 1].flatMap((rest) => rows.filter((_, index) => index % 3 === rest));
+    serveSubgraph({ draws: { rows: shuffled }, shifts: { rows: [] } });
+    const session = createDashboardSession(config);
+    const results = await session.readCaseResults(100, juror);
+    if (results.status !== "ok") throw new Error("expected ok");
+    expect(results.cases.map(({ disputeId, group }) => [disputeId, group])).toEqual(
+      cases.map(({ group }, index) => [BigInt(index + 1), group]),
+    );
+    const inGroup = (name: string) => results.cases.filter(({ group }) => group === name).length;
+    expect(await session.readCasesCard(100, juror)).toMatchObject({
+      listedSeats: results.listedSeats,
+      card: {
+        total: 120,
+        votePending: inGroup("vote-pending"),
+        active: inGroup("active"),
+        closed: inGroup("closed"),
+      },
+    });
+  });
+
+  it("reads the courts and the current round's votes of the open cases only, each once and at one block", async () => {
+    const open: DisputeModel = {
+      ...openModel(10n, 2, 1n, [], 15n),
+      rounds: [{ seats: [me(true, 1n), them(true, 1n)] }, { seats: [them(false), me(false)] }],
+    };
+    const closed = { ...oneRound(11n, me(true, 1n)), subcourtID: 7n };
+    serveSubgraph({
+      draws: { rows: [open, closed].flatMap((model) => drawRowsOf(model, juror)) },
+      shifts: { rows: [] },
+    });
+    const { config, calls } = setup([
+      ...[open, closed].flatMap((model) => disputeAnswers(model)),
+      ...courtAnswers(100, 15n, true, TIMES),
+    ]);
+    expect(await createDashboardSession(config).readCaseResults(100, juror)).toMatchObject({ status: "ok" });
+    expect(
+      innerCalls(calls)
+        .map(({ data }) => data)
+        .sort(),
+    ).toEqual(
+      [
+        calldata("disputes(uint256)", 10n),
+        calldata("disputes(uint256)", 11n),
+        calldata("getDispute(uint256)", 10n),
+        calldata("getDispute(uint256)", 11n),
+        calldata("courts(uint256)", 15n),
+        calldata("getSubcourt(uint96)", 15n),
+        calldata("getVote(uint256,uint256,uint256)", 10n, 1n, 1n),
+      ].sort(),
+    );
+    expect(calls.filter(({ method }) => method === "eth_blockNumber")).toHaveLength(1);
+    expect(calls.filter(({ method }) => method === "eth_call").map(({ block }) => block)).toEqual(
+      Array(4).fill("0x100"),
+    );
+  });
+
+  it("gives inconsistent for one seat the chain gives to another account in the commit and vote periods, and trusts the list in the others", async () => {
+    for (const seats of [
+      [me(false), them(false)],
+      [them(false), me(false)],
+    ]) {
+      const statuses = [];
+      for (const period of [0, 1, 2, 3]) {
+        const model: DisputeModel = { chainId: 100, disputeId: 5n, period, rounds: [{ seats }] };
+        serveSubgraph({ draws: { rows: [drawRow(juror, 5, 0, 0), drawRow(juror, 5, 0, 1)] }, shifts: { rows: [] } });
+        const { config } = setup([...disputeAnswers(model), ...courtAnswers(100, 0n, false, TIMES)]);
+        const result = await createDashboardSession(config).readCaseResults(100, juror);
+        statuses.push(result.status === "error" ? result.kind : result.status);
+      }
+      expect(statuses).toEqual(["ok", "inconsistent", "inconsistent", "ok"]);
+    }
+  });
+
+  it("gives the round, the kind of court and the deadline of an open case while the account has a seat in its current round, its vote sent or not", async () => {
+    const mine: RoundModel = { seats: [me(false), them(false)] };
+    const committed: RoundModel = { seats: [me(false, 0n, { commit: SOME_COMMIT }), them(false)] };
+    const revealed: RoundModel = { seats: [me(true, 1n, { commit: SOME_COMMIT }), them(false)] };
+    const others: RoundModel = { seats: [them(false), them(false)] };
+    // Period, court (15 hides its votes and has longer periods), rounds, and what is expected; every period began at
+    // 1000 s.
+    const cases = [
+      [0, 0n, [mine], { round: 0n, hiddenVotes: false, deadlineMs: 1_100_000 }],
+      [0, 15n, [others, mine], { round: 1n, hiddenVotes: true, deadlineMs: 1_500_000 }],
+      [1, 15n, [mine], { round: 0n, hiddenVotes: true, deadlineMs: 1_600_000 }],
+      [1, 15n, [committed], { round: 0n, hiddenVotes: true, deadlineMs: 1_600_000 }],
+      [2, 0n, [mine, mine], { round: 1n, hiddenVotes: false, deadlineMs: 1_300_000 }],
+      [2, 15n, [revealed], { round: 0n, hiddenVotes: true, deadlineMs: 1_700_000 }],
+      [3, 0n, [mine], { round: 0n, hiddenVotes: false, deadlineMs: 1_400_000 }],
+      [0, 0n, [mine, others], null],
+      [1, 15n, [mine, others], null],
+      [2, 0n, [mine, others], null],
+      [3, 0n, [mine, others], null],
+      [4, 0n, [mine], null],
+    ] as const;
+    const models = cases.map(([period, subcourtID, rounds], index): DisputeModel => ({
+      chainId: 100,
+      disputeId: BigInt(index),
+      subcourtID,
+      period,
+      lastPeriodChange: 1_000n,
+      rounds,
+    }));
+    serveSubgraph({ draws: { rows: models.flatMap((model) => drawRowsOf(model, juror)) }, shifts: { rows: [] } });
+    const { config } = setup([
+      ...models.flatMap((model) => disputeAnswers(model)),
+      ...courtAnswers(100, 0n, false, TIMES),
+      ...courtAnswers(100, 15n, true, [500n, 600n, 700n, 800n]),
+    ]);
+    const results = await createDashboardSession(config).readCaseResults(100, juror);
+    if (results.status !== "ok") throw new Error("expected ok");
+    expect(results.cases.map(({ step }) => step)).toEqual(cases.map(([, , , step]) => step));
+  });
+
+  it("answers from the subgraph's lists while they are behind the chain: no step without the new round's draw, pending without the payout", async () => {
+    const mine: RoundModel = { seats: [me(false), them(false)] };
+    const drawnAgain: DisputeModel = { ...openModel(20n, 2, 1n, []), rounds: [mine, mine] };
+    const paid = oneRound(21n, me(true, 1n));
+    serveSubgraph({
+      draws: { rows: [drawRow(juror, 20, 0, 0), ...drawRowsOf(paid, juror)] },
+      shifts: { rows: [] },
+    });
+    const { config } = setup([
+      ...[drawnAgain, paid].flatMap((model) => disputeAnswers(model)),
+      ...courtAnswers(100, 0n, false, TIMES),
+    ]);
+    expect(await createDashboardSession(config).readCaseResults(100, juror)).toMatchObject({
+      listedSeats: 2,
+      cases: [
+        { disputeId: 20n, group: "active", step: null, figures: { kind: "estimate", atStake: 1_000n * E18 } },
+        { disputeId: 21n, group: "closed", step: null, figures: { kind: "pending", seats: 1, shifts: 0 } },
+      ],
+    });
+  });
+
   it("gives the Coherence Reward and stake locked before the execution period, pending until every seat has its shift, then the net result", async () => {
     const open = openModel(10n, 2, 1n, [me(false), me(false)]);
-    const paid = oneRound(11n, me(true, 1n));
+    const paid = { ...oneRound(11n, me(true, 1n)), arbitrated: other, ruled: true };
     const partly = appealed(12n, [0n, 14n]);
     serveSubgraph({
       draws: { rows: [open, paid, partly].flatMap((model) => drawRowsOf(model, juror)) },
@@ -1045,20 +1227,42 @@ describe("readCaseResults (My Cases cards, D-40)", () => {
         rows: [shiftRow(juror, 11, 0, 1n * 10n ** 16n, 0n), shiftRow(juror, 12, 0, 16n * E18, 1_100n * E18)],
       },
     });
-    const { config } = setup([open, paid, partly].flatMap((model) => disputeAnswers(model)));
+    const { config } = setup([
+      ...[open, paid, partly].flatMap((model) => disputeAnswers(model)),
+      ...courtAnswers(100, 0n, false, TIMES),
+    ]);
+    const unruled = { arbitrated: getAddress(ARBITRABLE), ruled: false };
     expect(await createDashboardSession(config).readCaseResults(100, juror)).toEqual({
       status: "ok",
       chainId: 100,
       account: juror,
       blockNumber: 0x100n,
+      listedSeats: 5,
       cases: [
         {
           disputeId: 10n,
           period: 2,
+          group: "vote-pending",
+          dispute: unruled,
+          step: { round: 0n, hiddenVotes: false, deadlineMs: 301_000 },
           figures: { kind: "estimate", coherenceReward: (2n * 3n * 10n ** 16n) / 3n, atStake: 2_000n * E18 },
         },
-        { disputeId: 11n, period: 4, figures: { kind: "result", eth: 10n ** 16n, pnk: 0n } },
-        { disputeId: 12n, period: 4, figures: { kind: "pending", seats: 2, shifts: 1 } },
+        {
+          disputeId: 11n,
+          period: 4,
+          group: "closed",
+          dispute: { arbitrated: other, ruled: true },
+          step: null,
+          figures: { kind: "result", eth: 10n ** 16n, pnk: 0n },
+        },
+        {
+          disputeId: 12n,
+          period: 4,
+          group: "closed",
+          dispute: unruled,
+          step: null,
+          figures: { kind: "pending", seats: 2, shifts: 1 },
+        },
       ],
     });
   });

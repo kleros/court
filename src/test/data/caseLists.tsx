@@ -4,6 +4,7 @@ import {
   QueryProvider,
   ServicesProvider,
   useCases,
+  useMyCases,
   useNotifications,
   type ReadSubject,
   type Services,
@@ -11,8 +12,9 @@ import {
 import type { PeriodServices } from "./periodServices.tsx";
 
 /**
- * The reads of the home page that say which votes an account has still to cast, over `t`: the cases and the
- * notifications, one of each while `isDue`. The first `held` answers of each never come.
+ * The reads of the home page and My Cases that say which votes an account has still to cast, over `t`: the cases by
+ * number and in the list, and the notifications, one of each while `isDue`. The first `held` answers of each never
+ * come.
  */
 export function caseLists(
   t: Pick<PeriodServices, "services" | "client">,
@@ -26,15 +28,21 @@ export function caseLists(
     return read;
   };
   const readCasesCard = answering(() => ({ status: "ok", card: { votePending: Number(isDue()) }, listedSeats: 2 }));
+  const readCaseResults = answering(() => ({
+    status: "ok",
+    cases: [{ group: isDue() ? "vote-pending" : "active" }],
+    listedSeats: 2,
+  }));
   const readNotifications = answering(() => ({ status: "ok", rows: [], unread: Number(isDue()) }));
   const services = {
     ...t.services,
-    dashboard: { readCasesCard, readOngoingCases: async () => ({ status: "ok" }) },
+    dashboard: { readCasesCard, readCaseResults, readOngoingCases: async () => ({ status: "ok" }) },
     notifications: { readNotifications },
   } as unknown as Services;
   const { result } = renderHook(
     () => ({
       cases: useCases({ chainId, account }, "Cases").data,
+      myCases: useMyCases({ chainId, account }, "My Cases").data,
       notifications: useNotifications({ chainId, account }, "all", 1, "Notifications").data,
     }),
     {
@@ -46,10 +54,14 @@ export function caseLists(
     },
   );
   return {
-    reads: () => [readCasesCard, readNotifications].map(({ mock }) => mock.calls.length),
+    reads: () => [readCasesCard, readCaseResults, readNotifications].map(({ mock }) => mock.calls.length),
     toVote: () => {
-      const { cases, notifications } = result.current;
-      return [cases?.card.votePending, notifications?.status === "ok" ? notifications.unread : undefined];
+      const { cases, myCases, notifications } = result.current;
+      return [
+        cases?.card.votePending,
+        myCases?.cases.filter(({ group }) => group === "vote-pending").length,
+        notifications?.status === "ok" ? notifications.unread : undefined,
+      ];
     },
   };
 }

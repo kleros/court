@@ -2,7 +2,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { numberToHex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { ApyResult, CaseFileLoad, CourtChainId, OngoingCard } from "../core/index.ts";
+import type { ApyResult, CaseFileLoad, CaseResult, CourtChainId, OngoingCard } from "../core/index.ts";
 import {
   ARBITRABLE,
   courtAnswers,
@@ -47,7 +47,8 @@ vi.mock("../core/index.ts", async (importOriginal) => {
   return { ...original, readApy: core.readApy, loadCaseFile: core.loadCaseFile };
 });
 
-const { useApy, useCases, useCaseTitle, useRewards, useVotingPerformance } = await import("./dashboardReads.ts");
+const { useApy, useCases, useCaseTitle, useMyCases, useRewards, useVotingPerformance } =
+  await import("./dashboardReads.ts");
 const { useNotifications } = await import("./notificationReads.ts");
 const { courtConfig } = await import("../env.ts");
 
@@ -66,6 +67,7 @@ const GNOSIS: Subject = { chainId: 100, account: A };
 const dashboard = {
   readCasesCard: vi.fn(),
   readOngoingCases: vi.fn(),
+  readCaseResults: vi.fn(),
   readRewards: vi.fn(),
   readVotingPerformance: vi.fn(),
 };
@@ -80,6 +82,16 @@ const counts = (nextDeadlineMs: number | null = null, total = 3) => ({
   card: { total, votePending: 1, active: 1, closed: 1, nextDeadlineMs },
 });
 const list = (openCount = 2) => ({ status: "ok", openCount, cards: [] });
+/** A case whose period ends at `deadlineMs`; undefined when the juror has no seat in its current round. */
+const drawn = (disputeId: bigint, deadlineMs: number | null | undefined): CaseResult => ({
+  disputeId,
+  period: 0,
+  group: "active",
+  dispute: { arbitrated: ARBITRABLE, ruled: false },
+  step: deadlineMs === undefined ? null : { round: 0n, hiddenVotes: false, deadlineMs },
+  figures: { kind: "estimate", coherenceReward: 1n, atStake: 2n },
+});
+const results = (cases: readonly CaseResult[], listedSeats = 3) => ({ status: "ok", listedSeats, cases });
 const card = ({ chainId, account }: Subject, changes: Partial<OngoingCard> = {}): OngoingCard => ({
   chainId,
   account: account ?? A,
@@ -205,6 +217,15 @@ const READS: readonly {
     given: { card: counts().card, listedSeats: 3, ongoing: list(1) },
   },
   {
+    name: "the cases, each with its figures",
+    use: (subject) => useMyCases(subject, TITLE),
+    read: dashboard.readCaseResults,
+    asked: subjectOf,
+    failures: [...FAILED, { status: "error", kind: "inconsistent" }, { status: "error", kind: "not-configured" }],
+    answer: results([drawn(9n, START + SECOND)]),
+    given: { cases: [drawn(9n, START + SECOND)], listedSeats: 3, nextDeadlineMs: START + SECOND },
+  },
+  {
     name: "the rewards",
     use: (subject) => useRewards(subject, TITLE),
     read: dashboard.readRewards,
@@ -255,7 +276,7 @@ const READS: readonly {
       new Error("down"),
     ],
     answer: titled("T"),
-    given: { title: "T", flagged: false, unchecked: false },
+    given: { title: "T", category: "", flagged: false, unchecked: false },
   },
   {
     name: "the APY",
@@ -347,6 +368,12 @@ async function wait(seconds: number, each?: (second: number) => void) {
 describe("a read that follows the chain", () => {
   it.each([
     ["the cases", (s: Subject) => useCases(s, TITLE), dashboard.readCasesCard, counts()],
+    [
+      "the cases with their figures",
+      (s: Subject) => useMyCases(s, TITLE),
+      dashboard.readCaseResults,
+      results([drawn(9n, undefined)]),
+    ],
     ["the rewards", (s: Subject) => useRewards(s, TITLE), dashboard.readRewards, REWARDS],
     [
       "the voting performance",
@@ -479,10 +506,56 @@ describe("a read that follows the chain", () => {
   });
 });
 
-describe("the cases on a device whose clock is wrong", () => {
+describe("the cases with their figures", () => {
+  const open = () => show((subject) => useMyCases(subject, TITLE), FIRST);
+
+  it("are read at each deadline that is still ahead, whatever other cases are past theirs or have none", async () => {
+    const at = (seconds: number) => START + seconds * SECOND;
+    const cases = [at(-3600), at(45), undefined, at(30), null, at(400)].map((end, n) => drawn(BigInt(n), end));
+    const starts = clocked(dashboard.readCaseResults, () => results(cases));
+    open();
+    await wait(110);
+    expect(starts).toEqual([0, 30_000, 45_000, 105_000]);
+  });
+
+  it("stay as they were when a later answer lists fewer seats, and that read has failed", async () => {
+    const place = open();
+    const answer = async (cases: readonly CaseResult[], listedSeats: number) => {
+      dashboard.readCaseResults.mockResolvedValue(results(cases, listedSeats));
+      await pass(60 * SECOND);
+      return [place.state().isError, place.state().data?.cases.map(({ disputeId }) => disputeId)];
+    };
+    expect(await answer([drawn(7n, null)], 3)).toEqual([false, [7n]]);
+    expect(await answer([drawn(8n, null)], 2)).toEqual([true, [7n]]);
+    expect(await answer([drawn(8n, null)], 3)).toEqual([false, [8n]]);
+    expect(await answer([drawn(7n, null), drawn(8n, null)], 4)).toEqual([false, [7n, 8n]]);
+  });
+
+  it("are not read for the zero address, which no wallet signs for", async () => {
+    const place = show((subject) => useMyCases(subject, TITLE), { chainId: 1, account: `0x${"0".repeat(40)}` });
+    await pass(0);
+    expect(dashboard.readCaseResults).not.toHaveBeenCalled();
+    expect(place.state().isPending).toBe(true);
+  });
+
+  it("and those of the home page keep an answer each", async () => {
+    dashboard.readCaseResults.mockResolvedValue(results([drawn(7n, null)]));
+    let home: DashboardRead<DashboardCases> | undefined;
+    const place = show((subject) => {
+      home = useCases(subject, TITLE);
+      return useMyCases(subject, TITLE);
+    }, FIRST);
+    await pass(0);
+    expect(home?.data).toEqual({ card: counts().card, listedSeats: 3, ongoing: list() });
+    expect(place.state().data).toEqual({ cases: [drawn(7n, null)], listedSeats: 3, nextDeadlineMs: Infinity });
+  });
+});
+
+describe("the lists of cases on a device whose clock is wrong", () => {
   const HOUR = 3_600 * SECOND;
   const BLOCK = "eth_getBlockByNumber";
   const CASES = (subject: Subject) => useCases(subject, TITLE);
+  const MY_CASES = (subject: Subject) => useMyCases(subject, TITLE);
 
   /** A chain whose latest block is of this second, seen from a device whose clock is `skew` ms ahead. */
   function chainBehind(skew: number) {
@@ -498,26 +571,33 @@ describe("the cases on a device whose clock is wrong", () => {
     ["3 hours fast", 3 * HOUR, FIRST],
     ["3 hours slow", -3 * HOUR, FIRST],
     ["3 hours slow, on Gnosis,", -3 * HOUR, GNOSIS],
-  ])("%s are read again when a deadline comes on the chain", async (_device, skew, subject) => {
-    const starts = clocked(dashboard.readCasesCard, () => counts(START - skew + 30 * SECOND));
+  ])("%s are read again when a deadline comes on the chain, whatever deadline it has passed", async (...row) => {
+    const [, skew, subject] = row;
+    const onChain = (seconds: number) => START - skew + seconds * SECOND;
+    const home = clocked(dashboard.readCasesCard, () => counts(onChain(30)));
+    const mine = clocked(dashboard.readCaseResults, () =>
+      results([onChain(-3_600), onChain(40), onChain(7_200)].map((end, n) => drawn(BigInt(n), end))),
+    );
     show<unknown>(CASES, subject, chainBehind(skew).chain);
+    show<unknown>(MY_CASES, subject, chainBehind(skew).chain);
     await wait(110);
-    expect(starts).toEqual([0, 30_000, 90_000]);
+    expect(home).toEqual([0, 30_000, 90_000]);
+    expect(mine).toEqual([0, 40_000, 100_000]);
   });
 
   it("ask the chain for its time once a read at most, and not within a minute of its last block", async () => {
     const { chain, counts: sent } = chainBehind(0);
-    const first = show<unknown>(CASES, FIRST, chain);
+    show<unknown>(CASES, FIRST, chain);
     await pass(0);
     expect(sent().blocks).toBe(1);
-    first.unmount();
     await wait(25);
-    show<unknown>(CASES, FIRST, chain);
+    show<unknown>(MY_CASES, FIRST, chain);
     await wait(30);
-    expect(dashboard.readCasesCard).toHaveBeenCalledTimes(2);
+    expect(dashboard.readCaseResults).toHaveBeenCalledTimes(1);
     expect(sent().blocks).toBe(1);
     await wait(35);
-    expect(dashboard.readCasesCard).toHaveBeenCalledTimes(3);
+    expect(dashboard.readCasesCard).toHaveBeenCalledTimes(2);
+    expect(dashboard.readCaseResults).toHaveBeenCalledTimes(2);
     expect(sent().blocks).toBe(2);
   });
 
@@ -593,12 +673,12 @@ describe("the cases on a device whose clock is wrong", () => {
     const { chain, node } = chainBehind(0);
     const block = deferred<undefined>();
     node.before = ({ method }) => (method === BLOCK ? block.promise : undefined);
-    const place = show<unknown>(CASES, FIRST, chain);
+    const place = show<unknown>(MY_CASES, FIRST, chain);
     await pass(0);
     place.go({ chainId: 1, account: B });
     block.resolve(undefined);
     await pass(0);
-    expect(dashboard.readCasesCard.mock.calls).toEqual([[1, B]]);
+    expect(dashboard.readCaseResults.mock.calls).toEqual([[1, B]]);
   });
 });
 
@@ -640,11 +720,11 @@ describe("a case's title", () => {
     ["without the space around it", "\n T ", "T"],
     ["whole at 200 characters", "x".repeat(200), "x".repeat(200)],
     ["cut at 200 when it is longer", "x".repeat(201), `${"x".repeat(200)}…`],
-  ])("is the file's %s", async (_name, text, shown) => {
-    core.loadCaseFile.mockResolvedValue(titled(text));
+  ])("and its category are the file's %s", async (_name, text, shown) => {
+    core.loadCaseFile.mockResolvedValue(loaded({ caseFile: { title: text, category: text } }));
     const place = open();
     await pass(0);
-    expect(place.state().data).toEqual({ title: shown, flagged: false, unchecked: false });
+    expect(place.state().data).toEqual({ title: shown, category: shown, flagged: false, unchecked: false });
   });
 
   it.each([
