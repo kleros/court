@@ -4,11 +4,11 @@
  * and copies it to public/snapshots.json, which the build publishes at court.kleros.io/snapshots.json.
  *
  * That published manifest is read cross-origin by rewards.kleros.io, klerosboard and
- * proof-of-humanity-v2-web. src/components/claim-modal.js and
- * src/helpers/rewards.js import snapshots.json directly.
+ * proof-of-humanity-v2-web. src/core/claims.ts imports
+ * src/assets/snapshots.json directly.
  *
  * The array index of each snapshot is the on-chain `week` argument to MerkleRedeem.claimWeek,
- * so order and length must never change.
+ * so entries are only appended: an existing index never changes.
  */
 const fs = require("fs");
 const path = require("path");
@@ -27,8 +27,8 @@ const CHAINS = {
 const CHAIN_IDS = Object.keys(CHAINS);
 const ENTRY = /^[A-Za-z0-9]+\/[A-Za-z0-9._-]+\.json$/;
 
-// rewards.js derives the IPFS url, the month and the chain from these strings alone, so a
-// malformed entry there is a wrong reward figure at runtime rather than an error.
+// The app derives the IPFS URL, the month and the chain from these strings alone (src/core/claims.ts,
+// src/core/apy.ts), so a malformed entry is refused here, at build time.
 function assertEntriesAreWellFormed(entries, chainId) {
   for (const entry of entries) {
     if (!ENTRY.test(entry)) {
@@ -39,14 +39,14 @@ function assertEntriesAreWellFormed(entries, chainId) {
     if (!filename.startsWith(filenamePrefix)) {
       throw new Error(
         `snapshots.json: chain ${chainId} entry "${entry}" must start with "${filenamePrefix}" ` +
-          `— rewards.js tells the chains apart by that prefix.`
+          `— the app tells the chains apart by that prefix.`,
       );
     }
   }
 }
 
-// A month published for one chain but not the other would make getSnapshotRewardAndSupply()
-// sum an incomplete reward set. Snapshots are appended, so only the newest month can be partial.
+// A month published for one chain but not the other would make the APY's monthly reward (src/core/apy.ts)
+// sum an incomplete set. Only each chain's newest entry is compared; older months may exist on one chain only.
 function assertNewestMonthIsOnEveryChain(snapshots) {
   const newestMonth = (chainId) => {
     const entries = snapshots[chainId];
@@ -55,7 +55,7 @@ function assertNewestMonthIsOnEveryChain(snapshots) {
     if (!month) {
       throw new Error(
         `snapshots.json: chain ${chainId}'s newest entry "${newest}" has no YYYY-MM, ` +
-          `so it can't be checked against the other chains.`
+          `so it can't be checked against the other chains.`,
       );
     }
     return month;
@@ -68,7 +68,7 @@ function assertNewestMonthIsOnEveryChain(snapshots) {
       throw new Error(
         `snapshots.json: newest month differs per chain ` +
           `(chain ${referenceChain} ${referenceMonth}, chain ${chainId} ${month}). ` +
-          `Add the missing month, or the monthly reward total will be missing a chain.`
+          `Add the missing month, or the monthly reward total will be missing a chain.`,
       );
     }
   }
@@ -82,7 +82,7 @@ const unverifiedChains = Object.keys(snapshots).filter((chainId) => !CHAIN_IDS.i
 if (unverifiedChains.length > 0) {
   throw new Error(
     `snapshots.json: chain(s) ${unverifiedChains.join(", ")} are not verified. Add them to CHAINS ` +
-      `so they are validated before being published.`
+      `so they are validated before being published.`,
   );
 }
 
