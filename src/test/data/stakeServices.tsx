@@ -61,11 +61,11 @@ export function stakeServices(
 ) {
   const chain = stakingChain(spec);
   const receipts = new Map<string, ReceiptAnswer>();
-  /** The chain's latest block, as eth_blockNumber answers it. */
-  const node = { block: 0x100n };
+  /** The chain's latest block, as eth_blockNumber answers it; `held`: the answer the test holds instead. */
+  const node = { block: 0x100n, held: undefined as Promise<bigint> | undefined };
   const { config, calls } = fixtureConfig(chain.answers, {
     get blockNumber() {
-      return node.block;
+      return node.held ?? node.block;
     },
     handle: ({ method, params }) =>
       method === "eth_getTransactionReceipt" ? (receipts.get(String(params[0])) ?? null) : undefined,

@@ -42,8 +42,8 @@ const NOT_TOLD =
   "The app could not tell whether your stake changed. Check your wallet's activity, then your stake in this court, before you change it again.";
 /** A check before sending did not finish: nothing was sent. */
 export const NOT_CHECKED = "The app could not finish its checks before sending, so nothing was sent.";
-const NOT_SENT = `${NOT_CHECKED} You can try again.`;
-const CHANGED = "Something changed since you opened this, so nothing was sent.";
+export const NOT_SENT = `${NOT_CHECKED} You can try again.`;
+export const CHANGED = "Something changed since you opened this, so nothing was sent.";
 
 /**
  * The words of a result. Each says only what the app observed; no wallet, RPC or contract text. `where`: a toast has no

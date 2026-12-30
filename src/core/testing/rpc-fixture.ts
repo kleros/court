@@ -57,8 +57,8 @@ export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
 const AGGREGATE3 = toFunctionSelector("aggregate3((address,bool,bytes)[])");
 
 export interface FixtureOptions {
-  /** eth_blockNumber's answer (default 0x100). */
-  readonly blockNumber?: bigint;
+  /** eth_blockNumber's answer (default 0x100); a promise = an answer the test holds. */
+  readonly blockNumber?: bigint | Promise<bigint>;
   /** Answers another method (eth_getCode, eth_getTransactionReceipt...); undefined = not handled (the fixture
    * throws). */
   readonly handle?: (request: { chainId: number; method: string; params: readonly unknown[] }) => unknown;
@@ -117,7 +117,7 @@ export function rpcFixture(answers: readonly Answer[], options: FixtureOptions =
           const list = (Array.isArray(params) ? params : []) as unknown[];
           if (method === "eth_blockNumber") {
             calls.push({ chainId, method });
-            return `0x${(options.blockNumber ?? 0x100n).toString(16)}`;
+            return `0x${(await (options.blockNumber ?? 0x100n)).toString(16)}`;
           }
           if (method !== "eth_call") {
             calls.push({ chainId, method });

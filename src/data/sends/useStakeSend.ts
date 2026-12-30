@@ -17,7 +17,7 @@ import {
 import { observeSend, type CoreWallet, type SendObserver } from "../../wallet/index.ts";
 import { queryKey, type QueryKind } from "../queryKeys.ts";
 import { useServices } from "../ServicesProvider.tsx";
-import { markResult, nextMark, type StakingAnswer } from "./freshness.ts";
+import { cancelOlderReads, nextMark, readKindsAgain, type StakingAnswer } from "./freshness.ts";
 import { deliver, sendProgress, startSend, type StakeResultCode } from "./outcomes.ts";
 import { unreachable } from "./unreachable.ts";
 
@@ -125,9 +125,7 @@ async function refresh(
   plan: StakePlan,
   result: { readonly state?: StakeSendResult["state"]; readonly receiptBlock?: bigint },
 ): Promise<void> {
-  const prefix = (kind: QueryKind) => queryKey(kind, plan.chainId, plan.account);
-  await Promise.all(CHANGED_KINDS.map((kind) => client.cancelQueries({ queryKey: prefix(kind) })));
-  markResult(client, plan.chainId, plan.account, {
+  await cancelOlderReads(client, plan, CHANGED_KINDS, {
     receiptBlock: result.receiptBlock,
     stateBlock: result.state?.ok ? result.state.read.blockNumber : undefined,
   });
@@ -140,7 +138,7 @@ async function refresh(
     };
     client.setQueryData(queryKey("staking", plan.chainId, plan.account, plan.court), answer);
   }
-  for (const kind of CHANGED_KINDS) void client.invalidateQueries({ queryKey: prefix(kind) });
+  readKindsAgain(client, plan, CHANGED_KINDS);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { getAddress, isAddress, isAddressEqual, zeroAddress, type Address } from "viem";
 import { klerosLiquidAbi, klerosLiquidExtraViewsAbi, pinakionAbi } from "./abis.ts";
 import { isCourtChainId, type CourtChainId } from "./chains.ts";
-import { readClient } from "./client.ts";
+import { latestBlock, readClient } from "./client.ts";
 import { contractAddress, type CourtConfig } from "./config.ts";
 import { MULTICALL3 } from "./dispute.ts";
 import type { QueuedStake, StakingCourt, StakingRead } from "./staking.ts";
@@ -82,7 +82,7 @@ async function read(
   addresses: { klerosLiquid: Address; extraViews: Address; pinakion: Address },
 ): Promise<StakingRead> {
   const client = readClient(config, chainId);
-  const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+  const blockNumber = await latestBlock(client);
   const at = { blockNumber, multicallAddress: MULTICALL3[chainId] } as const;
   const kl = { address: addresses.klerosLiquid, abi: klerosLiquidAbi } as const;
   const views = { address: addresses.extraViews, abi: klerosLiquidExtraViewsAbi } as const;

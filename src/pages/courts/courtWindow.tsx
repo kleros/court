@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useRef, useState, type ReactNode } from "react";
 import { dismissResult, type SendSubject } from "../../data/index.ts";
 import { useSubject } from "../../routing/index.ts";
+import { useFocusFallback } from "../../ui/index.ts";
 import { useNetworkSwitch, type SwitchResult } from "../../wallet/index.ts";
 import { SWITCH_LINE } from "./stakeWindowWords.ts";
 
@@ -15,19 +16,6 @@ export interface CourtWindowProps {
   /** Asks the wallet to change to a chain (the document's network switch). */
   readonly switchTo: (chainId: number) => Promise<SwitchResult>;
 }
-
-/** Where focus goes when the window closed and its trigger cannot take it back: the page's heading. */
-function focusHeading() {
-  const heading = document.querySelector<HTMLElement>("h1");
-  if (heading === null) return;
-  // A heading takes focus only with a tabindex; -1 keeps it out of the Tab order.
-  if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
-  heading.focus({ preventScroll: true });
-}
-
-/** The trigger can take focus back: still in the document and not disabled. */
-const canRefocus = (trigger: Element | null) =>
-  trigger !== null && trigger.isConnected && !trigger.hasAttribute("disabled");
 
 interface Opening {
   readonly key: number;
@@ -50,13 +38,16 @@ export function useCourtWindow(render: (props: CourtWindowProps) => ReactNode): 
   const subject = useSubject();
   const network = useNetworkSwitch();
   const [opening, setOpening] = useState<Opening>();
-  const [closedTrigger, setClosedTrigger] = useState<{ readonly trigger: Element | null }>();
   const keys = useRef(0);
+  const returnFocus = useFocusFallback();
 
-  const close = useCallback((from: Opening) => {
-    setOpening(undefined);
-    setClosedTrigger({ trigger: from.trigger });
-  }, []);
+  const close = useCallback(
+    (from: Opening) => {
+      setOpening(undefined);
+      returnFocus(from.trigger);
+    },
+    [returnFocus],
+  );
   const sameSubject =
     opening !== undefined &&
     opening.bound.chainId === subject.chainId &&
@@ -64,19 +55,6 @@ export function useCourtWindow(render: (props: CourtWindowProps) => ReactNode): 
   // Adjusting state while rendering (React's pattern for state that follows a changed input): the subject moved, so
   // this render already shows no window.
   if (opening !== undefined && !sameSubject) close(opening);
-
-  useEffect(() => {
-    if (closedTrigger === undefined) return undefined;
-    // react-aria restores focus to a trigger that can take it a frame after the window unmounts; a trigger that is
-    // gone, or disabled meanwhile (a send now locks it), leaves focus on the body, and then the heading takes it.
-    const frame = requestAnimationFrame(() => {
-      const lost = document.activeElement === null || document.activeElement === document.body;
-      if (lost && !canRefocus(closedTrigger.trigger)) focusHeading();
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-    };
-  }, [closedTrigger]);
 
   const { chainId, account } = subject;
   const open = useCallback(

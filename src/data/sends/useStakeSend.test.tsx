@@ -10,6 +10,7 @@ import {
 } from "../../core/index.ts";
 import { E18, JUROR, OTHER, stakingSpec } from "../../core/testing/staking-fixture.ts";
 import { applies, mined, RECEIPT_BLOCK, sendCount, stakeServices, txHash } from "../../test/data/stakeServices.tsx";
+import { deferred } from "../../test/deferred.ts";
 import { heldAnswer } from "../../test/wallet/coreWalletDouble.ts";
 import { queryKey } from "../queryKeys.ts";
 import { useStakingRead } from "../stakingReads.ts";
@@ -94,6 +95,18 @@ async function surfaceWithFloor(t: ReturnType<typeof setup>) {
   const view = surface(t);
   const floor = renderHook(() => useFloor(1, JUROR), { wrapper: t.Wrapper });
   return { view, floor, read: await t.shownRead(COURT) };
+}
+
+/** The surface and the window's read of court 7, which is fresh, with that read. */
+async function surfaceWithWindow(t: ReturnType<typeof setup>) {
+  const view = surface(t);
+  const shown = renderHook(() => useStakingRead({ chainId: 1, account: JUROR }, COURT, "Staking"), {
+    wrapper: t.Wrapper,
+  });
+  await waitFor(() => {
+    expect(shown.result.current.fresh).toBe(true);
+  });
+  return { view, shown, read: shown.result.current.data as StakePress["read"] };
 }
 
 /** A press of MIN in court 7 whose wallet answer is held, with the toast host listening, once it waits on the wallet. */
@@ -216,6 +229,50 @@ describe("useStakeSend", () => {
     });
     expect(shown.result.current.fresh).toBe(false);
     expect(sendCount(t.log)).toBe(0);
+  });
+
+  it("after a result without a receipt, shows its fresh state but counts none as fresh until the read after it ends", async () => {
+    const t = setup();
+    const { view, shown, read } = await surfaceWithWindow(t);
+    const next = deferred<bigint>();
+    t.node.held = next.promise;
+    const state = { ok: true as const, read: { ...read, blockNumber: 0x105n } };
+    vi.mocked(sendStake).mockResolvedValueOnce({ ok: false, error: "state-changed", state });
+    act(() => {
+      view.result.current.press(pressOf(view, read));
+    });
+    await waitFor(() => {
+      expect(shown.result.current.data?.blockNumber).toBe(0x105n);
+    });
+    expect(shown.result.current).toMatchObject({ fresh: false, isFetching: true });
+    next.resolve(0x106n);
+    await waitFor(() => {
+      expect(shown.result.current).toMatchObject({ fresh: true, data: { blockNumber: 0x106n } });
+    });
+  });
+
+  it("after a result without a receipt, is fresh from a block asked for after it, not from one still awaited then", async () => {
+    const wallet = heldAnswer();
+    const t = setup(undefined, { send: () => wallet.promise });
+    const { view, shown, read } = await surfaceWithWindow(t);
+    await pressToWallet(view, read);
+    const before = deferred<bigint>();
+    t.node.held = before.promise;
+    act(() => shown.result.current.onRetry?.());
+    await waitFor(() => {
+      expect(shown.result.current.isFetching).toBe(true);
+    });
+    t.node.held = undefined;
+    t.node.block = 0x101n;
+    wallet.reject(new Error("wallet error"));
+    await waitFor(() => {
+      expect(view.result.current.entries[0]?.result?.code).toBe("failed");
+    });
+    before.resolve(0x100n);
+    await waitFor(() => {
+      expect(shown.result.current.fresh).toBe(true);
+    });
+    expect(shown.result.current.data?.blockNumber).toBe(0x101n);
   });
 
   it.each<[string, StakeResultCode, StakeSendError, Partial<Extract<StakeSendResult, { ok: false }>> | "moved"]>([

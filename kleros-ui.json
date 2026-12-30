@@ -608,6 +608,20 @@
       ],
       "importPath": "./ui/HelpNote",
       "createdWith": "3.11.0-beta.1"
+    },
+    {
+      "name": "TokenLogo",
+      "status": "local",
+      "kind": "ui",
+      "intent": [
+        "token logo",
+        "token icon",
+        "PNK",
+        "stPNK",
+        "crystal"
+      ],
+      "importPath": "./ui/TokenLogo",
+      "createdWith": "3.11.0-beta.1"
     }
   ]
 }

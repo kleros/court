@@ -3,6 +3,20 @@ import type { PeriodEntry, PeriodProgress, PeriodResultCode, PeriodResultEntry }
 import { NOT_CHECKED, REQUEST_IN_FLIGHT, type StakeTone } from "./stakeWords.ts";
 import { unreachable } from "./unreachable.ts";
 
+/** Words other sends share: the title says what the app observed, the message what may still happen or be done. */
+export const NOT_ANSWERED = {
+  title: "Your wallet has not answered for 5 minutes.",
+  msg: "If you accept the request there, the transaction is still sent.",
+};
+export const NOT_TOLD = {
+  title: "The app could not tell whether the transaction was sent.",
+  msg: "Check your wallet's activity before you try again.",
+};
+export const NOT_CONFIRMED = {
+  title: "Not confirmed after 10 minutes.",
+  msg: "The transaction may still go through. The app keeps checking while this page is open.",
+};
+
 interface PeriodWords {
   readonly tone: StakeTone;
   /** The first sentence. */
@@ -87,30 +101,18 @@ export function periodResultWords(
     case "not-checked":
       return words("error", NOT_CHECKED, "You can try again.");
     case "timeout":
-      return words("warning", "Your wallet has not answered for 5 minutes.", "Nothing was sent.");
+      return words("warning", NOT_ANSWERED.title, "Nothing was sent.");
     case "timeout-request":
-      return words(
-        "warning",
-        "Your wallet has not answered for 5 minutes.",
-        "If you accept the request there, the transaction is still sent.",
-      );
+      return words("warning", NOT_ANSWERED.title, NOT_ANSWERED.msg);
     case "late":
       return aboutTransaction("warning", "An earlier transaction may still go through.");
     case "not-told":
-      return words(
-        "warning",
-        "The app could not tell whether the transaction was sent.",
-        "Check your wallet's activity before you try again.",
-      );
+      return words("warning", NOT_TOLD.title, NOT_TOLD.msg);
     // Somebody else's pass can have come first, so it never asks to try again.
     case "reverted":
       return aboutTransaction("error", "The transaction failed.", "It did not change this case.");
     case "pending":
-      return aboutTransaction(
-        "warning",
-        "Not confirmed after 10 minutes.",
-        "The transaction may still go through. The app keeps checking while this page is open.",
-      );
+      return aboutTransaction("warning", NOT_CONFIRMED.title, NOT_CONFIRMED.msg);
     case "state-changed":
       return words("warning", "This case has changed, so nothing was sent.");
     case "not-due":
